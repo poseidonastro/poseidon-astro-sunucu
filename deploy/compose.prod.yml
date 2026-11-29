@@ -1,0 +1,96 @@
+# POSEIDON ASTRO · canlı sunucu (F4-01) — HAZIRLIK DOSYASI
+# Bu dosya yalnızca hazırlıktır; canlı sunucuya kurulum kullanıcının açık onayıyla yapılır (CLAUDE.md).
+# Kullanım (sunucuda, backend klasöründe): rehber docs/sunucu/kurulum-f401.html
+#   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.production up -d --build
+# Ağ: dışarıya yalnızca Caddy açıktır (80/443, otomatik HTTPS). API ve veritabanı yalnızca iç ağda.
+
+name: poseidon-astro-prod
+
+x-logging: &logging
+  # Günlükler (istemci IP'si dahil) boyutla sınırlanır: en fazla 5 × 10 MB, sonra eskisi silinir (veri minimizasyonu).
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    # 18.7 (26.11.2026): 18.6 bilinen güvenlik açıkları içeriyordu (18.7 sürüm notları, 12.11.2026).
+    # 18.7, "en az 2 haftalık bağımlılık" kuralını 26.11.2026'da sağlar.
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER gerekli}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD gerekli}
+      POSTGRES_DB: ${POSTGRES_DB:-poseidon_astro}
+      # Yalnızca ilk kurulumda: API rolü (initdb/10-uygulama-rolu.sh). Süper kullanıcı yalnızca yönetim içindir.
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD gerekli}
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: poseidon-api:prod
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      # .env içindeki HOST=127.0.0.1 kapsayıcıda API'yi erişilemez yapar; burada her zaman 0.0.0.0.
+      HOST: 0.0.0.0
+      PORT: "3000"
+      # Önünde tek ters vekil (Caddy) var: gerçek istemci IP'si istek sınırı için X-Forwarded-For'dan alınır.
+      TRUST_PROXY_HOPS: "1"
+      # API süper kullanıcı olmayan poseidon_app rolüyle bağlanır. Parola adreste kodlanmadan yer aldığı için yalnızca
+      # harf, rakam, - ve _ içermelidir (ör. base64url; env.production.example).
+      # Rektifikasyon belgeleri (teknik dosyalar, sonuç PDF'leri; K63): kalıcı birimde, herkese açık değil, yedeğe dahil (yedek.sh).
+      RECT_STORAGE_DIR: /data/rektifikasyon
+      DATABASE_URL: postgres://poseidon_app:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-poseidon_astro}
+    volumes:
+      # Mağaza ve Apple anahtar dosyaları depo dışında, yalnızca okunur (yollar .env.production içinde /secrets/...)
+      - ${SECRETS_DIR:-/etc/poseidon}:/secrets:ro
+      # Kapsayıcı yeniden oluşturulunca dosyalar silinmesin (denetçi T1)
+      - rectdata:/data/rektifikasyon
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+    logging: *logging
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN gerekli (ör. api.poseidonastro.com)}
+      # K68-A: /yonetim ve /v1/admin için izinli IP'ler (boşluklu liste). Boşsa panel dışarıya kapalı.
+      ADMIN_ALLOWED_IPS: ${ADMIN_ALLOWED_IPS:-127.0.0.1/32}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api]
+    networks: [internal]
+    logging: *logging
+
+networks:
+  internal:
+
+volumes:
+  pgdata:
+  rectdata:
+  caddy_data:
+  caddy_config:

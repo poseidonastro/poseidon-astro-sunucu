@@ -1,0 +1,803 @@
+import { progressionSummaries } from '../interpretation/astro/progression-summary.ts';
+import { srSummaries } from '../interpretation/astro/sr-summary.ts';
+import { transitSummaries } from '../interpretation/astro/transit-summary.ts';
+import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
+import { z } from 'zod';
+
+import { requireUser, type AuthDeps } from '../auth/routes.ts';
+import { isPremium, premiumRequired } from '../billing/entitlements.ts';
+import { ownedProfileId } from '../profiles/routes.ts';
+import { DEFAULT_PROFILE_LIMITS, ensureActiveProfile } from '../profiles/capacity.ts';
+import { isValidTimeZone } from '../profiles/validation.ts';
+import { loadAstroLibrary, type AstroLibrary } from '../interpretation/content/astro.ts';
+import { interpretNatal } from '../interpretation/astro/natal-reading.ts';
+import { interpretComposite } from '../interpretation/astro/composite-reading.ts';
+import { loadCompositeTexts } from '../interpretation/content/composite-content.ts';
+import { computeComposite } from './composite.ts';
+import { interpretProgressions, interpretSolarReturn, interpretTransits } from '../interpretation/astro/periodic-readings.ts';
+import { interpretProgressionPeriod } from '../interpretation/astro/progression-reading.ts';
+import { chartAt, computeNatal, type NatalResult, type NodeType } from './natal.ts';
+import { effectiveSettings, saveSettings, savedSettings, type EffectiveSettings } from './calc-settings.ts';
+import { explainEvent, loadDailyContent } from './daily-personal.ts';
+import { weeklySummary } from '../interpretation/astro/daily-summary.ts';
+import { dailyPacket, DAILY_ENGINE_VERSION, skyPacket, type SkyPacket } from './daily-engine.ts';
+import { chartFingerprint, DailyCache } from './daily-cache.ts';
+import { DAILY_ORB_POLICY } from './orb-policy.ts';
+import { DAILY_READING_VERSION, dailyReading, loadDailyYorum, skyReading, type DailyReading } from '../interpretation/astro/daily-reading.ts';
+import { checkDaily, sanitizeDaily } from '../interpretation/astro/daily-check.ts';
+import { generalPersonalDiffers, loadSignContent, weeklySignReading } from './sign-weekly.ts';
+import { houseOf, SIGNS, type Sign } from './zodiac.ts';
+import { DECLINATION_METHOD, declinationAspects } from './declinations.ts';
+import { STRENGTH_METHOD } from './dignities.ts';
+import { MOTION_METHOD } from './motion.ts';
+import { ADVANCED_METHOD, midpoints, moonPhase, partOfFortune } from './advanced.ts';
+import { asteroids, bigThree, chartRuler, dispositors, elementsAndModalities, FIXED_STAR_METHOD, fixedStars, FORMATION_METHOD, houseDistributions, houseRulers, nodesAndLilith, planetStrengths } from './natal-details.ts';
+import { natalFormations } from './formations.ts';
+import { EphemerisError, HOUSE_SYSTEMS, type HouseSystem } from '../ephemeris/swiss.ts';
+import { EPHEMERIS_RANGE_MESSAGE, queryOutOfRange } from './ephemeris-range.ts';
+import { calendarDateIn, toIsoDate } from '../domain/full-date.ts';
+import { MAX_YEAR, MIN_YEAR, natalSolarAspects, progressions, ReturnRangeError, solarReturn } from './returns.ts';
+import { solarReturnDetails, srCalcInfo, SR_DETAILS_VERSION } from './solar-return-details.ts';
+import { solarReturnTimeline } from './solar-return-timeline.ts';
+import { METHOD_TEXT, PROGRESSION_ENGINE_VERSION, progressedMoon, progressedState, progressionAspects, progressionTimeline, solarArcState } from './progression-engine.ts';
+import { MOON_CAL_MAX_YEAR, MOON_CAL_MIN_YEAR, moonCalendar } from './moon-calendar.ts';
+import { planetaryHours } from './planetary-hours.ts';
+import { SKY_MAX_YEAR, SKY_MIN_YEAR } from './sky.ts';
+import { computeSynastry } from './synastry.ts';
+import { synastryModel } from './synastry-model.ts';
+import { interpretSynastryModel, RELATIONS, type Relation } from '../interpretation/astro/synastry-reading.ts';
+import { MAX_TIMELINE_DAYS, splitApproximateHits, TRANSIT_ORB, transitsAt, transitTimeline } from './transits.ts';
+import { activeTransits, IMPORTANCE_METHOD, lifeAreas, TRANSIT_ANALYSIS_VERSION, transitPlanets } from './transit-analysis.ts';
+import { holisticTransitReading, lifeAreaText, transitText } from '../interpretation/astro/transit-reading.ts';
+import { interpretSolarReturnYear } from '../interpretation/astro/solar-return-reading.ts';
+
+const AMBIGUOUS = z.enum(['earlier', 'later']).optional();
+/** Harita ayarları (K33): ev sistemi (Placidus dışı Premium, K11) ve düğüm türü; haritanın, yorumun ve ayrıntıların hepsine aynı uygulanır. */
+const Settings = {
+  houseSystem: z.enum(Object.keys(HOUSE_SYSTEMS) as [HouseSystem, ...HouseSystem[]]).optional(),
+  node: z.enum(['true', 'mean']).optional(),
+};
+const ChartQuery = z.object({ ambiguousChoice: AMBIGUOUS, ...Settings }).strict();
+const ReadingQuery = z.object({ derinlik: z.enum(['kisa', 'ayrintili']).default('kisa'), ambiguousChoice: AMBIGUOUS, ...Settings }).strict();
+const TransitQuery = z.object({ at: z.iso.datetime({ offset: true }).optional(), ambiguousChoice: AMBIGUOUS }).strict();
+/**
+ * Solar Return dönüş konumu (talimat §4, K51, 24.11.2026): doğum yeri (varsayılan), yaşadığı şehir (K44 verisi) ya da farklı
+ * bir şehir (saklanmaz; yalnızca bu istekte). Eski istemciler için konum verilmeden enlem/boylam gönderilirse "diger" sayılır.
+ */
+const placeName = z.string().trim().min(1).max(120).refine((v) => !v.includes('\u0000'));
+const SR_PLACE = {
+  konum: z.enum(['dogum', 'ikamet', 'diger']).optional(),
+  latitude: z.coerce.number().min(-90).max(90).optional(),
+  longitude: z.coerce.number().min(-180).max(180).optional(),
+  timeZone: z.string().max(64).refine(isValidTimeZone).optional(),
+  yerAdi: placeName.optional(),
+};
+const SolarReturnQuery = z
+  .object({
+    year: z.coerce.number().int().min(MIN_YEAR).max(2399),
+    ...SR_PLACE,
+    ambiguousChoice: AMBIGUOUS,
+  })
+  .strict()
+  .refine((q) => (q.latitude === undefined) === (q.longitude === undefined), { message: 'Enlem ve boylam birlikte verilmeli.' });
+/**
+ * İlerletilmiş Haritalar (talimat 24.11.2026): ark = solar ark yöntemi (gerçek / Naibod), eksen = İP eksen yöntemi,
+ * baslangic/bitis = zaman çizelgesi aralığı (gerçek tarih; varsayılan seçilen tarihten 1 yıl önce – 4 yıl sonra, en çok 20 yıl).
+ */
+const ProgressionQuery = z.object({
+  date: z.iso.date().optional(),
+  ark: z.enum(['gercek', 'naibod']).optional(),
+  eksen: z.enum(['gunes-ra-arki', 'naibod-ra']).optional(),
+  baslangic: z.iso.date().optional(),
+  bitis: z.iso.date().optional(),
+  ambiguousChoice: AMBIGUOUS,
+}).strict();
+const SynastryQuery = z.object({ a: z.uuid(), b: z.uuid(), iliski: z.enum(RELATIONS as [Relation, ...Relation[]]).optional() }).strict();
+const SkyQuery = z.object({ date: z.iso.date().optional(), timeZone: z.string().max(64).optional() }).strict();
+const MoonCalendarQuery = z
+  .object({
+    year: z.coerce.number().int().min(MOON_CAL_MIN_YEAR).max(MOON_CAL_MAX_YEAR).optional(),
+    month: z.coerce.number().int().min(1).max(12).optional(),
+    timeZone: z.string().max(64).optional(),
+  })
+  .strict()
+  .refine((q) => (q.year === undefined) === (q.month === undefined), { message: 'Yıl ve ay birlikte verilmeli.' });
+const PlanetaryHoursQuery = z
+  .object({
+    date: z.iso.date().optional(),
+    latitude: z.coerce.number().min(-90).max(90),
+    longitude: z.coerce.number().min(-180).max(180),
+    timeZone: z.string().max(64),
+  })
+  .strict();
+const SettingsBody = z.object({ evSistemi: Settings.houseSystem, dugum: Settings.node, yoneticilik: z.enum(['modern', 'geleneksel']).optional() }).strict();
+// hafta: bu haftaya göre kaç hafta ileri/geri (uygulama saat diliminde; istemcinin saat dilimi hafta sınırını değiştirmez).
+const WeeklyQuery = z.object({ date: z.iso.date().optional(), hafta: z.coerce.number().int().min(-520).max(520).optional() }).strict();
+const DailyQuery = z.object({ date: z.iso.date().optional(), ambiguousChoice: AMBIGUOUS, ...Settings }).strict();
+const TimelineQuery = z.object({ from: z.iso.date(), to: z.iso.date(), ambiguousChoice: AMBIGUOUS }).strict();
+const TransitAnalysisQuery = z.object({ at: z.iso.datetime({ offset: true }).optional(), ay: z.enum(['0', '1']).optional(), ambiguousChoice: AMBIGUOUS }).strict();
+
+type ProfileBirthRow = {
+  birth_date: string;
+  birth_time: string | null;
+  birth_time_accuracy: string;
+  latitude: string | number | null;
+  longitude: string | number | null;
+  time_zone: string | null;
+  residence_place_name: string | null;
+  residence_latitude: string | number | null;
+  residence_longitude: string | number | null;
+  residence_time_zone: string | null;
+  rectified: boolean;
+};
+
+/**
+ * Doğum haritası. Ev sistemi şimdilik Placidus'a, açılar ana açılara sabittir;
+ * ev sistemi seçimi ve küçük açılar Premium yetki altyapısıyla açılacak (K11, K16).
+ */
+export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, appTimeZone = 'Europe/Istanbul', astro: AstroLibrary = loadAstroLibrary()): void {
+  const { db } = deps;
+
+  /**
+   * Efemeris aralığı (denetim bulgu 19): bu dosyadaki her uç, sorgudaki tarih/yıl efemeris aralığının dışındaysa 422 döner;
+   * hesap sırasında tarama aralığı aşarsa (EphemerisError) 500 yerine aynı 422. Yalnız bu fonksiyonda tanımlanan rotalara
+   * uygulanır (`own` sonda kapanır). Efemeris dosyalarının varlığı başlangıçta initEphemeris ile doğrulandığından bu hata
+   * çalışma anında yalnız aralık dışı tarihten gelir.
+   */
+  let own = true;
+  const rangeError = (reply: FastifyReply) => reply.status(422).send({ error: 'EPHEMERIS_RANGE', message: EPHEMERIS_RANGE_MESSAGE });
+  app.addHook('onRoute', (route) => {
+    if (!own) return;
+    const handler = route.handler as RouteHandlerMethod;
+    // Ön denetim yalnız profil uçlarında: genel uçların (haftalık burç, gökyüzü, Ay takvimi 1900–2100) kendi ürün aralığı var ve
+    // aralık dışı değerde 400 BAD_QUERY dönmeye devam eder (billing/gating.test). Efemeris hatası yakalama bütün uçlarda.
+    const precheck = route.url.startsWith('/v1/profiles/');
+    route.handler = async function (this: FastifyInstance, request, reply) {
+      if (precheck && queryOutOfRange(request.query)) return rangeError(reply);
+      try {
+        return await handler.call(this, request, reply);
+      } catch (err) {
+        if (err instanceof EphemerisError) {
+          request.log.warn({ err }, 'efemeris aralığı dışında hesap');
+          return rangeError(reply);
+        }
+        throw err;
+      }
+    };
+  });
+
+  /** Oturum + sahiplik + doğum verisi → doğum haritası. Hata durumunda yanıtı gönderip null döner. */
+  async function loadNatal(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    ambiguousChoice: 'earlier' | 'later' | undefined,
+    profileId: string = (request.params as { profileId: string }).profileId,
+    settings: { houseSystem?: HouseSystem | undefined; node?: NodeType | undefined; minorAspects?: boolean } = {},
+  ): Promise<{ result: Extract<NatalResult, { ok: true }>; accuracy: string; rectified: boolean; userId: string; ayarlar: EffectiveSettings; timeZone: string; residence: { placeName: string; latitude: number; longitude: number; timeZone: string } | null } | null> {
+    const user = await requireUser(deps, request, reply);
+    if (!user) return null;
+    const id = await ownedProfileId(db, user.userId, profileId);
+    if (!id) {
+      void reply.status(404).send({ error: 'NOT_FOUND', message: 'Kayıt bulunamadı.' });
+      return null;
+    }
+    // K104: pasif profil (Premium bitince ücretsiz sınırın dışında) üzerinden yeni analiz alınamaz
+    if (!(await ensureActiveProfile(db, user.userId, id, deps.now(), deps.profileLimits ?? DEFAULT_PROFILE_LIMITS, reply))) return null;
+    const { rows } = await db.query<ProfileBirthRow>(
+      // §45: aktif hesaplama saati. Kullanıcı rektifikasyon aday saatini uyguladıysa o saat; orijinal saat ayrıca saklanır.
+      // Rektifiye saat de bir tahmindir: doğruluk "yaklaşık" bildirilir (kesin saat gibi gösterilmez).
+      `select birth_date::text as birth_date, case when use_rectified_time then rectified_time else to_char(birth_time, 'HH24:MI') end as birth_time,
+              case when use_rectified_time then 'approximate' else birth_time_accuracy end as birth_time_accuracy,
+              latitude, longitude, time_zone, residence_place_name, residence_latitude, residence_longitude, residence_time_zone, use_rectified_time as rectified
+         from birth_profiles where id = $1`,
+      [id],
+    );
+    const p = rows[0]!;
+    // K39-A: sorguda ayar verilmediyse hesapta kayıtlı ayar kullanılır (bütün modüller aynı ev sistemi ve düğüm).
+    const prem = await isPremium(db, user.userId, deps.now());
+    const stored = effectiveSettings(await savedSettings(db, user.userId), prem);
+    const ayarlar: EffectiveSettings = { ...stored, houseSystem: settings.houseSystem ?? stored.houseSystem, node: settings.node ?? stored.node };
+    const num = (v: string | number | null) => (v === null ? null : Number(v));
+    const result = computeNatal(
+      { birthDate: p.birth_date, birthTime: p.birth_time, timeZone: p.time_zone, latitude: num(p.latitude), longitude: num(p.longitude) },
+      {
+        ...(ambiguousChoice ? { ambiguousChoice } : {}),
+        houseSystem: ayarlar.houseSystem,
+        nodeType: ayarlar.node,
+        // K16/K87: küçük açılar yalnız Premium ve yalnız isteyen uçta (harita çizimi ve açı tablosu). Yorumlar ana açılarla kalır.
+        ...(settings.minorAspects && prem ? { includeMinorAspects: true } : {}),
+      },
+    );
+    if (!result.ok) {
+      void reply.status(422).send({ error: result.code, message: result.message });
+      return null;
+    }
+    return { result, accuracy: p.birth_time_accuracy, rectified: p.rectified, userId: user.userId, ayarlar, timeZone: p.time_zone ?? 'UTC',
+      // K44: transit evleri için yaşadığı şehir (doğum yeri kullanılmaz)
+      residence: p.residence_place_name ? { placeName: p.residence_place_name, latitude: num(p.residence_latitude)!, longitude: num(p.residence_longitude)!, timeZone: p.residence_time_zone ?? p.time_zone ?? 'UTC' } : null };
+  }
+
+  const premium = (userId: string) => isPremium(db, userId, deps.now());
+  /**
+   * Transit anı için ev başlangıçları, ASC/MC ve ek noktalar. K44 (23.11.2026): konum kişinin yaşadığı şehridir; girilmemişse
+   * evler ve ASC/MC hesaplanmaz (doğum yeri kullanılmaz). Ev sistemi ve düğüm ayarı haritayla aynı.
+   */
+  const transitSky = (at: Date, residence: { placeName: string; latitude: number; longitude: number } | null, ayarlar: EffectiveSettings, natal: Extract<NatalResult, { ok: true }>['chart']) => {
+    const c = chartAt(at, residence ? { latitude: residence.latitude, longitude: residence.longitude } : null, { houseSystem: ayarlar.houseSystem, nodeType: ayarlar.node });
+    const natalCusps = natal.houses ? natal.houses.cusps.map((x) => x.longitude) : null;
+    // Düğüm de gerçek hareket yönüyle (gerçek düğüm kısa süre ileri gidebilir; eş oturum notu 1)
+    const ek = c.bodies.filter((b) => b.key === 'northNode' || b.key === 'lilith' || b.key === 'chiron').map((b) => ({
+      key: b.key, longitude: b.longitude, sign: b.sign, degreeInSign: b.degreeInSign, speed: b.speed,
+      retrograde: b.retrograde, natalEv: natalCusps ? houseOf(b.longitude, natalCusps) : null,
+    }));
+    return {
+      yer: residence ? ('yasadigi-sehir' as const) : null,
+      yerAdi: residence?.placeName ?? null,
+      evSistemi: c.houses?.used ?? null,
+      ascendant: c.angles ? { longitude: c.angles.ascendant.longitude, sign: c.angles.ascendant.sign, degreeInSign: c.angles.ascendant.degreeInSign } : null,
+      midheaven: c.angles ? { longitude: c.angles.midheaven.longitude, sign: c.angles.midheaven.sign, degreeInSign: c.angles.midheaven.degreeInSign } : null,
+      cusps: c.houses ? c.houses.cusps.map((x) => x.longitude) : null,
+      ekNoktalar: ek,
+      uyarilar: c.warnings,
+    };
+  };
+  const daily = loadDailyContent();
+  const dailyYorum = loadDailyYorum();
+  // §24: aynı gün ve aynı hesap için paket/yorum bir kez üretilir (bellek içi, kullanıcıya özel anahtar)
+  const skyCache = new DailyCache<SkyPacket>(120);
+  const personalCache = new DailyCache<{ r: DailyReading; evler: ReadonlyArray<{ transit: string; ev: number }> }>(300);
+  const skyFor = (date: string, tz: string) => {
+    const k = `${DAILY_ENGINE_VERSION}|${date}|${tz}`;
+    let s = skyCache.get(k);
+    if (!s) { s = skyPacket(date, tz); skyCache.set(k, s); }
+    return s;
+  };
+  const signs = loadSignContent();
+  const badQuery = (reply: FastifyReply) => reply.status(400).send({ error: 'BAD_QUERY', message: 'Geçersiz sorgu parametresi.' });
+
+  /** K11: Placidus dışındaki ev sistemleri Premium. */
+  const houseLocked = async (userId: string, hs: HouseSystem | undefined) => hs !== undefined && hs !== 'placidus' && !(await premium(userId));
+
+  /** K39-A: hesap düzeyinde hesaplama ayarları. */
+  const settingsView = (e: EffectiveSettings) => ({ evSistemi: e.saved.houseSystem, dugum: e.saved.node, kullanilanEvSistemi: e.houseSystem, evSistemiKilitli: e.houseLocked, yoneticilik: e.saved.rulerSystem === 'traditional' ? 'geleneksel' : 'modern' });
+  app.get('/v1/me/hesaplama-ayarlari', async (request, reply) => {
+    const user = await requireUser(deps, request, reply);
+    if (!user) return reply;
+    return settingsView(effectiveSettings(await savedSettings(db, user.userId), await premium(user.userId)));
+  });
+  app.put('/v1/me/hesaplama-ayarlari', async (request, reply) => {
+    const user = await requireUser(deps, request, reply);
+    if (!user) return reply;
+    const body = SettingsBody.safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'BAD_BODY', message: 'Geçersiz ayar.' });
+    if (await houseLocked(user.userId, body.data.evSistemi)) return premiumRequired(reply, 'Ev sistemi seçimi');
+    await saveSettings(db, user.userId, { ...(body.data.evSistemi ? { houseSystem: body.data.evSistemi } : {}), ...(body.data.dugum ? { node: body.data.dugum } : {}), ...(body.data.yoneticilik ? { rulerSystem: body.data.yoneticilik === 'geleneksel' ? 'traditional' as const : 'modern' as const } : {}) });
+    return settingsView(effectiveSettings(await savedSettings(db, user.userId), await premium(user.userId)));
+  });
+
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/chart', async (request, reply) => {
+    const query = ChartQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    // Harita çemberi ve açı tablosu: Premium'da küçük açılar da gelir (denetim bulgusu 27.11.2026; çember "Tüm açılar" ile çizer).
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice, undefined, { ...query.data, minorAspects: true });
+    if (!loaded) return reply;
+    if (await houseLocked(loaded.userId, query.data.houseSystem)) return premiumRequired(reply, 'Ev sistemi seçimi');
+    const warnings = [...loaded.result.chart.warnings];
+    if (loaded.rectified) {
+      warnings.unshift('Hesaplarda rektifikasyon raporunuzdaki aday doğum saati kullanılıyor; orijinal saatiniz profilde korunur. Aday saat kesin doğum saati değildir.');
+    } else if (loaded.accuracy === 'approximate') {
+      warnings.unshift('Doğum saati yaklaşık girildi: yükselen burç ve ev yerleşimleri değişebilir. Saati daraltmak için rektifikasyon kullanılabilir.');
+    }
+    // K24-A: açı tablosu Premium. Ücretsizde açılar gönderilmez (harita çizimi açı çizgisiz kalır).
+    if (!(await premium(loaded.userId))) return { ...loaded.result.chart, warnings, aspects: [], kilitli: ['acilar'] };
+    return { ...loaded.result.chart, warnings, kilitli: [] };
+  });
+
+  // Doğum haritası yorumu (kurala dayalı; K24-A: kisa ücretsiz, ayrintili Premium).
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/chart/yorum', async (request, reply) => {
+    const query = ReadingQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice, undefined, query.data);
+    if (!loaded) return reply;
+    if (await houseLocked(loaded.userId, query.data.houseSystem)) return premiumRequired(reply, 'Ev sistemi seçimi');
+    const isPremium = await premium(loaded.userId);
+    if (query.data.derinlik === 'ayrintili' && !isPremium) return premiumRequired(reply, 'Ayrıntılı doğum haritası yorumu');
+    // Talimat 7/8: kısa yorumdaki açı kalıbı (formasyon) Premium verisidir; ücretsiz hesapta eklenmez.
+    return interpretNatal(astro, loaded.result.chart, query.data.derinlik, { rulerSystem: loaded.ayarlar.rulerSystem, premium: isPremium });
+  });
+
+  /**
+   * Doğum Haritası Merkezi ayrıntıları (K33). Ücretsiz: ev yöneticileri, Büyük Üçlü. Premium (K11 korunarak): element/nitelik,
+   * gezegen güçleri, düğümler ve Lilith, asteroitler, formasyonlar. Kilitli bölümler gönderilmez (kilitli listesinde adı verilir).
+   */
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/chart/ayrintilar', async (request, reply) => {
+    const query = ChartQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice, undefined, query.data);
+    if (!loaded) return reply;
+    if (await houseLocked(loaded.userId, query.data.houseSystem)) return premiumRequired(reply, 'Ev sistemi seçimi');
+    const chart = loaded.result.chart;
+    const utc = new Date(chart.utc);
+    const sys = loaded.ayarlar.rulerSystem;
+    // K41-3: ev yöneticileri ve harita yöneticisi seçilen yöneticilik sistemine göre (ücretsiz bilgi; yalnızca mevcut konumlardan türetilir).
+    const free = { evler: houseRulers(chart, sys), buyukUclu: bigThree(chart), haritaYoneticisi: chartRuler(chart, sys) };
+    const ayarlar = { evSistemi: chart.houses?.used ?? null, dugum: chart.engine.node, zodyak: chart.engine.zodiac, saatBiliniyor: chart.timeKnown, yoneticilik: sys === 'traditional' ? 'geleneksel' : 'modern' };
+    if (!(await premium(loaded.userId))) return { ...free, ayarlar, kilitli: ['elementler', 'gucler', 'dugumler', 'asteroitler', 'sabitYildizlar', 'formasyonlar', 'dispozitorler', 'dagilim', 'paraleller', 'ayFazi', 'ortaNoktalar', 'sansNoktasi'] };
+    return {
+      ...free,
+      ayarlar,
+      elementler: elementsAndModalities(chart),
+      gucler: planetStrengths(chart),
+      gucYontemi: STRENGTH_METHOD,
+      dugumler: nodesAndLilith(chart, utc),
+      asteroitler: asteroids(chart, utc),
+      sabitYildizlar: fixedStars(chart, utc),
+      sabitYildizYontemi: FIXED_STAR_METHOD,
+      ayFazi: moonPhase(chart, utc),
+      ortaNoktalar: midpoints(chart),
+      sansNoktasi: partOfFortune(chart),
+      ileriYontem: ADVANCED_METHOD,
+      formasyonlar: natalFormations(chart),
+      formasyonYontemi: FORMATION_METHOD,
+      dispozitorler: dispositors(chart, sys),
+      dagilim: houseDistributions(chart),
+      paraleller: declinationAspects(chart),
+      paralelYontemi: DECLINATION_METHOD,
+      hareketYontemi: MOTION_METHOD,
+      kilitli: [],
+    };
+  });
+
+  // Belirli bir andaki transitler (varsayılan: şimdi). Orb 1°, Ay hariç (transits.ts).
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/transits', async (request, reply) => {
+    const query = TransitQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice);
+    if (!loaded) return reply;
+    // K24-A: ücretsizde yalnızca şu anki transitler; başka bir an (geçmiş/gelecek) Premium (Codex incelemesi bulgusu).
+    if (query.data.at && !(await premium(loaded.userId))) return premiumRequired(reply, 'Başka bir tarih için transit hesabı');
+    const at = query.data.at ? new Date(query.data.at) : deps.now();
+    const aspects = transitsAt(loaded.result.chart, at);
+    return { at: at.toISOString(), orb: TRANSIT_ORB, aspects, natalTimeKnown: loaded.result.chart.timeKnown, yorum: interpretTransits(astro, at.toISOString(), aspects) };
+  });
+
+  /**
+   * Transit Analizi (transit analizi talimatı, 23.11.2026): tek uç nokta, tek hesap — Genel Bakış, Transit Haritası, Aktif
+   * Transitler, Yaşam Alanları ve Detaylı Yorum aynı yanıtı kullanır. Natal harita kayıtlı ayarlarla (ev sistemi) hesaplanır;
+   * tarih değişince yalnızca transit kısmı değişir. K24-A korunur: başka bir an (geçmiş/gelecek) Premium; geçiş zamanları
+   * (orb'a giriş/çıkış, tam anlar) ve bütüncül yorum Premium (tam açı takvimi ve ayrıntılı yorum gibi). Ay transitleri isteğe bağlı.
+   */
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/transits/analiz', async (request, reply) => {
+    const query = TransitAnalysisQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice);
+    if (!loaded) return reply;
+    const isPremium = await premium(loaded.userId);
+    if (query.data.at && !isPremium) return premiumRequired(reply, 'Başka bir tarih için transit hesabı');
+    const at = query.data.at ? new Date(query.data.at) : deps.now();
+    const natal = loaded.result.chart;
+    const withMoon = query.data.ay === '1';
+    const ruler = chartRuler(natal, loaded.ayarlar.rulerSystem)?.gezegen ?? null;
+    const transits = activeTransits(natal, at, { withMoon, withPass: isPremium, ruler });
+    // Saatler yaşadığı şehrin saat diliminde (seçilmişse; eş oturum notu 1), yoksa doğum yerinin
+    const shownTz = loaded.residence?.timeZone ?? loaded.timeZone;
+    const fmt = new Intl.DateTimeFormat('tr-TR', { timeZone: shownTz, day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const atIso = at.toISOString();
+    const areas = lifeAreas(transits).map((a) => ({ ...a, metin: lifeAreaText(astro, a.ev, transits.filter((t) => a.transitler.includes(t.id)), atIso.slice(0, 10)) }));
+    const upcoming = transits
+      .flatMap((t) => (t.gecis?.kesinler ?? []).filter((k) => k.at >= atIso).map((k) => ({ id: t.id, transiting: t.transiting, natal: t.natal, type: t.type, at: k.at, retrograde: k.retrograde })))
+      .sort((x, y) => x.at.localeCompare(y.at))
+      .slice(0, 3);
+    return {
+      surum: TRANSIT_ANALYSIS_VERSION,
+      at: atIso,
+      saatDilimi: shownTz,
+      orb: TRANSIT_ORB,
+      ayDahil: withMoon,
+      natal: { saatBiliniyor: natal.timeKnown, evSistemi: natal.houses?.used ?? null, haritaYoneticisi: ruler },
+      gezegenler: transitPlanets(natal, at, withMoon),
+      // Transit anının haritası (transit haritası referans isteği, 23.11.2026): evler, ASC ve MC yaşadığı şehirde (K44) ve seçili
+      // ev sisteminde hesaplanır. Ek noktalar (Kuzey Düğüm, Lilith, Chiron)
+      // yalnızca konum olarak gösterilir; açı hesabına girmez.
+      transitHarita: transitSky(at, loaded.residence, loaded.ayarlar, natal),
+      acilar: transits.map((t) => ({ ...t, yorum: transitText(astro, natal, t) })),
+      onemliler: transits.slice(0, 3).map((t) => t.id),
+      yaklasan: upcoming,
+      yasamAlanlari: areas,
+      kisaYorum: interpretTransits(astro, atIso, transits.filter((t) => t.transiting !== 'moon').map((t) => ({ transiting: t.transiting, natal: t.natal, type: t.type, orb: t.orb, applying: t.applying, retrograde: t.retrograde }))),
+      ...(isPremium ? { butuncul: holisticTransitReading(astro, transits, atIso, (iso) => fmt.format(new Date(iso))) } : {}),
+      // Genel Özet (talimat: Tüm modüllerde Genel Özet standardı): her menünün kendi sayfasındaki veriden; ücretsizde Premium veri yok
+      genelOzet: transitSummaries(astro, { at: atIso, transits, top: transits.slice(0, 3).map((t) => t.id), areas, upcoming, premium: isPremium }),
+      onemYontemi: IMPORTANCE_METHOD,
+      kilitli: isPremium ? [] : ['baskaTarih', 'gecis', 'butuncul', 'takvim'],
+    };
+  });
+
+  // Tarih aralığındaki tam transit anları (K24-A: Premium).
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/transits/timeline', async (request, reply) => {
+    const query = TimelineQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const from = new Date(`${query.data.from}T00:00:00Z`);
+    const to = new Date(`${query.data.to}T00:00:00Z`);
+    const days = (to.getTime() - from.getTime()) / 86_400_000;
+    if (!(days >= 1 && days <= MAX_TIMELINE_DAYS)) {
+      return reply.status(422).send({ error: 'RANGE_INVALID', message: `Tarih aralığı 1 ile ${MAX_TIMELINE_DAYS} gün arasında olmalı.` });
+    }
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice);
+    if (!loaded) return reply;
+    if (!(await premium(loaded.userId))) return premiumRequired(reply, 'Tam açı takvimi');
+    // Saat bilinmiyorsa natal Ay'a yapılan tam anlar `hits`ten çıkar, `yaklasik` listesinde gün aralığıyla döner (denetim bulgu 6)
+    const natal = loaded.result.chart;
+    const { kesin, yaklasik } = splitApproximateHits(natal, transitTimeline(natal, from, to));
+    return { from: from.toISOString(), to: to.toISOString(), hits: kesin, yaklasik, natalTimeKnown: natal.timeKnown };
+  });
+
+  // Sinastri: kullanıcının iki profili (ör. kendisi + yakını). Hesap sunucuda yapılır; yapay zekâya veri gitmez (H-07).
+  app.get('/v1/synastry', async (request, reply) => {
+    const query = SynastryQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    if (query.data.a === query.data.b) return reply.status(422).send({ error: 'SAME_PROFILE', message: 'İki farklı profil seçin.' });
+    const a = await loadNatal(request, reply, undefined, query.data.a);
+    if (!a) return reply;
+    const b = await loadNatal(request, reply, undefined, query.data.b);
+    if (!b) return reply;
+    const syn = computeSynastry(a.result.chart, b.result.chart);
+    // Başlıklar için profil bilgileri (yalnızca kullanıcının kendi profilleri; sahiplik loadNatal'da denetlendi)
+    const labels = await db.query<{ id: string; label: string; subject: string; birth_date: string; birth_time: string | null; birth_place_name: string | null }>(
+      `select public_id::text as id, label, subject, birth_date::text as birth_date, case when use_rectified_time then rectified_time else to_char(birth_time, 'HH24:MI') end as birth_time, birth_place_name
+         from birth_profiles where public_id = any($1::uuid[])`, [[query.data.a, query.data.b]]);
+    const row = (id: string) => labels.rows.find((x) => x.id === id);
+    const label = (id: string) => row(id)?.label ?? '';
+    const person = (id: string, chart: typeof a.result.chart) => {
+      const r = row(id);
+      return { id, label: r?.label ?? '', subject: r?.subject ?? 'other', birthDate: r?.birth_date ?? '', birthTime: r?.birth_time ?? null, birthPlaceName: r?.birth_place_name ?? null, saatBiliniyor: chart.timeKnown };
+    };
+    // Sinastri talimatı (23.11.2026): tek merkezi veri yapısı. Bütün menüler bu yanıttan beslenir; ilişki türü hesabı değiştirmez.
+    const model = synastryModel(a.result.chart, b.result.chart);
+    // Belirtilmemişse null: romantik varsayılan bağlam, ama "seçildi" cümlesi yazılmaz (eş oturum denetimi B2)
+    const iliski: Relation | null = query.data.iliski ?? null;
+    const common = {
+      surum: model.surum,
+      kisiler: { a: person(query.data.a, a.result.chart), b: person(query.data.b, b.result.chart) },
+      iliski,
+      haritalar: { a: a.result.chart, b: b.result.chart },
+    };
+    // K24-A: ücretsizde yalnızca Güneş, Ay ve Yükselen arasındaki açılar; tüm açılar, ev yerleşimleri ve yorum Premium.
+    // Kilit hesap mantığında değil, yalnızca yanıtta: aynı motor, yalnız gösterilen ayrıntı değişir (talimat §10).
+    if (!(await premium(a.userId))) {
+      const core = new Set(['sun', 'moon', 'ascendant']);
+      return {
+        aspects: syn.aspects.filter((x) => core.has(x.fromA) && core.has(x.fromB)), aInBHouses: null, bInAHouses: null, warnings: syn.warnings,
+        ...common,
+        // Ücretsiz /chart ile aynı: konumlar ve evler açık, haritanın kendi açı listesi yok
+        haritalar: { a: { ...a.result.chart, aspects: [] }, b: { ...b.result.chart, aspects: [] } },
+        model: { ...model, acilar: model.acilar.filter((x) => core.has(x.a.nokta) && core.has(x.b.nokta)), evler: { aInB: null, bInA: null } },
+        okuma: null,
+        kilitli: ['tum-acilar', 'evler', 'yorum'],
+      };
+    }
+    const okuma = interpretSynastryModel(astro, model, { a: a.result.chart, b: b.result.chart }, { a: label(query.data.a), b: label(query.data.b) }, iliski);
+    // Eski kalıplı yorum (interpretSynastry) artık gönderilmez; bütün yorumlar `okuma`dan (eş oturum notu 1)
+    return { ...syn, ...common, model, okuma, kilitli: [] };
+  });
+
+  // Kompozit harita (ek kaynak 09): iki profilin orta nokta haritası ve yorumu. Tamamı Premium; metin dosyası yoksa 503.
+  const compositeTexts = loadCompositeTexts();
+  app.get('/v1/composite', async (request, reply) => {
+    const query = SynastryQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    if (query.data.a === query.data.b) return reply.status(422).send({ error: 'SAME_PROFILE', message: 'İki farklı profil seçin.' });
+    const a = await loadNatal(request, reply, undefined, query.data.a);
+    if (!a) return reply;
+    const b = await loadNatal(request, reply, undefined, query.data.b);
+    if (!b) return reply;
+    if (!(await premium(a.userId))) return premiumRequired(reply, 'Kompozit harita');
+    if (!compositeTexts) return reply.status(503).send({ error: 'CONTENT_UNAVAILABLE', message: 'Kompozit yorum içeriği hazırlanıyor.' });
+    const harita = computeComposite(a.result.chart, b.result.chart);
+    const okuma = interpretComposite(compositeTexts.t, compositeTexts.version, harita, [a.result.chart.utc, b.result.chart.utc].sort().join('|'), astro);
+    return { harita, okuma, saatBiliniyor: harita.timeKnown, uyarilar: harita.warnings };
+  });
+
+  // Solar return: doğum günü civarında Güneş'in doğumdaki boylamına döndüğü an. Konum verilmezse doğum yeri.
+  /** K50-B: ücretsiz SR yanıtında bulunmayan bölümler (mobil kilitleri bu listeden okur). */
+  const SR_FREE_LOCKS = ['acilar', 'natal-solar', 'ayrinti', 'okuma', 'zaman-cizelgesi', 'karsilastirma', 'pdf'] as const;
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/solar-return', async (request, reply) => {
+    const query = SolarReturnQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice);
+    if (!loaded) return reply;
+    const natal = loaded.result.chart;
+    const q = query.data;
+    const place = await srPlace(request.params.profileId, loaded, q);
+    if ('error' in place) return reply.status(place.status).send({ error: place.error, message: place.message });
+    try {
+      const sr = solarReturn(natal, q.year, place.location, { houseSystem: loaded.ayarlar.houseSystem, nodeType: loaded.ayarlar.node });
+      const warnings = [...sr.chart.warnings];
+      if (!natal.timeKnown) warnings.push('Doğum saati bilinmediği için dönüş anı ±12 saate kadar kayabilir (doğumdaki Güneş derecesi ±0,5° belirsiz); SR evleri, yükselen ve Ay konumu güvenilir değildir.');
+      // UTC an konumdan bağımsızdır; yerel saat seçilen konumun saat diliminde gösterilir (talimat §4).
+      const konum = { ...place.konum, utc: sr.returnAt };
+      // Aşama 5: menülerin hesap verisi (yöneticiler, natal evler, ev tablosu, örüntüler, aylık Ay dönüşleri, hesap bilgileri).
+      // Bir sonraki dönüş, Ay dönüşlerinin bitişi için (aynı konum gerekmez: yalnızca an).
+      // K50-B (talimat §11, Aşama 9): ücretsizde yıl, dönüş anı, konum, temel SR çarkı (açı çizgileri olmadan), Solar ASC/Güneş/Ay,
+      // kısa yıllık yorum ve temel gezegen/ev tabloları. Açılar, natal harita, ayrıntılı analiz, zaman çizelgesi, karşılaştırma ve PDF
+      // Premium; bu veriler ücretsiz yanıtta hiç yoktur (Premium kontrolü veri erişiminde). Ayrıntılar (yıllık Ay taraması dahil)
+      // ücretsizde hesaplanmaz (denetçi notu 1).
+      if (!(await premium(loaded.userId))) return { year: sr.year, returnAt: sr.returnAt, location: sr.location, konum, chart: { ...sr.chart, aspects: [], warnings }, ayrinti: { surum: SR_DETAILS_VERSION, hesap: srCalcInfo(natal, sr.chart, loaded.ayarlar.rulerSystem) }, yorum: interpretSolarReturn(astro, sr.year, sr.chart), genelOzet: srSummaries(astro, { year: sr.year, chart: sr.chart, premium: false }), kilitli: SR_FREE_LOCKS };
+      const next = q.year < MAX_YEAR ? solarReturn(natal, q.year + 1, null, { houseSystem: loaded.ayarlar.houseSystem, nodeType: loaded.ayarlar.node }).returnAt : null;
+      const ayrinti = solarReturnDetails(natal, sr.chart, sr.returnAt, next, loaded.ayarlar.rulerSystem);
+      const cross = natalSolarAspects(natal, sr.chart);
+      // Aşama 8: yıllık zaman çizelgesi (SR dönemleri = Ay dönüşleri; SR ve natal haritaya transitler, Transit motoru)
+      const zaman = solarReturnTimeline(natal, sr.chart, sr.returnAt, next ?? new Date(Date.parse(sr.returnAt) + 365.2422 * 86_400_000).toISOString(), ayrinti.ayDonusleri.map((x) => x.at));
+      // Aşama 4: Natal–Solar çift çark için çapraz açılar (Premium; K50-B'de de Premium) ve çarkın içi için natal harita
+      const okuma = interpretSolarReturnYear(astro, sr.year, natal, sr.chart, ayrinti, cross, zaman);
+      // Genel Özet: her menünün kendi verisinden (talimat: Tüm modüllerde Genel Özet standardı)
+      const genelOzet = srSummaries(astro, { year: sr.year, chart: sr.chart, premium: true, okuma, ayrinti, cross, zaman });
+      return { ...sr, konum, chart: { ...sr.chart, warnings }, natal: natal, natalSolarAcilar: cross, ayrinti, zamanCizelgesi: zaman, okuma, genelOzet, yorum: interpretSolarReturn(astro, sr.year, sr.chart), kilitli: [] };
+    } catch (err) {
+      if (err instanceof ReturnRangeError) return reply.status(422).send({ error: 'RANGE_INVALID', message: err.message });
+      throw err;
+    }
+  });
+
+  /**
+   * Premium: aynı yılın iki konumdaki dönüş haritası (talimat §4). UTC an aynıdır; yalnızca eksenler, evler ve gezegenlerin evleri
+   * değişir. Kesin olay tahmini değil, sembolik karşılaştırma.
+   */
+  const SolarCompareQuery = z.object({
+    year: z.coerce.number().int().min(MIN_YEAR).max(2399),
+    ...SR_PLACE,
+    konum2: z.enum(['dogum', 'ikamet', 'diger']),
+    latitude2: z.coerce.number().min(-90).max(90).optional(),
+    longitude2: z.coerce.number().min(-180).max(180).optional(),
+    timeZone2: z.string().max(64).refine(isValidTimeZone).optional(),
+    yerAdi2: placeName.optional(),
+    ambiguousChoice: AMBIGUOUS,
+  }).strict();
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/solar-return/karsilastirma', async (request, reply) => {
+    const query = SolarCompareQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice);
+    if (!loaded) return reply;
+    if (!(await premium(loaded.userId))) return premiumRequired(reply, 'Konum karşılaştırması');
+    const q = query.data;
+    const p1 = await srPlace(request.params.profileId, loaded, q);
+    if ('error' in p1) return reply.status(p1.status).send({ error: p1.error, message: p1.message });
+    const p2 = await srPlace(request.params.profileId, loaded, { konum: q.konum2, latitude: q.latitude2, longitude: q.longitude2, timeZone: q.timeZone2, yerAdi: q.yerAdi2 });
+    if ('error' in p2) return reply.status(p2.status).send({ error: p2.error, message: p2.message });
+    if (!p1.location || !p2.location) return reply.status(422).send({ error: 'LOCATION_REQUIRED', message: 'Karşılaştırma için doğum saati ve iki konumun da bilinmesi gerekir.' });
+    try {
+      const set = { houseSystem: loaded.ayarlar.houseSystem, nodeType: loaded.ayarlar.node };
+      const a = solarReturn(loaded.result.chart, q.year, p1.location, set);
+      const b = solarReturn(loaded.result.chart, q.year, p2.location, set);
+      const sum = (sr: typeof a, konum: SrKonum) => ({
+        konum: { ...konum, utc: sr.returnAt },
+        ascendant: sr.chart.angles?.ascendant ?? null, midheaven: sr.chart.angles?.midheaven ?? null,
+        evSistemi: sr.chart.houses?.used ?? null, cusps: sr.chart.houses?.cusps.map((c) => c.longitude) ?? null,
+        gezegenler: sr.chart.bodies.map((x) => ({ key: x.key, longitude: x.longitude, sign: x.sign, degreeInSign: x.degreeInSign, house: x.house })),
+        uyarilar: sr.chart.warnings,
+      });
+      const A = sum(a, p1.konum), B = sum(b, p2.konum);
+      const farklar = A.gezegenler.flatMap((g) => {
+        const o = B.gezegenler.find((x) => x.key === g.key);
+        return o && o.house !== g.house ? [{ key: g.key, evA: g.house, evB: o.house }] : [];
+      });
+      return { year: q.year, utc: a.returnAt, a: A, b: B, farklar, not: 'Aynı anın iki konumdaki haritası: gezegen boylamları aynı, eksenler ve evler farklıdır. Sembolik bir karşılaştırmadır; kesin olay tahmini değildir.' };
+    } catch (err) {
+      if (err instanceof ReturnRangeError) return reply.status(422).send({ error: 'RANGE_INVALID', message: err.message });
+      throw err;
+    }
+  });
+
+  // İkincil progresyon: varsayılan tarih bugün.
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/progressions', async (request, reply) => {
+    const query = ProgressionQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice);
+    if (!loaded) return reply;
+    const at = query.data.date ? new Date(`${query.data.date}T12:00:00Z`) : deps.now();
+    try {
+      const place = await birthLocation(request.params.profileId);
+      const natal = loaded.result.chart;
+      const prog = progressions(natal, at, place ? place.latitude : null, { nodeType: loaded.ayarlar.node });
+      // İlerletilmiş Haritalar hesap motoru (progression-engine.ts; denetçi oturumu yazdı, koordinatör doğruladı 24.11.2026).
+      // İP (ikincil progresyon) ve SA (solar ark) ayrı veri ve ayrı yöntem adıyla; eksenler ayrı (talimat §20 kural 3–4).
+      const q = query.data;
+      const opts = { birthLatitude: place ? place.latitude : null, houseSystem: loaded.ayarlar.houseSystem, nodeType: loaded.ayarlar.node, solarArc: q.ark ?? 'gercek', axisMethod: q.eksen ?? 'gunes-ra-arki' } as const;
+      const birthMs = Date.parse(natal.utc);
+      // Varsayılan başlangıç: seçilen tarihten 1 yıl önce, ama doğumdan önce değil (denetçi bulgusu B1, 24.11.2026)
+      // Açık başlangıç yerel doğum tarihiyle karşılaştırılır; doğum günü verilirse aralık doğum anına kırpılır (denetçi bulgusu, İP Aşama 6 B1)
+      const birthLocal = natal.time.localDate ?? natal.utc.slice(0, 10);
+      const from = q.baslangic ? new Date(Math.max(Date.parse(`${q.baslangic}T00:00:00Z`), birthMs)) : new Date(Math.max(birthMs, at.getTime() - 365.2422 * 86_400_000));
+      const to = q.bitis ? new Date(`${q.bitis}T00:00:00Z`) : new Date(at.getTime() + 4 * 365.2422 * 86_400_000);
+      if (!(to > from) || to.getTime() - from.getTime() > 20 * 366 * 86_400_000) return reply.status(422).send({ error: 'RANGE_INVALID', message: 'Zaman çizelgesi aralığı geçersiz (en çok 20 yıl).' });
+      if (q.baslangic && q.baslangic < birthLocal) return reply.status(422).send({ error: 'RANGE_INVALID', message: 'Zaman çizelgesi doğumdan önce başlayamaz.' });
+      const state = progressedState(natal, at, opts);
+      const moon = progressedMoon(natal, at, opts);
+      const ilerletim = {
+        surum: PROGRESSION_ENGINE_VERSION,
+        yontem: { ...state.yontem, solarArk: METHOD_TEXT.solarArk[opts.solarArc], ...(state.eksenler ? { eksenAciklama: state.eksenler.aciklama } : {}) },
+        tarih: state.tarih, ilerletilmisAn: state.ilerletilmisAn, yas: state.yas,
+        noktalar: state.noktalar, eksenler: state.eksenler, uyarilar: state.uyarilar,
+        solarArk: { gercek: solarArcState(natal, at, 'gercek'), naibod: solarArcState(natal, at, 'naibod') },
+        ay: { boylam: moon.boylam, sign: moon.sign, degreeInSign: moon.degreeInSign, natalEv: moon.natalEv, ipEv: moon.ipEv, uzanim: moon.uzanim, faz: moon.faz },
+      };
+      // K53-A (24.11.2026): ücretsizde çember ve temel bilgiler (İP ve SA noktaları, İP eksenleri, İP Ay konumu ve fazı).
+      // Açı grupları, Ay geçiş tarihleri, zaman çizelgesi ve yorum Premium. Eski alanlar geriye uyum için K24-A ile.
+      if (!(await premium(loaded.userId))) {
+        return { ...prog, bodies: prog.bodies.filter((b) => b.key === 'sun' || b.key === 'moon'), aspectsToNatal: [], angles: null, ilerletim, kilitli: ['acilar', 'yorum', 'ay-gecisleri', 'zaman-cizelgesi'] };
+      }
+      const acilar = progressionAspects(natal, at, opts);
+      const olaylar = progressionTimeline(natal, from, to, opts);
+      // Aşama 7 yorumu seçili tarihe bağlı: yorum seçili tarihten üç yıl ileriye bakar (nokta yorumunda burç değişimi ≤3 yıl, önemli değişimler ≤2 yıl); özel aralık yorumu değiştirmez
+      const yorumOlaylari = q.baslangic || q.bitis ? progressionTimeline(natal, at, new Date(at.getTime() + 3 * 365.25 * 86_400_000), opts) : olaylar;
+      // Genel Özet (yalnız Premium): kısa yorumun ve Kapsamlı Analiz Raporunun sonunda; her biri kendi okumasının içinde
+      const ozet = progressionSummaries(astro, { prog, ay: moon, acilar, olaylar: yorumOlaylari, tarih: state.tarih });
+      return {
+        ...prog, yorum: { ...interpretProgressions(astro, prog), ...(ozet.kisaYorum ? { genelOzet: ozet.kisaYorum } : {}) },
+        ilerletim: {
+          ...ilerletim,
+          ay: moon,
+          acilar,
+          zamanCizelgesi: { baslangic: from.toISOString(), bitis: to.toISOString(), olaylar },
+          okuma: { ...interpretProgressionPeriod(astro, natal, { state, ay: moon, acilar, olaylar: yorumOlaylari, sa: ilerletim.solarArk[opts.solarArc] }, loaded.ayarlar.rulerSystem), ...(ozet.rapor ? { genelOzet: ozet.rapor } : {}) },
+        },
+        kilitli: [],
+      };
+    } catch (err) {
+      if (err instanceof RangeError) return reply.status(422).send({ error: 'RANGE_INVALID', message: err.message });
+      throw err;
+    }
+  });
+
+  // Günlük gökyüzü: kişisel veri yok, oturum gerekmez. Varsayılan gün: uygulama saat dilimindeki bugün.
+  app.get('/v1/sky', async (request, reply) => {
+    const query = SkyQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const timeZone = query.data.timeZone ?? appTimeZone;
+    if (!isTimeZone(timeZone)) return reply.status(400).send({ error: 'BAD_QUERY', message: 'Geçersiz saat dilimi.' });
+    const date = query.data.date ?? toIsoDate(calendarDateIn(deps.now(), timeZone));
+    const year = Number(date.slice(0, 4));
+    if (year < SKY_MIN_YEAR || year > SKY_MAX_YEAR) {
+      return reply.status(422).send({ error: 'RANGE_INVALID', message: `Tarih ${SKY_MIN_YEAR}–${SKY_MAX_YEAR} arasında olmalı.` });
+    }
+    // Günlük astroloji geliştirme §9: bütün günü tarayan gökyüzü paketi; olay ayrıntıları ve Genel Özet (kişisel değil).
+    const sky = skyFor(date, timeZone);
+    const today = date === toIsoDate(calendarDateIn(deps.now(), timeZone));
+    const { olaylar, genelOzet } = skyReading(sky, (e) => explainEvent(daily, e), daily.burcTema, { today });
+    return { ...sky, events: sky.events.map((e) => ({ ...e, aciklama: explainEvent(daily, e) })), olaylar, genelOzet, surum: { motor: DAILY_ENGINE_VERSION, yorum: DAILY_READING_VERSION } };
+  });
+
+  /**
+   * K38 · Günlük Astroloji · Haritama Etkisi. Referans an: seçilen günün öğle 12:00'si (uygulama saat dilimi).
+   * Ücretsiz (K110, 29.11.2026): yalnız bugün — özet, Günlük Kişisel Yorumum, Aşk ve İlişkiler, Kariyer ve Para (başka gün
+   * Premium, K24-A). Premium: ek olarak duygusal dünyam, önemli etkiler, zaman akışı, Genel Özet ve başka günler.
+   * Harita ayarları (ev sistemi, düğüm) uygulanır.
+   */
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/gunluk', async (request, reply) => {
+    const query = DailyQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice, undefined, query.data);
+    if (!loaded) return reply;
+    if (await houseLocked(loaded.userId, query.data.houseSystem)) return premiumRequired(reply, 'Ev sistemi seçimi');
+    const today = toIsoDate(calendarDateIn(deps.now(), appTimeZone));
+    const date = query.data.date ?? today;
+    const full = await premium(loaded.userId);
+    if (!full && date !== today) return premiumRequired(reply, 'Başka bir gün için kişisel günlük yorum');
+    const at = zonedNoon(date, appTimeZone);
+    // Günlük astroloji geliştirme §3–§21: bütün alt menüler tek gösterge paketinden (aynı veri kümesi, §22).
+    const chart = loaded.result.chart;
+    const key = [loaded.userId, request.params.profileId, chartFingerprint(chart), date, appTimeZone, loaded.ayarlar.houseSystem, loaded.ayarlar.rulerSystem, DAILY_ENGINE_VERSION, DAILY_ORB_POLICY.surum, DAILY_READING_VERSION, date === today ? 't' : 'd'].join('|');
+    let hit = personalCache.get(key);
+    if (!hit) {
+      const packet = dailyPacket(chart, date, appTimeZone, loaded.ayarlar.rulerSystem, skyFor(date, appTimeZone));
+      // §23: yorum gösterilmeden önce deterministik denetimden geçer; hatalı madde doğrulanmış sade açıklamayla değişir
+      const raw = dailyReading(packet, dailyYorum, daily, { today: date === today });
+      const issues = checkDaily(packet, raw);
+      if (issues.length) request.log.warn({ gunlukDenetim: issues.map((i) => `${i.kod}@${i.yer}`) }, 'Günlük yorum denetimi: düzeltilen maddeler');
+      hit = { r: sanitizeDaily(packet, raw, issues), evler: packet.evler.map((e) => ({ transit: e.body as string, ev: e.house })) };
+      personalCache.set(key, hit);
+    }
+    const r = hit.r;
+    // Talimat §6 (Burçlar): genel ↔ kişisel notu yalnızca ilgili durumda; ev bilgisi yoksa (saat bilinmiyor) gösterilmez.
+    const sun = chart.bodies.find((b) => b.key === 'sun')!;
+    const houses = hit.evler;
+    const tutarlilikNotu = generalPersonalDiffers(sun.sign as Sign, at, houses) ? daily.tutarlilik.genelKisisel : null;
+    const base = { tarih: date, saatDilimi: appTimeZone, surum: r.surum, saatBiliniyor: chart.timeKnown, ozet: r.ozet, ozetKaynak: r.ozetKaynak, tutarlilikNotu, orbPolitikasi: DAILY_ORB_POLICY.aciklama, uyari: r.uyari };
+    if (!full) return { ...base, kisisel: r.kisisel, ask: r.ask, kariyerPara: r.kariyerPara, kilitli: ['duygusal', 'etkiler', 'zamanAkisi'] };
+    return { ...base, kisisel: r.kisisel, ask: r.ask, kariyerPara: r.kariyerPara, duygusal: r.duygusal, etkiler: r.etkiler, zamanAkisi: r.zamanAkisi, genelOzet: r.genelOzet, kilitli: [] };
+  });
+
+  /**
+   * Burçlar · haftalık genel yorum (kişisel veri yok, oturum gerekmez; K24-A: burçlar ücretsiz). Seçilen tarihi içeren
+   * Pazartesi–Pazar haftası; gökyüzü olayları Günlük Astroloji ile aynı hesaptan gelir.
+   */
+  app.get<{ Params: { burc: string } }>('/v1/burclar/:burc/haftalik', async (request, reply) => {
+    const query = WeeklyQuery.safeParse(request.query);
+    const sign = request.params.burc as Sign;
+    if (!query.success || !SIGNS.includes(sign)) return badQuery(reply);
+    const date = query.data.date ?? Temporal.PlainDate.from(toIsoDate(calendarDateIn(deps.now(), appTimeZone))).add({ days: (query.data.hafta ?? 0) * 7 }).toString();
+    const year = Number(date.slice(0, 4));
+    if (year < SKY_MIN_YEAR || year > SKY_MAX_YEAR) return badQuery(reply);
+    const { iddialar: _claims, ...r } = weeklySignReading(signs, daily, sign, date, appTimeZone);
+    return { ...r, genelOzet: weeklySummary(astro, r) };
+  });
+
+  // Ay takvimi: kişisel veri yok, oturum gerekmez. Varsayılan: uygulama saat dilimindeki bu ay.
+  app.get('/v1/moon-calendar', async (request, reply) => {
+    const query = MoonCalendarQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const timeZone = query.data.timeZone ?? appTimeZone;
+    if (!isTimeZone(timeZone)) return reply.status(400).send({ error: 'BAD_QUERY', message: 'Geçersiz saat dilimi.' });
+    const today = calendarDateIn(deps.now(), timeZone);
+    return moonCalendar(query.data.year ?? today.year, query.data.month ?? today.month, timeZone);
+  });
+
+  // Gezegen saatleri: konum istemciden gelir (şehir), sunucuda saklanmaz; oturum gerekmez.
+  app.get('/v1/planetary-hours', async (request, reply) => {
+    const query = PlanetaryHoursQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const { latitude, longitude, timeZone } = query.data;
+    if (!isTimeZone(timeZone)) return reply.status(400).send({ error: 'BAD_QUERY', message: 'Geçersiz saat dilimi.' });
+    const date = query.data.date ?? toIsoDate(calendarDateIn(deps.now(), timeZone));
+    const year = Number(date.slice(0, 4));
+    if (year < SKY_MIN_YEAR || year > SKY_MAX_YEAR) {
+      return reply.status(422).send({ error: 'RANGE_INVALID', message: `Tarih ${SKY_MIN_YEAR}–${SKY_MAX_YEAR} arasında olmalı.` });
+    }
+    const result = planetaryHours(date, timeZone, latitude, longitude);
+    if (!result.ok) return reply.status(422).send({ error: result.code, message: result.message });
+    const { ok: _ok, ...body } = result;
+    return body;
+  });
+
+  /** SR dönüş konumunu çözer (K51). Doğum yeri: profil; yaşadığı şehir: K44 kaydı; farklı şehir: istekteki değerler (saklanmaz). */
+  type SrPlaceIn = { konum?: 'dogum' | 'ikamet' | 'diger' | undefined; latitude?: number | undefined; longitude?: number | undefined; timeZone?: string | undefined; yerAdi?: string | undefined };
+  type SrKonum = { tur: 'dogum' | 'ikamet' | 'diger'; yerAdi: string | null; latitude: number | null; longitude: number | null; saatDilimi: string };
+  type Loaded = { result: Extract<NatalResult, { ok: true }>; timeZone: string; residence: { placeName: string; latitude: number; longitude: number; timeZone: string } | null };
+  async function srPlace(profileId: string, loaded: Loaded, q: SrPlaceIn):
+    Promise<{ location: { latitude: number; longitude: number } | null; konum: SrKonum } | { status: number; error: string; message: string }> {
+    const natal = loaded.result.chart;
+    // Doğum saati bilinmiyorsa dönüş anı da belirsiz: evler ve eksenler hiçbir konumda hesaplanmaz (önceki davranış).
+    const usable = natal.timeKnown;
+    const tur = q.konum ?? (q.latitude !== undefined && q.longitude !== undefined ? 'diger' : 'dogum');
+    if (tur === 'ikamet') {
+      if (!loaded.residence) return { status: 409, error: 'RESIDENCE_MISSING', message: 'Yaşadığınız şehir kayıtlı değil. Transit Haritası ekranından ekleyebilir ya da farklı bir şehir seçebilirsiniz.' };
+      const r = loaded.residence;
+      return { location: usable ? { latitude: r.latitude, longitude: r.longitude } : null, konum: { tur, yerAdi: r.placeName, latitude: r.latitude, longitude: r.longitude, saatDilimi: r.timeZone } };
+    }
+    if (tur === 'diger') {
+      if (q.latitude === undefined || q.longitude === undefined) return { status: 400, error: 'BAD_QUERY', message: 'Farklı şehir için enlem ve boylam gerekir.' };
+      return { location: usable ? { latitude: q.latitude, longitude: q.longitude } : null, konum: { tur, yerAdi: q.yerAdi ?? null, latitude: q.latitude, longitude: q.longitude, saatDilimi: q.timeZone ?? loaded.timeZone } };
+    }
+    const bp = natal.locationKnown ? await birthLocation(profileId) : null;
+    const pn = await db.query<{ birth_place_name: string | null }>('select birth_place_name from birth_profiles where public_id = $1', [profileId]);
+    return { location: usable && bp ? bp : null, konum: { tur: 'dogum', yerAdi: pn.rows[0]?.birth_place_name ?? null, latitude: bp?.latitude ?? null, longitude: bp?.longitude ?? null, saatDilimi: loaded.timeZone } };
+  }
+
+  async function birthLocation(publicId: string): Promise<{ latitude: number; longitude: number } | null> {
+    const { rows } = await db.query<{ latitude: string | number | null; longitude: string | number | null }>(
+      'select latitude, longitude from birth_profiles where public_id = $1',
+      [publicId],
+    );
+    const r = rows[0];
+    return r && r.latitude !== null && r.longitude !== null ? { latitude: Number(r.latitude), longitude: Number(r.longitude) } : null;
+  }
+  own = false;
+}
+
+function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Bir takvim gününün o saat dilimindeki öğle 12:00'si (UTC an). */
+function zonedNoon(date: string, timeZone: string): Date {
+  const guess = new Date(`${date}T12:00:00Z`);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, hour12: false, hour: '2-digit', minute: '2-digit', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(guess);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)!.value);
+  const local = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'));
+  return new Date(guess.getTime() - (local - guess.getTime()));
+}

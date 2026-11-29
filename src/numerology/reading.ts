@@ -1,0 +1,104 @@
+import type { NumResult, Step } from './calc.ts';
+import { KARMIC_DEBTS, reduce } from './calc.ts';
+import type { NumerologyLibrary, RelationType } from './content.ts';
+
+/**
+ * Hesap sonuçlarını sabit içerikle birleştirir (sunucuda; ekranlar metin üretmez). Sembolik dil:
+ * "ilişkilendirilir, temsil eder, düşündürür". Uyum yüzdesi, kesin sonuç ya da gelecek bildirimi üretilmez.
+ */
+
+export type StepView = { readonly etiket: string; readonly islem: string; readonly deger: number };
+export type ResultView = {
+  readonly deger: number;
+  readonly zincir: readonly number[];
+  readonly usta: boolean;
+  readonly karmik: { readonly sayi: number; readonly ad: string; readonly metin: string } | null;
+  readonly adimlar: readonly StepView[];
+};
+export type Meaning = {
+  readonly baslik: string;
+  readonly genel: string;
+  readonly guclu: readonly string[];
+  readonly gelisim: readonly string[];
+  readonly iliski: string;
+  readonly is: string;
+  readonly soru: string;
+};
+
+const steps = (s: readonly Step[]): StepView[] => s.map((x) => ({ etiket: x.label, islem: x.expr, deger: x.value }));
+
+/** "a, b ve c" */
+export function joinTr(items: readonly string[]): string {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} ve ${items.at(-1)}`;
+}
+
+export function entry(lib: NumerologyLibrary, n: number) {
+  const e = lib.numbers[String(n)] ?? lib.numbers[String(reduce(n, false))];
+  if (!e) throw new Error(`İçerikte sayı yok: ${n}`);
+  return e;
+}
+
+export function resultView(lib: NumerologyLibrary, r: NumResult): ResultView {
+  const k = r.karmic !== null && (KARMIC_DEBTS as readonly number[]).includes(r.karmic) ? lib.karmic[String(r.karmic)]! : null;
+  return {
+    deger: r.value,
+    zincir: r.chain,
+    usta: r.master,
+    karmik: k && r.karmic !== null ? { sayi: r.karmic, ad: k.ad, metin: k.metin } : null,
+    adimlar: steps(r.steps),
+  };
+}
+
+/** Ana sayı yorumu (yaşam yolu, ifade). */
+export function meaning(lib: NumerologyLibrary, n: number, title: string): Meaning {
+  const e = entry(lib, n);
+  return { baslik: `${title} ${n} · ${e.ad}`, genel: e.genel, guclu: e.guclu, gelisim: e.gelisim, iliski: e.iliski, is: e.is, soru: e.soru };
+}
+
+export const soulText = (lib: NumerologyLibrary, n: number) =>
+  `Ruh arzusu ${n}, numeroloji geleneğinde ${entry(lib, n).ruh} ile ilişkilendirilir.`;
+export const personalityText = (lib: NumerologyLibrary, n: number) =>
+  `Kişilik sayısı ${n}, numeroloji geleneğinde ${entry(lib, n).kisilik} ile ilişkilendirilir.`;
+
+/** Ruh arzusu ile kişiliğin birlikte yorumu (Premium). */
+export function soulPersonalityText(lib: NumerologyLibrary, soul: number, pers: number): string {
+  const a = entry(lib, soul);
+  const b = entry(lib, pers);
+  const base = `İç motivasyonu temsil eden ruh arzusu ${soul} (${a.ruh}) ile dışa yansıyan kişilik ${pers} (${b.kisilik}) birlikte okunduğunda, içten hissedilen ile dışarıdan görünen arasındaki ilişki öne çıkar.`;
+  return reduce(soul, false) === reduce(pers, false)
+    ? `${base} İki sayının aynı temayı taşıması, iç dünyanız ile dışa yansıyan duruşunuzun birbirine yakın olduğunu düşündürür.`
+    : `${base} Bu fark, başkalarının sizi nasıl algıladığı ile sizin kendinizi nasıl hissettiğiniz arasındaki mesafeyi düşünmek için bir çerçeve sunabilir.`;
+}
+
+export const yearText = (lib: NumerologyLibrary, year: number, n: number) =>
+  `${year} yılı, bu hesaplama sisteminde ${entry(lib, n).donem} temalarıyla ilişkilendirilen ${n}. kişisel yıl temasına karşılık gelir.`;
+export const themeText = (lib: NumerologyLibrary, n: number) => `Sembolik tema: ${joinTr(entry(lib, n).anahtar)}.`;
+export const numberText = (lib: NumerologyLibrary, n: number) =>
+  `${n} sayısı numeroloji geleneğinde ${joinTr(entry(lib, n).anahtar)} temalarıyla ilişkilendirilir.`;
+
+export const pinnacleText = (lib: NumerologyLibrary, i: number, n: number) =>
+  `${i}. zirvede ${n} sayısı ${joinTr(entry(lib, n).anahtar.slice(0, 3))} temalarıyla ilişkilendirilir.`;
+export const challengeText = (lib: NumerologyLibrary, n: number) => lib.challenges[String(n)]!;
+
+/** İlişki numerolojisi: iki yaşam yolu ve ilişki türü. Uyum yüzdesi, evlilik/ayrılık ya da sadakat hükmü yok. */
+export function relationshipText(lib: NumerologyLibrary, a: number, b: number, type: RelationType) {
+  const ea = entry(lib, a);
+  const eb = entry(lib, b);
+  // Aynı sayı dalı yalnızca iki sayı birebir aynıysa (11 ile 2 farklı sayılardır; Codex incelemesi bulgusu).
+  const same = a === b;
+  const genel = same
+    ? `İki kişinin de ${a} sayısını taşıması, numerolojide ${joinTr(ea.anahtar.slice(0, 2))} temalarının ilişkide ortak bir zemin oluşturabileceğini düşündürür. Benzer öncelikler yakınlık getirebileceği gibi benzer kör noktaları da birlikte fark etmeyi gerektirebilir.`
+    : `Numerolojide ${a} sayısı ${joinTr(ea.anahtar.slice(0, 2))} ile, ${b} sayısı ${joinTr(eb.anahtar.slice(0, 2))} ile ilişkilendirilir. Bu kombinasyon, iki farklı önceliğin birbirini nasıl tamamlayabileceğini ve nerede dengelenmesi gerektiğini düşünmek için kullanılabilir.`;
+  const ortak = [...new Set([...ea.guclu.slice(0, 2), ...eb.guclu.slice(0, 2)])];
+  const farklar = [`${a} için: ${ea.gelisim[0]!.toLocaleLowerCase('tr-TR')}`, `${b} için: ${eb.gelisim[0]!.toLocaleLowerCase('tr-TR')}`];
+  return {
+    tur: { id: type, ad: lib.relationTypes[type].ad },
+    genel,
+    tur_metni: lib.relationTypes[type].metin,
+    ortakGucluTemalar: ortak,
+    farkliliklarVeGelisim: farklar,
+    soru: 'Bu temalardan hangisini birlikte konuşmak ilişkimize iyi gelebilir?',
+    not: 'Numeroloji iki kişinin uyumunu ölçmez; bu karşılaştırma yüzde, garanti ya da ilişkinin geleceğine dair bir hüküm içermez.',
+  };
+}

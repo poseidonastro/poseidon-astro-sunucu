@@ -1,0 +1,9 @@
+# İmaja package*.json, migrations/, ephe/, content/, certs/ ve src/ girer (Dockerfile).
+node_modules
+.env
+.env.*
+!.env.example
+data
+*.log
+.git
+**/*.test.ts

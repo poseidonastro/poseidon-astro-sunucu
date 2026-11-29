@@ -1,0 +1,49 @@
+# POSEIDON ASTRO · ters vekil (F4-01 hazırlık). Caddy, alan adı için Let's Encrypt sertifikasını kendiliğinden alır ve yeniler.
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	# K68-A (24.11.2026): yönetim paneli ve yönetici API'si yalnız izinli IP'lerden. ADMIN_ALLOWED_IPS boşluklu liste
+	# (ör. "203.0.113.7/32 2001:db8::/64"); tanımsızsa yalnız sunucunun kendisi (127.0.0.1) → dışarıdan panel kapalı.
+	# İzinsiz istek 404 alır (panelin varlığı belli edilmez). TOTP ve e-posta kodu bunun üstüne ayrıca gerekir.
+	@yonetimDisi {
+		path /yonetim /yonetim/* /v1/admin /v1/admin/*
+		not remote_ip {$ADMIN_ALLOWED_IPS:127.0.0.1/32}
+	}
+	respond @yonetimDisi 404
+	# Erişim günlüğü yazılmaz (IP ve adresler); API kendi günlüğünü sorgu kısmı olmadan tutar.
+	reverse_proxy api:3000
+}
+
+# Kullanım Koşulları v3 (29.11.2026) gizlilik adresini https://www.poseidonastro.com/gizlilik olarak veriyor. Bu alan adının
+# DNS A kaydı 29.11.2026'da açıldı (www → bu sunucu). Yasal sayfalar www adresinden doğrudan sunulur, diğer her şey API alan
+# adına kalıcı yönlenir. Caddy sertifikayı kendiliğinden alır.
+www.poseidonastro.com {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	# Yasal sayfalar ve hesap silme sayfası doğrudan (denetim 29.11.2026: tek kaynak www). Hesap silme sayfası aynı kökenden
+	# yalnız şu üç API çağrısını yapar (account-deletion-page.ts); POST/DELETE yönlendirmede bozulacağı için bunlar da vekillenir.
+	@yasal path /gizlilik /kosullar /on-bilgilendirme /kaynak-kodu /hesap-silme /v1/auth/email/request /v1/auth/email/verify-existing /v1/me
+	# redir, reverse_proxy'den önce çalıştığı için handle blokları kullanılır.
+	handle @yasal {
+		reverse_proxy api:3000
+	}
+	handle {
+		redir https://{$DOMAIN}{uri} 301
+	}
+}
+
+# Kök alan adı (29.11.2026): DNS A kaydı (@ → bu sunucu) açıldı. Her istek www adresine kalıcı yönlenir
+# (yasal sayfalar orada doğrudan, diğerleri oradan API alan adına). Caddy sertifikayı kendiliğinden alır.
+poseidonastro.com {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	redir https://www.poseidonastro.com{uri} 301
+}

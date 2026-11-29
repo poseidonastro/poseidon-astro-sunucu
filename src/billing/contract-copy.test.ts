@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+
+import { buildApp } from '../app.ts';
+import type { EmailSender, NoticeEmail } from '../auth/email-sender.ts';
+import { createSession } from '../auth/sessions.ts';
+import { findOrCreateUser } from '../auth/users.ts';
+import { createTestDb } from '../db/testing.ts';
+import type { Db } from '../db/types.ts';
+import { PRE_CONTRACT_VERSION } from '../privacy/pre-contract.ts';
+import { TERMS_VERSION } from '../privacy/terms.ts';
+import { CONTRACT_LINKS } from './contract-copy.ts';
+import { StoreVerificationError, type StoreClients, type StoreSubscription } from './store-types.ts';
+
+const NOW = new Date('2026-11-29T10:00:00Z');
+const DAY = 86_400_000;
+const at = (days: number) => new Date(NOW.getTime() + days * DAY);
+
+describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) ve ön bilgilendirme sayfası', () => {
+  let db: Db;
+  let app: ReturnType<typeof buildApp>;
+  let alice: { userId: string; publicId: string; token: string };
+  const appleState = new Map<string, StoreSubscription>();
+  const appleTx = new Map<string, string>();
+  const googleState = new Map<string, StoreSubscription>();
+  const sent: { to: string; message: NoticeEmail }[] = [];
+  let failNext = false;
+
+  const sender: EmailSender = {
+    async sendLoginCode() {},
+    async sendNotice(to, message) {
+      if (failNext) { failNext = false; throw new Error('Resend HTTP 500'); }
+      sent.push({ to, message });
+    },
+  };
+  const read = <T>(m: Map<string, T>, k: string) => {
+    const v = m.get(k);
+    if (!v) throw new StoreVerificationError('yok', 'NOT_FOUND');
+    return v;
+  };
+  const stores: StoreClients = {
+    apple: {
+      async resolveRef(id) { return { ref: read(appleTx, id), sandbox: false }; },
+      async current(ref) { return read(appleState, ref); },
+      async refFromNotification(payload) { return { ref: payload.replace(/\.+$/, ''), sandbox: false }; },
+      async oneTime() { throw new StoreVerificationError('yok', 'NOT_FOUND'); },
+      async refundedOneTime() { return null; },
+    },
+    google: {
+      packageName: 'com.poseidonastro.app',
+      async current(token) { return read(googleState, token); },
+      async acknowledge() {},
+      async verifyPush() { return true; },
+      async oneTime() { throw new StoreVerificationError('yok', 'NOT_FOUND'); },
+      async consume() {},
+      async refund() {},
+    },
+  };
+  const sub = (over: Partial<StoreSubscription>): StoreSubscription => ({
+    source: 'app_store', storeRef: '1000', accountRef: alice.publicId, product: 'premium-yillik', storeProductId: 'premium_yillik',
+    startsAt: at(-1), expiresAt: at(6), revokedAt: null, supersedes: null, needsAck: false, test: false, trial: true, periodStart: null, ...over,
+  });
+  const auth = (token: string) => ({ authorization: `Bearer ${token}` });
+  const verify = (payload: object) => app.inject({ method: 'POST', url: '/v1/billing/verify', payload, headers: auth(alice.token) });
+  const rows = async () => (await db.query<{ store_ref: string; sent: boolean }>('select store_ref, sent_at is not null as sent from contract_copy_emails order by id')).rows;
+
+  const build = (emailSender: EmailSender) =>
+    buildApp({
+      config: { LOG_LEVEL: 'silent', APP_TIME_ZONE: 'Europe/Istanbul' },
+      rateLimit: false,
+      stores,
+      auth: {
+        db, secret: 'test-secret-en-az-otuz-iki-karakter-uzunlugunda', sessionTtlDays: 30, emailSender,
+        google: async () => { throw new Error('kullanılmıyor'); },
+        apple: async () => { throw new Error('kullanılmıyor'); },
+        now: () => NOW,
+      },
+    });
+
+  before(async () => {
+    db = await createTestDb();
+    app = build(sender);
+    await app.ready();
+    const u = await findOrCreateUser(db, { provider: 'email', subject: 'alice@x.co', email: 'alice@x.co', emailVerified: true });
+    alice = { userId: u.userId, publicId: u.publicId, token: await createSession(db, u.userId, NOW, 30) };
+  });
+  after(async () => {
+    await app.close();
+    await db.close();
+  });
+
+  it('satın alma öncesi onaylar: ön bilgilendirme (pre_contract) sürümüyle kaydedilir', async () => {
+    const t = await app.inject({ method: 'POST', url: '/v1/me/kosullar-onayi', payload: { surum: TERMS_VERSION }, headers: auth(alice.token) });
+    assert.equal(t.statusCode, 201);
+    for (const [kind, documentVersion] of [['pre_contract', PRE_CONTRACT_VERSION], ['premium_terms', 'taslak-5']]) {
+      const r = await app.inject({ method: 'POST', url: '/v1/me/consents', payload: { kind, documentVersion, granted: true }, headers: auth(alice.token) });
+      assert.equal(r.statusCode, 201);
+    }
+    const c = (await app.inject({ method: 'GET', url: '/v1/me/consents', headers: auth(alice.token) })).json().consents;
+    assert.equal(c.find((x: { kind: string }) => x.kind === 'pre_contract').documentVersion, PRE_CONTRACT_VERSION);
+  });
+
+  it('hak açılınca bir e-posta: sürümler, tarih, bağlantılar ve metinlerin kendisi', async () => {
+    appleTx.set('5001', '1000');
+    appleState.set('1000', sub({}));
+    const r = await verify({ platform: 'ios', transactionId: '5001' });
+    assert.equal(r.json().status, 'delivered');
+    assert.equal(sent.length, 1);
+    const { to, message } = sent[0]!;
+    assert.equal(to, 'alice@x.co');
+    assert.match(message.subject, /kabul ettiğiniz sözleşme metinleri/);
+    assert.match(message.text, new RegExp(`Kullanım Koşulları ve Abonelik Sözleşmesi: sürüm ${TERMS_VERSION}, kabul: 29\\.11\\.2026 13:00`));
+    assert.match(message.text, new RegExp(`Ön Bilgilendirme Formu: sürüm ${PRE_CONTRACT_VERSION}`));
+    assert.match(message.text, /cayma hakkı bilgilendirmesi: sürüm taslak-5/);
+    assert.match(message.text, /Paket: Yıllık Premium \(12 aylık dönem, her yıl kendiliğinden yenilenir\)/);
+    assert.match(message.text, /ücretsiz deneme döneminde/);
+    for (const url of Object.values(CONTRACT_LINKS)) assert.ok(message.text.includes(url), url);
+    // Metinlerin kendisi gövdede: ön bilgilendirme (taslak işaretli) ve Kullanım Koşulları maddeleri
+    assert.match(message.text, /ÖN BİLGİLENDİRME FORMU \(Taslak — avukat onayı bekliyor\)/);
+    assert.match(message.text, /9\. Cayma, iade ve ayıplı hizmet/);
+    assert.match(message.html, /<h2[^>]*>Kullanım Koşulları ve Abonelik Sözleşmesi<\/h2>/);
+    assert.doesNotMatch(message.text, /avukat imzalı metin\n|> Kaynak:/); // aktarım notları e-postaya girmez
+    assert.deepEqual(await rows(), [{ store_ref: '1000', sent: true }]);
+  });
+
+  it('aynı satın alma için ikinci kez gönderilmez (yeniden doğrulama, geri yükleme, yenileme bildirimi)', async () => {
+    await verify({ platform: 'ios', transactionId: '5001' });
+    appleState.set('1000', sub({ expiresAt: at(370), trial: false }));
+    const n = await app.inject({ method: 'POST', url: '/v1/billing/apple/notifications', payload: { signedPayload: '1000'.padEnd(24, '.') } });
+    assert.equal(n.statusCode, 200);
+    assert.equal(sent.length, 1);
+  });
+
+  it('gönderim başarısızsa kayıt silinir; sonraki doğrulamada yeniden denenir', async () => {
+    googleState.set('tok-aylik-0001', sub({ source: 'google_play', storeRef: 'tok-aylik-0001', product: 'premium-aylik', storeProductId: 'premium_aylik', trial: false }));
+    failNext = true;
+    const r = await verify({ platform: 'android', purchaseToken: 'tok-aylik-0001' });
+    assert.equal(r.statusCode, 200); // e-posta hatası satın almayı durdurmaz
+    assert.equal(r.json().status, 'delivered');
+    assert.equal(sent.length, 1);
+    assert.equal((await rows()).length, 1);
+    await verify({ platform: 'android', purchaseToken: 'tok-aylik-0001' });
+    assert.equal(sent.length, 2);
+    assert.match(sent[1]!.message.text, /Paket: Aylık Premium .*\nMağaza: Google Play\n/);
+  });
+
+  it('hak açılmadıysa (süresi dolmuş) gönderilmez', async () => {
+    appleTx.set('5002', '2000');
+    appleState.set('2000', sub({ storeRef: '2000', startsAt: at(-40), expiresAt: at(-10) }));
+    const r = await verify({ platform: 'ios', transactionId: '5002' });
+    assert.equal(r.json().status, 'not_entitled');
+    assert.equal(sent.length, 2);
+  });
+
+  it('e-posta göndericisi bilgilendirme e-postasını desteklemiyorsa atlanır, kayıt açılmaz', async () => {
+    const bare = build({ async sendLoginCode() {} });
+    await bare.ready();
+    appleTx.set('5003', '3000');
+    appleState.set('3000', sub({ storeRef: '3000' }));
+    const r = await bare.inject({ method: 'POST', url: '/v1/billing/verify', payload: { platform: 'ios', transactionId: '5003' }, headers: auth(alice.token) });
+    assert.equal(r.json().status, 'delivered');
+    await bare.close();
+    assert.equal((await rows()).some((x) => x.store_ref === '3000'), false);
+    // Yapılandırma sonradan gelirse ilk doğrulamada gönderilir
+    await verify({ platform: 'ios', transactionId: '5003' });
+    assert.equal(sent.length, 3);
+  });
+
+  it('GET /on-bilgilendirme: sürüm, taslak işareti, sağlayıcı bilgisi koşullardan, cayma ve iptal ayrımı', async () => {
+    const page = await app.inject({ method: 'GET', url: '/on-bilgilendirme' });
+    assert.equal(page.statusCode, 200);
+    assert.match(page.headers['content-type'] as string, /text\/html/);
+    assert.match(page.headers['content-security-policy'] as string, /default-src 'none'/);
+    assert.ok(page.body.includes(`Sürüm: ${PRE_CONTRACT_VERSION}`));
+    assert.match(page.body, /Taslak — avukat onayı bekliyor/);
+    assert.match(page.body, /Sağlayıcı \/ geliştirici:/);
+    assert.match(page.body, /vergiler dahil mağaza fiyatı/);
+    assert.match(page.body, /en az 24 saat önce iptal/);
+    assert.match(page.body, /otomatik yenilemeyi kapatmak ile yasal fesih, cayma ve iade hakları birbirinden ayrıdır/);
+    assert.doesNotMatch(page.body, /iade yapılmaz|<script/i);
+  });
+});

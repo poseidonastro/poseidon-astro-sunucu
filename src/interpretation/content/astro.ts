@@ -1,0 +1,323 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+
+import { z } from 'zod';
+
+import { BANNED } from './tarot.ts';
+
+/**
+ * Astroloji yorum kütüphanesi: backend/content/astro/. Sunucu açılırken zod ile doğrulanır.
+ * Metinler sembolik/geleneksel anlamlardır; kişiye özel kesin hüküm içermez (avukat görüşü m.10).
+ */
+
+export const ASTRO_DIR = new URL('../../../content/astro/', import.meta.url);
+
+export const ASTRO_PLANETS = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'] as const;
+export const ASTRO_SIGNS = ['aries', 'taurus', 'gemini', 'cancer', 'leo', 'virgo', 'libra', 'scorpio', 'sagittarius', 'capricorn', 'aquarius', 'pisces'] as const;
+export const HOUSE_NUMBERS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'] as const;
+/** Açı çiftleri: gezegen sırasına göre (a önce). 45 çift. */
+export const PLANET_PAIRS: readonly string[] = ASTRO_PLANETS.flatMap((a, i) => ASTRO_PLANETS.slice(i + 1).map((b) => `${a}-${b}`));
+
+const Text = z.string().min(60).max(320);
+const keyed = <K extends string, V extends z.ZodType>(keys: readonly K[], value: V) => z.object(Object.fromEntries(keys.map((k) => [k, value])) as Record<K, V>).strict();
+
+const PlanetSignFile = z.object({ aciklama: z.string(), metinler: keyed(ASTRO_PLANETS, keyed(ASTRO_SIGNS, Text)) }).strict();
+const PlanetHouseFile = z.object({ aciklama: z.string(), metinler: keyed(ASTRO_PLANETS, keyed(HOUSE_NUMBERS, Text)) }).strict();
+const AscendantFile = z.object({ aciklama: z.string(), metinler: keyed(ASTRO_SIGNS, Text) }).strict();
+const AspectFile = z
+  .object({ aciklama: z.string(), metinler: keyed(PLANET_PAIRS, z.object({ kavusum: Text, uyumlu: Text, zorlayici: Text }).strict()) })
+  .strict();
+const Variants = z.array(z.string().min(10)).min(1);
+const SummaryFile = z
+  .object({
+    aciklama: z.string(),
+    cerceve: Variants,
+    'harita-yoneticisi': Variants,
+    'element-baskin': keyed(['ateş', 'toprak', 'hava', 'su'] as const, Text),
+    'element-eksik': keyed(['ateş', 'toprak', 'hava', 'su'] as const, Text),
+    'nitelik-baskin': keyed(['öncü', 'sabit', 'değişken'] as const, Text),
+    yigilma: Variants,
+    'yarimkure-alt': Variants,
+    'yarimkure-ust': Variants,
+    asalet: keyed(['yonetim', 'yucelim', 'zarar', 'dusus'] as const, Variants),
+    'geri-hareket': Variants,
+    'saat-bilinmiyor': Variants,
+    'premium-not': Variants,
+    kapanis: Variants,
+    /** Talimat 7/8: Tepe Noktası (MC) burcu — meslek ve yönelim. */
+    mc: keyed(ASTRO_SIGNS, Text),
+    /** Talimat 7/8: harita formasyonları ({gezegenler}, {odak}). Stelyum "yigilma" kalıbını kullanır. */
+    formasyon: keyed(['buyuk-ucgen', 't-kare', 'buyuk-hac', 'yod', 'ucurtma', 'mistik-dikdortgen', 'kucuk-ucgen'] as const, Variants),
+    /** Talimat 7/8: genel sentez ({element}, {nitelik}, {gunes}, {ay}, {yukselen}). */
+    sentez: Variants,
+  })
+  .strict();
+
+const ASPECT_CLASSES = ['kavusum', 'uyumlu', 'zorlayici'] as const;
+const TARGETS = [...ASTRO_PLANETS, 'ascendant', 'midheaven'] as const;
+// Transit analizi (23.11.2026): Ay transitleri kullanıcı tercihine bağlı; kalıpları da kütüphanede.
+const TRANSITING = ['moon', 'sun', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'] as const;
+const Phrase = z.string().min(5).max(80);
+const TransitFile = z
+  .object({
+    aciklama: z.string(),
+    cerceve: Variants,
+    yok: Variants,
+    hedef: keyed(TARGETS, Phrase),
+    gezegen: keyed(TRANSITING, keyed(ASPECT_CLASSES, Text.refine((t) => t.includes('{hedef}'), 'kalıpta {hedef} olmalı'))),
+    ozel: z.record(z.string().regex(/^[a-z]+-[a-z]+-(kavusum|uyumlu|zorlayici)$/), Text),
+    kapanis: Variants,
+    /** Transit analizi: gezegen anahtar kavramları, açıların sembolik anlamı, yaşam alanı ve bütüncül yorum kalıpları. */
+    anahtar: keyed(TRANSITING, Phrase),
+    'aci-anlami': keyed(['conjunction', 'opposition', 'square', 'trine', 'sextile'] as const, Text),
+    'yasam-alani': Variants,
+    butuncul: z
+      .object({
+        'genel-uyumlu': Variants, 'genel-zorlayici': Variants, 'genel-dengeli': Variants, 'genel-sakin': Variants,
+        tema: Variants, destek: Variants, gerilim: Variants, zamanlama: Variants, oneri: Variants,
+      })
+      .strict(),
+  })
+  .strict();
+const SynastryFile = z
+  .object({
+    aciklama: z.string(),
+    cerceve: Variants,
+    rol: keyed(TARGETS, Phrase),
+    dinamik: keyed(ASPECT_CLASSES, Variants),
+    /** İki kişinin aynı gezegeni arasındaki açı (Ay–Ay gibi): "İkinizin {gezegen}…" */
+    'dinamik-ayni': keyed(ASPECT_CLASSES, Variants),
+    'ev-alani': keyed(HOUSE_NUMBERS, Phrase),
+    'ev-kalip': Variants,
+    denge: keyed(['uyumlu', 'zorlayici', 'dengeli'] as const, Text),
+    kapanis: Variants,
+  })
+  .strict();
+const SolarReturnFile = z.object({ aciklama: z.string(), yukselen: keyed(ASTRO_SIGNS, Text), gunesEv: keyed(HOUSE_NUMBERS, Text), ayEv: keyed(HOUSE_NUMBERS, Text) }).strict();
+const ProgressionFile = z
+  .object({ aciklama: z.string(), ayBurc: keyed(ASTRO_SIGNS, Text), gunesBurc: keyed(ASTRO_SIGNS, Text), aci: keyed(ASPECT_CLASSES, Text) })
+  .strict();
+
+/** Sinastri yorum kütüphanesi (sinastri talimatı §6): çifte özgü metinler, düğüm/Chiron, burç satırları, menü metinleri. */
+const SYN_POINTS = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'ascendant', 'midheaven', 'northNode', 'chiron'] as const;
+const SynText = z.string().min(40).max(420);
+const SynNatures = z.object({ uyumlu: SynText, zorlayici: SynText, kavusum: SynText }).strict();
+const SynNode = z.object({ kavusum: SynText, karsit: SynText, kare: SynText }).strict();
+const SignLines = keyed(ASTRO_SIGNS, z.string().min(30).max(200));
+const Balance4 = keyed(['destek', 'zor', 'dengeli', 'yok'] as const, z.string().min(40));
+const SynastryTextFile = z
+  .object({
+    aciklama: z.string(),
+    nokta: keyed(SYN_POINTS, z.object({ ad: z.string(), iyelik: z.string(), anlam: z.string().min(8) }).strict()),
+    aci: keyed(['conjunction', 'opposition', 'square', 'trine', 'sextile'] as const, z.string()),
+    'genel-nitelik': keyed(ASPECT_CLASSES, Variants),
+    orb: keyed(['dar', 'orta', 'genis'] as const, z.string().min(20)),
+    kusaksal: z.string().min(40),
+    'saate-bagli': z.string().min(40),
+    cift: z.record(z.string().regex(/^[a-zA-Z]+-[a-zA-Z]+$/), SynNatures),
+    dugum: SynNode,
+    kiron: SynNode,
+    'ay-burc': SignLines,
+    'merkur-burc': SignLines,
+    'venus-burc': SignLines,
+    'mars-burc': SignLines,
+    'ev-birlesik': z.string().min(40),
+    menu: z.object({
+      genel: z.object({
+        giris: z.string(), sentez: Balance4,
+        alan: keyed(['duygusal', 'iletisim', 'ask', 'evlilik', 'karmik'] as const, z.string()),
+        'alan-durum': Balance4.or(keyed(['destek', 'zor', 'dengeli', 'yok'] as const, z.string())),
+        oneri: keyed(['duygusal', 'iletisim', 'ask', 'evlilik', 'karmik', 'genel'] as const, z.string().min(20)),
+      }).strict(),
+      ask: z.object({ giris: z.string().min(40), 'giris-diger': z.string().min(40) }).strict(),
+      duygusal: z.object({ giris: z.string().min(40) }).strict(),
+      iletisim: z.object({ giris: z.string().min(40) }).strict(),
+      evlilik: z.object({ giris: z.string().min(40), 'giris-diger': z.string().min(40) }).strict(),
+      karmik: z.object({ giris: z.string().min(40) }).strict(),
+      acilar: z.object({ giris: z.string().min(40) }).strict(),
+      evler: z.object({ giris: z.string().min(40) }).strict(),
+      sentez: Balance4,
+    }).strict(),
+    iliski: keyed(['romantik', 'evlilik', 'arkadaslik', 'aile', 'is', 'genel'] as const, z.string().min(40)),
+    cerceve: z.string().min(40),
+  })
+  .strict();
+
+/** Solar Return yorum kütüphanesi (Aşama 6): nokta anlamları, ev alanları, MC ve Ay burç satırları, yönetici, köşe ev, natal ev,
+ * çapraz açı, stelyum, tekrar ve sentez kalıpları. */
+const SR_POINTS = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'ascendant', 'midheaven'] as const;
+const SrSign = keyed(ASTRO_SIGNS, z.string().min(40).max(220));
+const SolarReturnTextFile = z
+  .object({
+    aciklama: z.string(),
+    nokta: keyed(SR_POINTS, z.object({ ad: z.string(), anlam: z.string().min(6) }).strict()),
+    ev: keyed(HOUSE_NUMBERS, z.string().min(8)),
+    'mc-burc': SrSign,
+    'ay-burc': SrSign,
+    yonetici: z.string().min(40),
+    'mc-yonetici': z.string().min(40),
+    kose: z.string().min(40),
+    'natal-ev': z.string().min(40),
+    capraz: keyed(['uyumlu', 'zorlayici', 'kavusum'] as const, z.string().min(40)),
+    stelyum: z.string().min(40),
+    tekrar: z.object({ yukselen: z.string().min(40), ay: z.string().min(40), eksen: z.string().min(40) }).strict(),
+    sentez: z.object({ giris: z.string(), tek: z.string(), iki: z.string(), dagitik: z.string(), kapanis: z.string() }).strict(),
+    aci: keyed(['conjunction', 'opposition', 'square', 'trine', 'sextile'] as const, z.string()),
+    alanlar: keyed(['ask', 'kariyer', 'para', 'aile', 'yaraticilik', 'egitim', 'esenlik'] as const, z.object({ ad: z.string(), giris: z.string().min(40), evler: z.record(z.string().regex(/^\d{1,2}$/), z.string().min(10)) }).strict()),
+    'alan-kalip': z.object({
+      ev: z.string().min(40), gezegen: z.string().min(30), bos: z.string().min(40), aci: z.string().min(40), natal: z.string().min(40), onceki: z.string().min(40), 'onceki-yonetici': z.string().min(40), 'ev-yonetici': z.string().min(40),
+      nitelik: keyed(['uyumlu', 'zorlayici', 'kavusum'] as const, z.string()),
+      yogunluk: keyed(['yuksek', 'orta', 'dusuk'] as const, z.string().min(40)),
+    }).strict(),
+    zaman: z.object({ donem: z.string().min(40), sakin: z.string().min(40) }).strict(),
+  })
+  .strict();
+
+/** İlerletilmiş Haritalar yorum kütüphanesi (talimat §12, Aşama 7): parça metinler; tek başına burç metni yok. */
+const PROG_POINTS = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'chiron', 'northNode', 'southNode', 'ascendant', 'midheaven'] as const;
+const PROG_PHASES = ['yeni-ay', 'hilal', 'ilk-dordun', 'buyuyen-siskin', 'dolunay', 'kuculen-siskin', 'son-dordun', 'balzamik'] as const;
+const PT = z.string().min(30);
+const ProgressionTextFile = z
+  .object({
+    aciklama: z.string(),
+    gezegen: keyed(PROG_POINTS, z.object({ ad: z.string().min(2), rol: z.string().min(8) }).strict()),
+    burcNitelik: keyed(ASTRO_SIGNS, z.string().min(15)),
+    kalip: z.object({
+      konum: PT, natalEv: PT, ipEv: PT, yonetici: PT, natalAci: PT, geri: PT, istasyon: PT, burcDegisimi: PT,
+      aci: keyed(ASPECT_CLASSES, PT), ipAci: keyed(ASPECT_CLASSES, PT),
+      yaklasma: z.object({ yaklasan: z.string().min(5), yaklasanTarihsiz: z.string().min(5), ayrilan: z.string().min(5), tam: z.string().min(2) }).strict(),
+      faz: keyed(PROG_PHASES, PT),
+      alanVurgu: PT, anaTema: PT, anaTemaBos: PT, bos: PT, alanEv: PT,
+      degisim: z.object({ aci: z.string().min(15), ipAci: z.string().min(15), burc: PT, ev: PT, ipEv: PT, faz: z.string().min(15), istasyonGeri: PT, istasyonIleri: PT, yok: PT }).strict(),
+      yontem: PT, kapanis: PT,
+    }).strict(),
+  })
+  .strict();
+
+/** Genel Özet (talimat: Tüm modüllerde Genel Özet standardı): ad öbekleri + modül kalıpları. */
+const GenelOzetFile = z.object({
+  aciklama: z.string(),
+  burc: keyed(ASTRO_SIGNS, Phrase),
+  gezegen: keyed(ASTRO_PLANETS, Phrase),
+  element: keyed(['ateş', 'toprak', 'hava', 'su'] as const, Phrase),
+  nitelik: keyed(['öncü', 'sabit', 'değişken'] as const, Phrase),
+  transit: z.record(z.string().regex(/^[a-z-]+$/), Variants),
+  sinastri: z.record(z.string().regex(/^[a-z-]+$/), Variants),
+  sr: z.record(z.string().regex(/^[a-z-]+$/), Variants),
+  prog: z.record(z.string().regex(/^[a-z-]+$/), Variants),
+  gunluk: z.record(z.string().regex(/^[a-z-]+$/), Variants),
+  gokyuzu: z.record(z.string().regex(/^[a-z-]+$/), Variants),
+  haftalik: z.record(z.string().regex(/^[a-z-]+$/), Variants),
+  kompozit: z.record(z.string().regex(/^[a-z-]+$/), Variants),
+  'prog-faz': z.record(z.string().regex(/^[a-z-]+$/), Phrase),
+  'sinastri-nokta': keyed(['ascendant', 'midheaven', 'northNode', 'chiron'] as const, Phrase),
+  'sinastri-konu': z.record(z.string().regex(/^[a-z-]+$/), Phrase),
+  natal: keyed(['giris', 'giris-ayni', 'yukselen', 'yukselen-ayni', 'saat-yok', 'denge', 'denge-kisa', 'yonetici', 'yerlesim', 'yerlesim-ayni', 'yerlesim-ortak', 'destek', 'destek-tek', 'destek-yalin', 'kavusum', 'kavusum-tek', 'kavusum-yalin', 'zorlayici', 'zorlayici-tek', 'zorlayici-yalin', 'formasyon', 'eksik', 'mc', 'mc-ayni', 'kapanis'] as const, Variants),
+}).strict();
+export type GenelOzetLibrary = z.infer<typeof GenelOzetFile>;
+
+/** Natal ek metinleri (K97: ek kaynakla tamamlanan alanlar; mevcut metinler değişmez). Yalnız ayrıntılı (Premium) natal yorumda. */
+const H12 = Array.from({ length: 12 }, (_, i) => String(i + 1));
+const Long = z.string().min(60).max(420);
+const NodePair = z.object({ kuzeyIlk: Long, kuzeyIkinci: Long }).strict();
+export const NatalEkFile = z.object({
+  aciklama: z.string(),
+  yoneticiEv: keyed(H12, Long),
+  iliskiYoneticiEv: keyed(H12, Long),
+  meslekYoneticiEv: keyed(H12, Long),
+  ayFazi: keyed(['new', 'waxingCrescent', 'firstQuarter', 'waxingGibbous', 'full', 'waningGibbous', 'lastQuarter', 'waningCrescent'] as const, Long),
+  dugumEksen: keyed(['1-7', '2-8', '3-9', '4-10', '5-11', '6-12'] as const, NodePair),
+  dugumBurc: keyed(['koc-terazi', 'boga-akrep', 'ikizler-yay', 'yengec-oglak', 'aslan-kova', 'basak-balik'] as const, NodePair),
+  kironEv: keyed(H12, Long),
+  dispozitor: z.object({ son: z.array(Long).min(1), dongu: z.array(Long).min(1), karsilikli: z.array(Long).min(1) }).strict(),
+  /** Açı türünün kendi işlevi (kare ile karşıt, üçgen ile altmışlık mevcut metinlerde birleşik; K97). */
+  aciTuru: keyed(['conjunction', 'sextile', 'square', 'trine', 'opposition'] as const, z.array(Long).min(1)),
+  /** Gezegen dağılım modelleri (astroloji ek kaynağı 06.1A; motor: astrology/distribution.ts). Odak kalıpları sap/dış/öncü gezegen için. */
+  dagilim: z.object({
+    modeller: keyed(['daginik', 'kase', 'kova', 'lokomotif', 'tahterevalli', 'demet', 'yelpaze', 'sacayak'] as const, z.array(z.string().min(400).max(1100)).min(2)),
+    odak: keyed(['kova', 'yelpaze', 'lokomotif'] as const, z.array(z.string().min(120).max(420).refine((t) => ['{gezegen}', '{gezegenTema}', '{ev}', '{evTema}'].every((v) => t.includes(v)))).min(2)),
+    /** Cümle içine yerleşen ev alanı öbekleri (nokta ile bitmez). */
+    evTema: keyed(H12, z.string().min(5).max(80)),
+  }).strict().optional(),
+}).strict();
+export type NatalEk = z.infer<typeof NatalEkFile>;
+
+export type AstroLibrary = {
+  /** K97 ek metinleri; dosya yoksa null. */
+  readonly natalEk: NatalEk | null;
+  readonly genelOzet: GenelOzetLibrary;
+  readonly progressionText: z.infer<typeof ProgressionTextFile>;
+  readonly solarReturnText: z.infer<typeof SolarReturnTextFile>;
+  readonly transit: z.infer<typeof TransitFile>;
+  readonly synastry: z.infer<typeof SynastryFile>;
+  readonly synastryText: z.infer<typeof SynastryTextFile>;
+  readonly solarReturn: z.infer<typeof SolarReturnFile>;
+  readonly progression: z.infer<typeof ProgressionFile>;
+  readonly planetSign: z.infer<typeof PlanetSignFile>['metinler'];
+  readonly planetHouse: z.infer<typeof PlanetHouseFile>['metinler'];
+  readonly ascendant: z.infer<typeof AscendantFile>['metinler'];
+  readonly aspects: z.infer<typeof AspectFile>['metinler'];
+  readonly summary: z.infer<typeof SummaryFile>;
+  readonly version: string;
+};
+
+/** Kütüphanedeki tüm metinler (dil denetimi için), dosya ve anahtar yoluyla. */
+export function astroTexts(lib: AstroLibrary): Array<{ where: string; text: string }> {
+  const out: Array<{ where: string; text: string }> = [];
+  const walk = (prefix: string, v: unknown) => {
+    if (typeof v === 'string') out.push({ where: prefix, text: v });
+    else if (Array.isArray(v)) v.forEach((x, i) => walk(`${prefix}[${i}]`, x));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (k !== 'aciklama') walk(prefix ? `${prefix}.${k}` : k, x);
+  };
+  walk('gezegen-burc', lib.planetSign);
+  walk('gezegen-ev', lib.planetHouse);
+  walk('yukselen', lib.ascendant);
+  walk('acilar', lib.aspects);
+  walk('ozet', lib.summary);
+  walk('transit', lib.transit);
+  walk('sinastri', lib.synastry);
+  walk('sinastri-yorum', lib.synastryText);
+  walk('solar-return', lib.solarReturn);
+  walk('solar-return-yorum', lib.solarReturnText);
+  walk('progresyon', lib.progression);
+  walk('ilerletilmis-yorum', lib.progressionText);
+  walk('genel-ozet', lib.genelOzet);
+  if (lib.natalEk) walk('natal-ek', lib.natalEk);
+  return out;
+}
+
+/** Yasaklı ifade denetimi (tarot ile aynı kurallar). Özet çerçeve/kapanışta "kesin … değildir" olumsuz kullanımı serbesttir. */
+export function astroProblems(lib: AstroLibrary): string[] {
+  const problems: string[] = [];
+  for (const { where, text } of astroTexts(lib)) {
+    for (const [i, b] of BANNED.entries()) {
+      if (i === 0 && /^(ozet|transit|sinastri)\.(cerceve|kapanis|premium-not)/.test(where)) continue;
+      if (b.re.test(text)) problems.push(`${where}: ${b.why} → ${text}`);
+    }
+  }
+  return problems;
+}
+
+export function loadAstroLibrary(dir: URL = ASTRO_DIR): AstroLibrary {
+  const hash = createHash('sha256');
+  const read = <T>(file: string, schema: z.ZodType<T>): T => {
+    const raw = readFileSync(new URL(file, dir), 'utf8');
+    hash.update(raw);
+    return schema.parse(JSON.parse(raw));
+  };
+  const planetSign = read('gezegen-burc.json', PlanetSignFile).metinler;
+  const planetHouse = read('gezegen-ev.json', PlanetHouseFile).metinler;
+  const ascendant = read('yukselen.json', AscendantFile).metinler;
+  const aspects = read('acilar.json', AspectFile).metinler;
+  const summary = read('ozet.json', SummaryFile);
+  const transit = read('transit.json', TransitFile);
+  const synastry = read('sinastri.json', SynastryFile);
+  const synastryText = read('sinastri-yorum.json', SynastryTextFile);
+  const solarReturn = read('solar-return.json', SolarReturnFile);
+  const solarReturnText = read('solar-return-yorum.json', SolarReturnTextFile);
+  const progression = read('progresyon.json', ProgressionFile);
+  const progressionText = read('ilerletilmis-yorum.json', ProgressionTextFile);
+  const genelOzet = read('genel-ozet.json', GenelOzetFile);
+  const natalEk = existsSync(new URL('natal-ek.json', dir)) ? read('natal-ek.json', NatalEkFile) : null;
+  return { natalEk, genelOzet, progressionText, planetSign, planetHouse, ascendant, aspects, summary, transit, synastry, synastryText, solarReturn, solarReturnText, progression, version: hash.digest('hex').slice(0, 12) };
+}

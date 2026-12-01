@@ -18,7 +18,7 @@ if (!config.DATABASE_URL) {
 const db = createPgDb(config.DATABASE_URL, 1);
 try {
   const r = await purgeExpired(db, new Date());
-  console.log(`Temizlik tamam: ${r.emailCodes} e-posta kodu, ${r.sessions} oturum, ${r.deletionRecords} süresi dolmuş silme kaydı, ${r.nonces} tek kullanımlık değer, ${r.pushTokens} eski bildirim jetonu silindi.`);
+  console.log(`Temizlik tamam: ${r.emailCodes} e-posta kodu, ${r.sessions} oturum, ${r.deletionRecords} süresi dolmuş silme kaydı, ${r.nonces} tek kullanımlık değer silindi.`);
   // Gizlilik politikası §7: 2 yıl hareketsiz hesaplara bildirim, bildirimden 30 gün sonra silme (inactive-accounts.ts).
   // Apple iptalleri aşağıdaki adımda işlenir (silinen hesapların iptalleri de kuyrukta).
   if (config.AUTH_SECRET) {

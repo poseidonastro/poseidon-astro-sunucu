@@ -226,13 +226,7 @@ describe('KVKK: onaylar, veri dışa aktarma, hesap silme, temizlik', () => {
       db.query("insert into deletion_log (subject_ref, scope, deleted_at, retain_until) values (uuidv7(), 'account', now(), now() + interval '1 year')"),
       /deletion_log_retention/,
     );
-    // K70/B1: 180 günden eski bildirim jetonu silinir, yenisi kalır
-    await db.query(`insert into push_tokens (user_id, token, platform, last_seen_at) values
-      ($1, 'ExponentPushToken[eskijeton0123456789]', 'android', $2::timestamptz - interval '181 days'),
-      ($1, 'ExponentPushToken[yenijeton0123456789]', 'ios', $2::timestamptz - interval '179 days')`, [u.userId, clock]);
     const result = await purgeExpired(db, clock);
-    assert.equal(result.pushTokens, 1);
-    assert.deepEqual((await db.query<{ token: string }>('select token from push_tokens')).rows.map((r) => r.token), ['ExponentPushToken[yenijeton0123456789]']);
     assert.equal(result.deletionRecords, 1);
     assert.equal((await db.query('select 1 from deletion_log')).rows.length, 1);
     assert.equal(result.emailCodes, 1);

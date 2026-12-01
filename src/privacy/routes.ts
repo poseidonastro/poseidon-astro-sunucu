@@ -91,7 +91,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
   app.get('/v1/me/export', async (request, reply) => {
     const user = await requireUser(deps, request, reply);
     if (!user) return reply;
-    const [account, identities, profiles, consents, entitlements, refunds, pushDevices] = await Promise.all([
+    const [account, identities, profiles, consents, entitlements, refunds] = await Promise.all([
       db.query(
         `select public_id::text as id, email, display_name as "displayName", locale, house_system as "houseSystem", node_type as "nodeType", ruler_system as "rulerSystem", created_at as "createdAt"
            from users where id = $1`,
@@ -125,11 +125,6 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
            from refund_requests where user_id = $1 order by id`,
         [user.userId],
       ),
-      // K70: bildirim cihazları (jetonun yalnız sonu; tam jeton o cihaza bildirim göndermeye yeter, dosyada tutulmaz)
-      db.query(
-        `select platform, right(token, 7) as "tokenEnd", created_at as "createdAt", last_seen_at as "lastSeenAt" from push_tokens where user_id = $1 order by id`,
-        [user.userId],
-      ),
     ]);
     return reply
       .header('content-disposition', 'attachment; filename="poseidon-astro-verilerim.json"')
@@ -141,7 +136,6 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
         consentHistory: consents.rows,
         premiumHistory: entitlements.rows,
         refundRequests: refunds.rows,
-        pushDevices: pushDevices.rows,
       });
   });
 

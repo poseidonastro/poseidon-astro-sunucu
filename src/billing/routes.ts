@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { sendContractCopyOnce } from './contract-copy.ts';
+import { DEV_LEGAL_CONTACT, type LegalContact } from '../privacy/legal-contact.ts';
 import { currentPlan } from './entitlements.ts';
 import { createRefundRequest, listRefundRequests, REFUND_DUE_DAYS, REFUND_REASONS, refundCandidates } from './refunds.ts';
 import { StoreVerificationError, type StoreClients, type StoreSource, type StoreSubscription } from './store-types.ts';
@@ -42,7 +43,7 @@ const unavailable = (reply: FastifyReply) =>
  * - POST /v1/billing/google/rtdn: Google Play gerçek zamanlı bildirimleri (Pub/Sub push).
  * Bildirim yalnızca "bu abonelikte bir şey değişti" sinyali sayılır: imza doğrulanır, durum mağazadan yeniden okunur.
  */
-export function registerBillingRoutes(app: FastifyInstance, deps: AuthDeps, stores: StoreClients): void {
+export function registerBillingRoutes(app: FastifyInstance, deps: AuthDeps, stores: StoreClients, legalContact: LegalContact = DEV_LEGAL_CONTACT): void {
   const { db } = deps;
 
   /** Google: hakkı kaydedilmiş, onaylanmamış satın almayı sunucudan onaylar (uygulama kapansa da 3 gün sınırı kaçmaz). */
@@ -63,7 +64,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: AuthDeps, stor
    */
   async function contractCopy(result: SyncResult, request: FastifyRequest): Promise<void> {
     if (!result.ok || !result.entitled) return;
-    await sendContractCopyOnce(db, deps.emailSender, request.log, result.userId, result.sub, deps.now());
+    await sendContractCopyOnce(db, deps.emailSender, request.log, result.userId, result.sub, deps.now(), legalContact);
   }
 
   app.post('/v1/billing/verify', async (request, reply) => {

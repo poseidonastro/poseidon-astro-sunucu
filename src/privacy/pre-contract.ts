@@ -1,112 +1,166 @@
 import { readFileSync } from 'node:fs';
 
 import { TERMS_SOURCE } from '../web/terms-page.ts';
+import { sectionsText, type LegalSection } from '../web/legal-blocks.ts';
+import { LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from './legal-contact.ts';
 
 /**
- * Mesafeli sözleşme ön bilgilendirme formu (Mesafeli Sözleşmeler Yönetmeliği m.5; Kullanım Koşulları §1 "satın alma
- * öncesinde gösterilen özel koşullar ve ön bilgilendirme", §6, §7, §9).
+ * Mesafeli sözleşme ön bilgilendirme formu (Mesafeli Sözleşmeler Yönetmeliği m.5).
  *
- * TASLAK — AVUKAT ONAYI BEKLİYOR. Metin, avukat imzalı Kullanım Koşulları'ndan (content/hukuk) ve uygulamadaki paket,
- * fiyat ve deneme bilgisinden derlenmiştir; hukuken kesinleşmiş metin değildir. Avukat onaylayınca metin buraya gelir ve
- * PRE_CONTRACT_VERSION değişir. Mobil karşılığı: mobile/src/legal/pre-contract.ts (sürüm ikisinde aynı olmalı).
+ * AVUKAT ONAYLI METİN (01.12.2026): docs/hukuk/onay/on-bilgilendirme-onay-taslagi-2026-12-01.html, 1–9. maddeler
+ * (sarı not kutusu, "Görüşünüze göre yapılan değişiklikler", "Avukat kontrolü için…", "Son onayınız için kalan nokta" ve
+ * "KARAR" iç metindir, yayımlanmaz). Açık adres ve telefon depoya yazılmaz; sunucu ortamından gelir (legal-contact.ts).
+ * Metin legal-texts.test.ts'te onaylı HTML ile kelimesi kelimesine karşılaştırılır.
+ *
+ * Mobil karşılığı: mobile/src/legal/pre-contract.ts (sürüm ve metin ikisinde aynı olmalı; mobil testi bunu denetler).
  * Kullanıcının okuduğu sürüm satın almadan önce "pre_contract" onayı olarak kaydedilir (0034).
  */
-export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-1';
-export const PRE_CONTRACT_DRAFT_NOTE = 'Taslak — avukat onayı bekliyor';
+export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-3';
+/** Sürümün avukat onay tarihi (sayfada sürümle birlikte gösterilir). */
+export const PRE_CONTRACT_DATE = '01.12.2026';
 
-export type PreContractSection = { readonly heading: string; readonly paragraphs: readonly string[] };
-
-/** Paketler (mağaza ürünleri; backend/src/billing/store-types.ts). Fiyat mağazadan gelir; burada yalnız dönem bilgisi. */
+/** Paketler (mağaza ürünleri; backend/src/billing/store-types.ts). Satın alma e-postasındaki paket satırı için. */
 export const PLAN_LABELS: Readonly<Record<string, { readonly title: string; readonly period: string; readonly every: string }>> = {
   'premium-aylik': { title: 'Aylık Premium', period: '1 ay', every: 'her ay' },
   'premium-6aylik': { title: '6 Aylık Premium', period: '6 ay', every: 'her 6 ayda bir' },
   'premium-yillik': { title: 'Yıllık Premium', period: '12 ay', every: 'her yıl' },
 };
 
-/**
- * Sağlayıcının kimlik ve iletişim satırları, avukat imzalı Kullanım Koşulları'nın 1. maddesinden okunur (tek kaynak;
- * metin burada tekrar yazılmaz). Satır bulunamazsa koşullara yönlendiren tek satır döner.
- */
-export function providerLines(termsMarkdown: string): string[] {
-  const prefixes = ['Sağlayıcı / geliştirici:', 'Tebligat ve iş adresi:', 'Destek ve başvuru e-postası:', 'Telefon:', 'Varsa MERSİS'];
-  const lines = termsMarkdown.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim());
-  const found = lines.filter((l) => prefixes.some((p) => l.startsWith(p)));
-  return found.length ? found : ['Sağlayıcının kimlik ve iletişim bilgileri Kullanım Koşulları ve Abonelik Sözleşmesi madde 1\'de yer alır.'];
-}
-
 let cachedTerms: string | null = null;
 export function termsMarkdown(): string {
   return (cachedTerms ??= readFileSync(TERMS_SOURCE, 'utf8'));
 }
 
-/**
- * Ön bilgilendirme bölümleri. Paket ve fiyat verilmezse (web sayfası) bütün paketler dönem bilgisiyle sayılır; fiyat için
- * satın alma ekranında mağazanın gösterdiği vergiler dahil fiyat esas alınır.
- */
-export function preContractSections(terms: string = termsMarkdown(), supportEmail = 'destek@poseidonastro.com'): PreContractSection[] {
-  const plans = Object.values(PLAN_LABELS).map((p) => `${p.title}: ${p.period}lık dönemler hâlinde, ${p.every} kendiliğinden yenilenir.`);
+/** Onaylı formun 1–9. maddeleri; 1. maddedeki adres ve telefon sunucu ortamından. */
+export function preContractSections(contact: LegalContact): LegalSection[] {
   return [
     {
-      heading: '1. Sağlayıcı (satıcı) bilgileri',
-      paragraphs: [...providerLines(terms), `Uygulama içi destek ve başvuru: ${supportEmail}`],
-    },
-    {
-      heading: '2. Hizmetin temel nitelikleri',
-      paragraphs: [
-        "Poseidon Astro Premium, uygulamadaki Premium özelliklere (satın alma ekranındaki \"Premium'a dahil olanlar\" listesi) ve 20 doğum profiline kadar kayıt hakkına elektronik ortamda erişim sağlayan dijital bir abonelik hizmetidir. Ücretsiz üyelikte 5 doğum profili oluşturulabilir.",
-        'Hizmet internet bağlantısı gerektirir; hesaplamalar ve yorumlar sunucu üzerinden yürütülür. Uygulama iOS (App Store) ve Android (Google Play) için sunulur. Yorumlar bilgilendirici ve kişisel düşünme amaçlıdır; kesin tahmin veya garanti içermez.',
+      heading: '1. Satıcı / hizmet sağlayıcı',
+      blocks: [
+        {
+          kv: [
+            ['Ad-soyad', LEGAL_NAME],
+            ['Açık adres', contact.address],
+            ['Telefon', contact.phone],
+            ['E-posta', LEGAL_EMAIL],
+            ['Ödeme aracısı', 'iOS: Apple (App Store) · Android: Google (Google Play). Ödeme mağaza hesabınızdan alınır; kart bilgileriniz satıcıya iletilmez.'],
+          ],
+        },
       ],
     },
     {
-      heading: '3. Paketler, fiyat ve ödeme',
-      paragraphs: [
-        ...plans,
-        'Toplam fiyat, satın alma ekranında ve mağazanın ödeme penceresinde gösterilen, vergiler dahil mağaza fiyatıdır. Fiyat ülkeye ve mağaza koşullarına göre farklılaşabilir; satın alma anında gösterilen bedel esastır. Ek teslimat veya başka masraf yoktur.',
-        'Ödeme iOS\'ta App Store, Android\'de Google Play uygulama içi satın alma altyapısıyla, mağaza hesabınıza kayıtlı ödeme yöntemiyle alınır. Kart bilgileriniz sağlayıcıya iletilmez.',
+      heading: '2. Hizmetin temel nitelikleri',
+      blocks: [
+        { p: 'Poseidon Astro Premium, uygulamadaki aşağıdaki özelliklere dönemsel ücretli erişim sağlayan dijital bir hizmettir:' },
+        {
+          ul: [
+            'Doğum haritasında açı tablosu, ileri menüler, ev sistemi seçimi ve ayrıntılı yorum',
+            'Transitlerde başka tarihler, geçişler, bütüncül yorum ve 30/90 günlük tam açı takvimi',
+            'Sinastride tüm açılar, ev yerleşimleri, yorum ve kompozit harita',
+            'Solar return haritası, yıllık yorum ve konum karşılaştırması',
+            'Progresyonda tüm gezegenler, açılar ve yorum',
+            'Günlük astrolojide Duygusal Dünyam, Bugünün Önemli Etkileri, Günün Zaman Akışı ve başka günler için kişisel yorum',
+            "Tarotta 1 kart ve 3 kart dışındaki bütün açılımlar; runede Günün Rune'u ve Günün Enerjisi dışındaki bütün açılımlar",
+            'Numerolojinin tüm hesap menüleri ve Numeroloji Rehberi',
+            '20 doğum profiline kadar (ücretsiz üyelikte 5)',
+          ],
+        },
+        { p: "Burçlar, günlük gökyüzü, bugün için günlük kişisel yorum, aşk ve ilişkiler, kariyer ve para yorumu, doğum haritasının temel yerleşimleri ve kısa yorumu, tarotta 1 ve 3 kart açılımları, runede Günün Rune'u ve Günün Enerjisi ücretsizdir." },
+        { p: 'İçerikler kültürel bilgilendirme, kişisel farkındalık ve eğlence amaçlıdır. Geleceği öngörmez, üçüncü kişilerin düşüncelerini tespit etmez; bilimsel değerlendirme veya profesyonel danışmanlık değildir.' },
+        { p: '**Teknik gereksinim:** İnternet bağlantısı; Android 10 veya üstü, iOS 16.4 veya üstü. Hizmet, satın alındığı mağaza hesabına bağlıdır; aynı mağaza hesabıyla "Satın almaları geri yükle" düğmesiyle başka cihazda da açılabilir.' },
+      ],
+    },
+    {
+      heading: '3. Planlar, fiyat ve ödeme',
+      blocks: [
+        {
+          table: {
+            head: ['Plan', 'Ödeme dönemi', 'Vergiler dahil toplam fiyat (Türkiye)', 'Yenileme'],
+            rows: [
+              ['Aylık Premium', '1 ay', '169,99 TL', 'Her ay aynı tarihte'],
+              ['6 Aylık Premium', '6 ay', '799,99 TL', 'Her 6 ayda bir aynı tarihte'],
+              ['Yıllık Premium', '12 ay', '1.199,99 TL', 'Her yıl aynı tarihte'],
+            ],
+          },
+        },
+        { p: 'Satın alma ekranında gösterilen fiyat, mağazanın hesabınız için gösterdiği ve onay anında geçerli olan fiyattır. Ödeme, ilk ücretli dönemin başında mağaza hesabınızdan, sonraki dönemlerde yenileme tarihinde alınır. Ek ücret yoktur.' },
       ],
     },
     {
       heading: '4. Ücretsiz deneme',
-      paragraphs: [
-        'Mağaza sizi uygun bulursa pakette 7 günlük ücretsiz deneme sunulur (deneme mağaza hesabı başına bir kez verilir). Denemenin olup olmadığı ve deneme sonunda tahsil edilecek tutar satın alma ekranında gösterilir.',
-        'Deneme bitmeden iptal etmezseniz deneme sonunda paket ücreti tahsil edilir ve abonelik kendiliğinden yenilenir. iOS: yenilenmesini istemiyorsanız deneme bitiminden en az 24 saat önce iptal etmelisiniz. Android: deneme sonundan önce Google Play üzerinden iptal etmelisiniz.',
+      blocks: [
+        {
+          ul: [
+            'Üç planda da daha önce bu uygulamada abonelik edinmemiş kullanıcılara 7 günlük ücretsiz deneme sunulur. Uygunluğu mağaza belirler; hesabınızda deneme yoksa ekranda belirtilir ve onayla birlikte ücret alınır.',
+            'Deneme bitmeden iptal etmezseniz deneme sonunda seçtiğiniz planın ücreti alınır ve abonelik kendiliğinden yenilenir. Denemenin süresi, deneme sonunda alınacak ücret, ücretli aboneliğe otomatik geçiş ve iptal yöntemi satın almadan önce gösterilir ve ayrıca onaylatılır.',
+            'Onayınız, ücretsiz denemeyi başlattığınız anda hüküm doğurur; ücret 7 günlük deneme süresinin sonunda alınır. Ücretli döneme geçişte ayrıca onay istenmez.',
+            '**iOS:** Yenilenmesini istemiyorsanız deneme bitiminden en az 24 saat önce iPhone Ayarlar > [Apple hesabınız] > Abonelikler bölümünden iptal etmelisiniz.',
+            '**Android:** Deneme bitmeden Google Play > Profil > Ödemeler ve abonelikler > Abonelikler bölümünden iptal etmelisiniz.',
+          ],
+        },
       ],
     },
     {
-      heading: '5. Sözleşmenin süresi, otomatik yenileme ve iptal',
-      paragraphs: [
-        'Premium, iptal edilene kadar süren belirsiz süreli bir aboneliktir; "aylık", "6 aylık" ve "yıllık" ifadeleri ödeme dönemini belirtir. Her dönem başında ücret mağaza hesabınıza yansıtılır.',
-        'Otomatik yenilemeyi durdurmak için aboneliği mağazanın abonelik ayarlarından iptal edersiniz (iOS: Ayarlar > Apple Hesabı > Abonelikler; Android: Google Play > Profil > Ödemeler ve abonelikler > Abonelikler). Uygulamadaki "Abonelik yönetimi" ekranı bu sayfalara yönlendirir. Mağazadan iptal, sonraki dönem ücretini önler; ödenmiş dönemin sonuna kadar Premium açık kalır.',
-        'Uygulamayı silmek veya hesaptan çıkmak aboneliği tek başına iptal etmez.',
+      heading: '5. Sözleşmenin süresi, yenileme ve fesih',
+      blocks: [
+        { p: '**5.1 Süre.** Premium, siz sona erdirene kadar süren ve her ödeme döneminde (aylık, 6 aylık veya yıllık) kendiliğinden yenilenen bir aboneliktir.' },
+        { p: 'Aboneliği sona erdirmenin iki yolu vardır:' },
+        { p: '**5.2 Otomatik yenilemeyi kapatma (mağazadan iptal).** Mağazanın abonelik ayarlarından yapılır; uygulamadaki "Aboneliğimi yönet" düğmesi bu sayfayı açar. Bu durumda bir sonraki dönem için ücret alınmaz. Ödediğiniz dönemin sonuna kadar Premium açık kalır ve dönem bitince sona erer. Bu yolda, içinde bulunduğunuz dönem için ödediğiniz ücret iade edilmez ve sonraki bir döneme aktarılmaz.' },
+        { p: '**5.3 Yasal fesih (dönem bitmeden sona erdirme).** Aboneliği içinde bulunduğunuz dönemin bitmesini beklemeden sona erdirmek isterseniz fesih talebinizi destek@poseidonastro.com adresine ya da uygulamadaki "Destek ve fesih başvurusu" düğmesiyle iletebilirsiniz. Talebiniz en geç 7 gün içinde işleme alınır. Fesihten sonraki süre için ücret alınmaz; fesih tarihinden sonrasına ait ödediğiniz bir bedel varsa 7. maddeye göre iade edilir.' },
+        { p: "**5.4** Uygulamayı silmek, hesaptan çıkmak veya hesabınızı silmek mağaza aboneliğini kendiliğinden iptal etmez; aboneliği 5.2 veya 5.3'teki yollardan biriyle sona erdirmeniz gerekir." },
       ],
     },
     {
-      heading: '6. Yasal fesih, cayma hakkı ve iade',
-      paragraphs: [
-        'Mağazadan otomatik yenilemeyi kapatmak ile yasal fesih, cayma ve iade hakları birbirinden ayrıdır. Yasal haklarınızı kullanmak mağaza menüsüne erişim şartına bağlı değildir.',
-        'Cayma hakkı: mesafeli sözleşmelerde tüketici, sözleşmenin kurulduğu tarihten itibaren 14 gün içinde gerekçe göstermeden ve cezai şart ödemeden cayabilir. Cayma süresi dolmadan onayınızla ifasına başlanan hizmetlerdeki yasal istisna, yalnızca mevzuattaki şartlar gerçekleşmişse uygulanır; satın alma ekranında bu konudaki onayınız ayrıca alınır.',
-        `Fesih ve iade başvurusu: ${supportEmail} adresine açık bir beyanla ya da mağazanın iade kanalıyla (Apple: https://reportaproblem.apple.com/ ; Google Play: https://support.google.com/googleplay/workflow/9813244) yapılabilir. Fesih talebi en geç 7 gün içinde yerine getirilir; feshe bağlı olarak iadesi gereken sunulmamış hizmet bedeli en geç 15 gün içinde iade edilir. Kanuni cayma hâlinde bedel mevzuattaki süre ve yöntemle iade edilir.`,
-        'Hizmetin ayıplı veya sözleşmeye aykırı olması hâlinde yeniden ifa, ayıp oranında indirim, sözleşmeden dönme ve kanunen tanınan diğer haklarınız saklıdır.',
+      heading: '6. Cayma hakkı',
+      blocks: [
+        {
+          ul: [
+            'Mesafeli sözleşmelerde tüketici, kural olarak sözleşmenin kurulduğu günden itibaren 14 gün içinde gerekçe göstermeden ve cezai şart ödemeden cayabilir.',
+            '**İstisna:** Elektronik ortamda anında ifa edilen hizmetlerde ve cayma süresi dolmadan tüketicinin onayıyla ifasına başlanan hizmetlerde cayma hakkı kullanılamayabilir. Bu istisna ancak satın almadan önce 9. maddedeki üçüncü onayı ayrıca verdiyseniz ve Premium hemen açıldıysa uygulanır.',
+            'Ücretsiz deneme tek başına cayma hakkını ortadan kaldırmaz.',
+            'Cayma beyanınızı mağazanın iade kanalından (7. madde) ya da destek@poseidonastro.com adresine açık bir beyanla iletebilirsiniz.',
+          ],
+        },
       ],
     },
     {
-      heading: '7. Şikâyet ve itiraz',
-      paragraphs: [
-        `Şikâyetlerinizi ${supportEmail} adresine iletebilirsiniz. Uyuşmazlıklarda, başvuru tarihindeki parasal sınırlar içinde tüketici hakem heyetlerine veya tüketici mahkemelerine başvurabilirsiniz.`,
+      heading: '7. İade',
+      blocks: [
+        {
+          ul: [
+            '**App Store:** https://reportaproblem.apple.com/ — iadeyi Apple değerlendirir ve yapar.',
+            '**Google Play:** https://support.google.com/googleplay/workflow/9813244 — iade talebi Google Play üzerinden yapılır.',
+            '**Mağazada çözülemeyen yasal iade** (ör. fesih sonrası kullanılmayan dönemin bedeli): uygulamadaki "İade talebinde bulun" bölümü veya destek@poseidonastro.com. İadesi gereken bedel en geç 15 gün içinde iade edilir.',
+            'İade yapıldığında iade edilen döneme ait Premium erişimi sona erer.',
+          ],
+        },
       ],
     },
     {
-      heading: '8. Sözleşme metinleri',
-      paragraphs: [
-        'Kullanım Koşulları ve Abonelik Sözleşmesi: https://api.poseidonastro.com/kosullar',
-        'Gizlilik Politikası ve KVKK aydınlatma bilgileri: https://api.poseidonastro.com/gizlilik',
-        'Satın alma doğrulandıktan sonra kabul ettiğiniz sözleşme sürümleri ve bu formun metni hesabınızdaki e-posta adresine gönderilir.',
+      heading: '8. Şikâyet ve başvuru mercileri',
+      blocks: [
+        { p: "Hizmetin ayıplı olması hâlinde 6502 sayılı Kanun'daki seçimlik haklarınız saklıdır. Şikâyetleriniz için: destek@poseidonastro.com. Uyuşmazlıklarda başvuru tarihindeki parasal sınırlar içinde tüketici hakem heyetlerine veya tüketici mahkemelerine başvurabilirsiniz." },
+      ],
+    },
+    {
+      heading: '9. Kişisel veriler, metinlerin saklanması ve onaylar',
+      blocks: [
+        { p: "Satın alma için işlenen kişisel veriler Gizlilik Politikası ve KVKK Aydınlatma Metni'nde açıklanır: https://www.poseidonastro.com/gizlilik. Mağazaya, satın almayı hesabınıza bağlamak için yalnız rastgele bir kullanıcı kimliği iletilir." },
+        { p: 'Bu form ve Kullanım Koşulları uygulamada ve https://www.poseidonastro.com adresinde her zaman erişilebilirdir. Satın alma doğrulandıktan sonra onayladığınız metinlerin sürümleri ve bu formun metni hesabınızdaki e-posta adresine gönderilir. Onayladığınız sürüm ve zaman kaydedilir.' },
+        { p: 'Satın alma düğmesinden önce ayrı ayrı alınan onaylar:' },
+        {
+          ol: [
+            '"Ön bilgilendirme formunu ve Kullanım Koşulları ve Abonelik Sözleşmesi\'ni okudum, kabul ediyorum."',
+            '(Deneme varsa) "Deneme süresi bitince, iptal etmezsem [fiyat] [dönem] ücretin tahsil edileceğini ve aboneliğin kendiliğinden yenileneceğini kabul ediyorum."',
+            '"Premium\'un satın alma onayıyla hemen başlamasını istiyorum. Hizmetin 14 günlük cayma süresi dolmadan ifasına başlandığı için cayma hakkımın sona erebileceği konusunda bilgilendirildim."',
+          ],
+        },
       ],
     },
   ];
 }
 
-/** Düz metin (e-posta gövdesi için). */
-export function preContractText(sections: readonly PreContractSection[] = preContractSections()): string {
-  return sections.map((s) => [s.heading, ...s.paragraphs].join('\n')).join('\n\n');
+/** Düz metin (satın alma sonrası e-posta gövdesi için). */
+export function preContractText(contact: LegalContact): string {
+  return sectionsText(preContractSections(contact));
 }

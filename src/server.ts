@@ -11,9 +11,12 @@ import type { StoreClients } from './billing/store-types.ts';
 import { createStoresFromConfig } from './billing/stores-config.ts';
 import { loadConfig, splitList } from './config.ts';
 import { createPgDb } from './db/pg.ts';
+import { legalContactFromConfig } from './privacy/legal-contact.ts';
 import { ephemerisVersion, initEphemeris } from './ephemeris/swiss.ts';
 
 const config = loadConfig();
+// Yasal metinlerdeki adres/telefon (üretimde zorunlu; eksikse loadConfig zaten durdurur).
+const legalContact = legalContactFromConfig(config);
 const db = config.DATABASE_URL ? createPgDb(config.DATABASE_URL) : null;
 
 let app: FastifyInstance;
@@ -53,6 +56,7 @@ const hardening = {
   rateLimit: { max: config.RATE_LIMIT_MAX, authMax: config.RATE_LIMIT_AUTH_MAX },
   trustProxyHops: config.TRUST_PROXY_HOPS,
   corsOrigins: splitList(config.CORS_ORIGINS),
+  legalContact,
 };
 app = buildApp(auth ? { config, auth, stores, ...hardening, appUpdate: { minAndroid: config.MIN_APP_BUILD_ANDROID, minIos: config.MIN_APP_BUILD_IOS, iosStoreUrl: config.IOS_APP_STORE_URL } } : { config, ...hardening });
 app.log.info({ swissEphemeris: ephemerisVersion() }, 'efemeris hazır');

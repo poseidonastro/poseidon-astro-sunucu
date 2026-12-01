@@ -3,7 +3,9 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { EmailSender, NoticeEmail } from '../auth/email-sender.ts';
 import type { Db } from '../db/types.ts';
 import { currentConsents, type ConsentState } from '../privacy/consents.ts';
-import { PLAN_LABELS, PRE_CONTRACT_DRAFT_NOTE, preContractText, termsMarkdown } from '../privacy/pre-contract.ts';
+import { DEV_LEGAL_CONTACT, type LegalContact } from '../privacy/legal-contact.ts';
+import { PLAN_LABELS, PRE_CONTRACT_VERSION, preContractSections, preContractText, termsMarkdown } from '../privacy/pre-contract.ts';
+import { sectionsHtml } from '../web/legal-blocks.ts';
 import { TERMS_VERSION } from '../privacy/terms.ts';
 import { escapeHtml } from '../web/terms-page.ts';
 import type { StoreSubscription } from './store-types.ts';
@@ -56,7 +58,12 @@ export type ContractCopyInput = {
   readonly consents: readonly ConsentState[];
 };
 
-export function contractCopyEmail(input: ContractCopyInput, preContract: string = preContractText(), terms: string = termsPlainText()): NoticeEmail {
+/**
+ * Ön bilgilendirme formu, /on-bilgilendirme sayfasıyla aynı onaylı metindir (privacy/pre-contract.ts; adres ve telefon
+ * sunucu ortamından). Düz metin ve HTML aynı bloklardan üretilir.
+ */
+export function contractCopyEmail(input: ContractCopyInput, contact: LegalContact = DEV_LEGAL_CONTACT, terms: string = termsPlainText()): NoticeEmail {
+  const preContract = preContractText(contact);
   const plan = PLAN_LABELS[input.product];
   const accepted = (['terms_of_use', 'pre_contract', 'premium_terms'] as const).map((kind) => {
     const c = input.consents.find((x) => x.kind === kind);
@@ -86,7 +93,7 @@ export function contractCopyEmail(input: ContractCopyInput, preContract: string 
     ...intro,
     '',
     '────────',
-    `MESAFELİ SÖZLEŞME ÖN BİLGİLENDİRME FORMU (${PRE_CONTRACT_DRAFT_NOTE})`,
+    `MESAFELİ SÖZLEŞME ÖN BİLGİLENDİRME FORMU (sürüm ${PRE_CONTRACT_VERSION})`,
     '',
     preContract,
     '',
@@ -105,8 +112,8 @@ export function contractCopyEmail(input: ContractCopyInput, preContract: string 
   const html =
     '<!doctype html><html lang="tr"><body style="font-family:Arial,sans-serif;color:#0b1b3a;line-height:1.5">' +
     para(intro.join('\n')) +
-    `<h2 style="font-size:16px">Mesafeli Sözleşme Ön Bilgilendirme Formu</h2><p style="color:#8a5a00">${escapeHtml(PRE_CONTRACT_DRAFT_NOTE)}</p>` +
-    para(preContract) +
+    `<h2 style="font-size:16px">Mesafeli Sözleşme Ön Bilgilendirme Formu</h2><p>Sürüm: ${escapeHtml(PRE_CONTRACT_VERSION)}</p>` +
+    sectionsHtml(preContractSections(contact)).replace(/<table>/g, '<table border="1" cellpadding="4" style="border-collapse:collapse">') +
     '<h2 style="font-size:16px">Kullanım Koşulları ve Abonelik Sözleşmesi</h2>' +
     para(terms) +
     '<p>Poseidon Astro</p></body></html>';
@@ -115,7 +122,7 @@ export function contractCopyEmail(input: ContractCopyInput, preContract: string 
 
 /** Yeni hak açıldığında çağrılır; aynı satın alma için bir kez gönderir. Hata fırlatmaz. */
 export async function sendContractCopyOnce(
-  db: Db, sender: EmailSender, log: FastifyBaseLogger, userId: string, sub: StoreSubscription, now: Date,
+  db: Db, sender: EmailSender, log: FastifyBaseLogger, userId: string, sub: StoreSubscription, now: Date, contact: LegalContact = DEV_LEGAL_CONTACT,
 ): Promise<ContractCopyResult> {
   try {
     if (!sender.sendNotice) {
@@ -141,7 +148,7 @@ export async function sendContractCopyOnce(
     if (!id) return 'already';
     try {
       const consents = await currentConsents(db, userId);
-      await sender.sendNotice(email, contractCopyEmail({ product: sub.product, source: sub.source, trial: sub.trial, verifiedAt: now, consents }));
+      await sender.sendNotice(email, contractCopyEmail({ product: sub.product, source: sub.source, trial: sub.trial, verifiedAt: now, consents }, contact));
     } catch (err) {
       await db.query('delete from contract_copy_emails where id = $1', [id]);
       log.warn({ source: sub.source, reason: err instanceof Error ? err.message : 'bilinmiyor' }, 'sözleşme örneği e-postası gönderilemedi; sonraki doğrulamada yeniden denenecek');

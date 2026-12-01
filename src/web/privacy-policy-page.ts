@@ -1,84 +1,184 @@
 import type { FastifyInstance } from 'fastify';
 
-/**
- * Gizlilik politikası web sayfası (Google Play "gizlilik politikası adresi" şartı; F4-02).
- * TASLAK (27.11.2026, kullanıcı onayıyla kapalı test için yayımlandı): avukatın hazırlayacağı nihai metin (H-11) gelince
- * bu sayfa değişir ve sürüm tarihi güncellenir. İçerik, F4-02 veri güvenliği tablosundaki koddan çıkarılmış bilgilere dayanır
- * (docs/magaza/magaza-hazirlik-f402.html). Sayfada betik yoktur; stil hesap silme sayfasınınkiyle aynıdır.
- */
+import { DEV_LEGAL_CONTACT, LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from '../privacy/legal-contact.ts';
+import { sectionsHtml, type LegalSection } from './legal-blocks.ts';
 
-export const PRIVACY_POLICY_VERSION = 'taslak-1 · 27.11.2026';
+/**
+ * Gizlilik Politikası ve KVKK Aydınlatma Metni (GET /gizlilik; Google Play "gizlilik politikası adresi").
+ *
+ * AVUKAT ONAYLI METİN (01.12.2026): docs/hukuk/onay/gizlilik-politikasi-onay-taslagi-2026-12-01.html, 1–12. maddeler.
+ * Sarı not kutusu, "Avukat kontrolü için…", değişiklik listesi ve "KARAR" iç metindir, yayımlanmaz. Avukatın imzaladığı son
+ * hâldeki farklar işlenmiştir: §6 "Aktarımın dayanağı" sütunu, §5 destek e-postası satırının "Konum" hücresi, §9 yazılı
+ * başvuru cümlesi. §1'deki posta adresi depoya yazılmaz; sunucu ortamından gelir (LEGAL_CONTACT_ADDRESS, legal-contact.ts).
+ * Metin legal-texts.test.ts'te onaylı HTML ile kelimesi kelimesine karşılaştırılır. Sayfada betik yoktur.
+ *
+ * Sürüm, aydınlatma gösterim kaydına (POST /v1/me/aydinlatma, consents.privacy_notice) yazılır.
+ */
+export const PRIVACY_POLICY_VERSION = 'taslak-3';
+/** Sürümün avukat onay tarihi (sayfada sürümle birlikte gösterilir; §12). */
+export const PRIVACY_POLICY_DATE = '01.12.2026';
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+const TITLE = 'Poseidon Astro · Gizlilik Politikası ve KVKK Aydınlatma Metni';
 
-const HTML = `<!doctype html>
+export function privacyPolicySections(contact: LegalContact): LegalSection[] {
+  return [
+    {
+      heading: '1. Veri sorumlusu',
+      blocks: [
+        { p: `Bu metin, 6698 sayılı Kişisel Verilerin Korunması Kanunu ("KVKK") m.10 uyarınca veri sorumlusu sıfatıyla **${LEGAL_NAME}** tarafından hazırlanmıştır. Adres: ${contact.address} · E-posta: ${LEGAL_EMAIL}. Veri sorumlusu, Kişisel Verileri Koruma Kurulu kararıyla belirlenen muafiyet kapsamında Veri Sorumluları Siciline (VERBİS) kayıt yükümlülüğünden muaftır.` },
+      ],
+    },
+    {
+      heading: '2. Hangi verileri, hangi amaçla ve hangi hukuki sebeple işliyoruz',
+      blocks: [
+        {
+          table: {
+            head: ['Veri', 'Örnek', 'Amaç', 'Hukuki sebep'],
+            rows: [
+              ['Kimlik ve iletişim', 'E-posta adresi; Apple veya Google ile girişte hesap kimliği; isteğe bağlı görünen ad', 'Hesap açma, giriş, hizmete ilişkin bildirimler', 'KVKK m.5/2-c'],
+              ['İşlem güvenliği', 'Giriş kodunun ve oturum belirtecinin geri çevrilemez özeti, giriş denemesi sayaçları, IP adresi, istek yolu', 'Hesap güvenliği, kötüye kullanımın önlenmesi', 'm.5/2-ç, m.5/2-f'],
+              ['Kendi doğum bilgileriniz', 'Ad/etiket, doğum tarihi; isteğe bağlı doğum saati ve yeri, saat dilimi; isteğe bağlı yaşadığınız şehir', 'Astrolojik, numerolojik hesaplama ve yorum', 'm.5/2-c'],
+              ['Yakınlarınızın doğum bilgileri', 'Takma ad/etiket, doğum tarihi; isteğe bağlı saat ve yer; sizin "bilgilendirme ve yetki beyanınız"; profil sahibinin açık rızası, rıza metninin sürümü ve tarihi', 'Sizin istediğiniz hesaplamalar', 'Profil sahibinin açık rızası (m.5/1)'],
+              ['Abonelik ve işlem', 'Mağaza işlem kimliği/belirteci, plan, dönem, deneme bilgisi, iptal/iade durumu; iade talebi ve listeden seçilen gerekçe', 'Premium hakkının yürütülmesi, yenileme, iade ve fesih talepleri', 'm.5/2-c, m.5/2-ç'],
+              ['Onay ve gösterim kayıtları', 'Kabul ettiğiniz metnin sürümü ve zamanı; satın alma öncesi onaylar; bu aydınlatma metninin hangi sürümünün ne zaman ve uygulamanın hangi ekranında gösterildiği', 'İspat, hukuki yükümlülük', 'm.5/2-ç, m.5/2-e'],
+              ['Destek yazışmaları', 'E-posta adresiniz ve yazdıklarınız', 'Destek, KVKK ve tüketici başvuruları', 'm.5/2-c, m.5/2-ç'],
+              ['Tarot ve rune soru metni', 'Yazdığınız soru', 'O anki yorum', 'Saklanmaz; yalnız istek sırasında işlenir'],
+            ],
+          },
+        },
+        { p: '**Toplama yöntemi:** Uygulama ve web sayfası üzerinden, sizin girdiğiniz bilgilerle; giriş ve ödeme bilgileri Apple, Google ve uygulama mağazaları üzerinden elektronik olarak.' },
+        { p: '**İşlemediklerimiz:** Cihaz konumunuz (yer listeden seçilir), rehber, fotoğraflar, reklam kimliği. Uygulamada reklam ya da izleme (analiz) aracı yoktur. Kart bilgileriniz uygulamaya ve sunucumuza gelmez.' },
+      ],
+    },
+    {
+      heading: '3. Yorumlar ve otomatik işlem',
+      blocks: [
+        { p: 'Uygulamadaki yorumlar önceden hazırlanmış metinlerden kurallarla oluşturulur. Verileriniz bir yapay zekâ hizmetine gönderilmez; hakkınızda hukuki sonuç doğuran otomatik bir karar verilmez.' },
+      ],
+    },
+    {
+      heading: '4. Yakınlarınızın bilgileri',
+      blocks: [
+        { p: 'Başka bir kişi için profil oluşturduğunuzda, o kişiyi bilgilendirdiğinize ve bilgilerini paylaşmak için gerekli yetkiye veya izne sahip olduğunuza dair beyanınız kaydedilir. Bu beyan, ilgili kişinin açık rızası yerine geçmez. Profil, **profil sahibinin açık rızası** alınana kadar "onay bekliyor" durumundadır ve hiçbir hesaplamada kullanılmaz: uygulama size bir onay bağlantısı verir, bağlantıyı profil sahibine siz iletirsiniz (onun iletişim bilgisi bizden istenmez). Profil sahibi bağlantıda girilen bilgileri ve bu konudaki aydınlatmayı görür, açık rıza verir ya da reddeder. Reddederse bilgiler hemen kalıcı olarak silinir; bağlantı 7 gün geçerlidir ve profil 14 gün içinde onaylanmazsa kendiliğinden silinir. Doğum bilgileri değiştirilirse yeniden onay istenir. Tam ad gerekmez; takma ad veya etiket kullanabilirsiniz; doğum saati ve yeri isteğe bağlıdır. Bu bilgiler yalnız sizin hesabınızda görünür, paylaşılmaz ve reklam için kullanılmaz. Profil sahibi rızasını dilediği zaman destek@poseidonastro.com adresine yazarak geri alabilir ve KVKK m.11 haklarını aynı adresten kullanabilir; rıza geri alınınca profil silinir. Profili sildiğinizde bilgiler kalıcı olarak silinir (yedeklerdeki kopyalar 7. maddedeki süre sonunda).' },
+      ],
+    },
+    {
+      heading: '5. Verilerin aktarıldığı taraflar',
+      blocks: [
+        {
+          table: {
+            head: ['Alıcı', 'Konum', 'Aktarılan veri', 'Amaç'],
+            rows: [
+              ['Sunucu Datacenter İnternet Hizmetleri San. Tic. Ltd. Şti. (sunucu.com.tr)', 'Türkiye (İstanbul)', 'Sunucu ve veritabanındaki bütün veriler, sunucu günlükleri, yedekler; giriş kodu ve bildirim e-postaları bu sunucudan gönderilir', 'Barındırma ve e-posta gönderimi (veri işleyen; KVKK m.12 veri işleme sözleşmesi)'],
+              ['Apple ve Google (giriş)', 'ABD', 'Giriş sırasında doğrudan sizinle; sunucu kimlik belgesini doğrular; Apple hesabıyla girişte hesap silinince yetki iptali', 'Kimlik doğrulama'],
+              ['Apple App Store ve Google Play (ödeme)', 'ABD', 'Mağaza işlem kimliği/belirteci; satın almayı hesabınıza bağlayan rastgele kullanıcı kimliği', 'Satın alma doğrulama, yenileme, iade'],
+              ["Google Cloud (Google Play abonelik bildirimleri)", 'ABD', "Google Play'in gönderdiği abonelik durum bildirimi (işlem belirteci, abonelik durumu); ad, e-posta veya doğum bilgisi içermez", 'İptal, iade ve yenilemenin anında işlenmesi'],
+              // Avukatın imzaladığı son hâl: Konum hücresi "sunucu.com.tr".
+              ['Destek e-postası hizmeti (sunucu.com.tr kurumsal e-posta)', 'sunucu.com.tr', 'Destek adresine yazdığınız e-postalar', 'Destek ve başvurular (veri işleyen; KVKK m.12 veri işleme sözleşmesi)'],
+              ['Yetkili kamu kurum ve kuruluşları', 'Türkiye', 'Kanunen istenen veriler', 'Hukuki yükümlülük'],
+            ],
+          },
+        },
+        { p: 'Verileriniz satılmaz, reklam veya pazarlama amacıyla paylaşılmaz.' },
+      ],
+    },
+    {
+      heading: '6. Yurt dışına aktarım',
+      blocks: [
+        { p: "Sunucu, veritabanı ve yedekler Türkiye'de (İstanbul) tutulur; e-postalar da Türkiye'deki sunucudan gönderilir. Yalnız aşağıdaki işlemlerde sınırlı veri Amerika Birleşik Devletleri'ndeki Apple ve Google'a gider:" },
+        {
+          table: {
+            head: ['Sağlayıcı', 'Ne zaman', 'Giden veri', 'Aktarımın dayanağı'],
+            // "Aktarımın dayanağı" sütunu avukatın imzaladığı son hâldedir.
+            rows: [
+              ['Apple, Google (giriş)', 'Yalnız "Apple ile giriş" veya "Google ile giriş" seçerseniz', "Girişi siz doğrudan Apple/Google hesabınızla yaparsınız. Sunucumuz kimlik belgesini Apple/Google'ın yayımladığı açık anahtarlarla kendisi doğrular; Apple ile girişte yalnız tek kullanımlık giriş kodu, hesabınızı silerken de yetki iptali Apple'a iletilir.", 'KVKK m.9/6-b'],
+              ['Apple App Store, Google Play (ödeme)', 'Yalnız Premium satın alırsanız', 'Mağaza işlem kimliği; satın almayı hesabınıza bağlayan rastgele kimlik (ad, e-posta, doğum bilgisi gitmez)', 'KVKK m.9/6-b'],
+              ['Google Cloud (abonelik bildirimi)', 'Google Play aboneliği değiştiğinde', "Google'ın bize gönderdiği abonelik durumu (işlem kimliği, iptal/yenileme); kişisel bilgi içermez", 'Bizim tarafımızdan veri aktarılmıyor. Bildirimi Google bize gönderiyor ve bildirim kişisel bilgi içermiyor.'],
+            ],
+          },
+        },
+        { p: 'Aktarım hakkında bilgi almak için destek@poseidonastro.com adresine yazabilirsiniz.' },
+      ],
+    },
+    {
+      heading: '7. Saklama süreleri',
+      blocks: [
+        {
+          table: {
+            head: ['Veri', 'Süre'],
+            rows: [
+              ['Hesap, giriş yöntemleri, doğum profilleri, ayarlar, onay ve gösterim kayıtları, abonelik ve iade kayıtları', 'Hesabınız açık olduğu sürece; profili siz silince profil, hesabı silince hepsi kalıcı olarak silinir. Hesabınızda 2 yıl boyunca hiçbir işlem yapılmazsa kayıtlı e-posta adresinize bildirim gönderilir ve hesabınız silinir.'],
+              ['E-posta giriş kodu', '10 dakika geçerli, ardından günlük temizlikte silinir'],
+              ['Giriş denemesi sayaçları', '24 saat'],
+              ['Oturumlar', '30 gün geçerli; bitiş veya çıkıştan 30 gün sonra silinir'],
+              ['Sunucu günlükleri (IP, istek yolu)', "Her hizmet için 50 MB'lık sınır dolunca en eski kayıtlar silinir (süre trafiğe bağlıdır)"],
+              ['Hesap silme ispat kaydı (silinen hesabın rastgele kimliği, e-posta adresinin geri çevrilemez özeti, onay geçmişi)', '3 yıl, sonra otomatik silinir'],
+              ['Yedekler', 'Şifreli veritabanı yedekleri 14 gün; barındırma sağlayıcısının günlük disk yedekleri 7 gün. Süresi dolan yedekler fiilen silinir; silinen veriler en geç bu süre sonunda yedeklerden de çıkar.'],
+              ['Destek e-postaları', 'Talebin sonuçlanmasından itibaren 2 yıl (hukuki uyuşmazlık ve kanuni saklama zorunluluğu hâlleri hariç)'],
+              ['Satış raporları ve ödeme dekontları', '5 yıl. Bu kayıtlar Apple, Google ve banka tarafında tutulur; hesabınız silindiğinde doğum profilleriniz ve diğer kişisel verileriniz silinir.'],
+              ['İmha', 'Saklama süresi dolan ya da işleme şartı ortadan kalkan veriler en geç 3 ay içinde silinir, yok edilir veya anonim hâle getirilir.'],
+            ],
+          },
+        },
+      ],
+    },
+    {
+      heading: '8. PDF raporları',
+      blocks: [
+        { p: 'Harita ve analiz PDF raporları cihazınızda oluşturulur, sunucumuzda saklanmaz. Paylaştığınız PDF, paylaşmak için seçtiğiniz uygulamanın koşullarına tabidir.' },
+      ],
+    },
+    {
+      heading: '9. Haklarınız (KVKK m.11) ve başvuru',
+      blocks: [
+        { p: 'KVKK m.11 kapsamında; kişisel verilerinizin işlenip işlenmediğini öğrenme, işlenmişse bilgi talep etme, işlenme amacını ve amacına uygun kullanılıp kullanılmadığını öğrenme, yurt içinde veya yurt dışında aktarıldığı üçüncü kişileri bilme, eksik veya yanlış işlenmişse düzeltilmesini, KVKK m.7 çerçevesinde silinmesini veya yok edilmesini isteme, bu işlemlerin aktarıldığı üçüncü kişilere bildirilmesini isteme, münhasıran otomatik sistemlerle analiz edilmesi suretiyle aleyhinize bir sonucun ortaya çıkmasına itiraz etme ve kanuna aykırı işleme nedeniyle zarara uğramanız hâlinde zararın giderilmesini talep etme haklarına sahipsiniz.' },
+        // Avukatın imzaladığı son hâl: yazılı başvuru "yazılı olarak destek@poseidonastro.com".
+        { p: 'Uygulamada **Profil → Hesap ve veriler** bölümünden verilerinizin bir kopyasını indirebilir ve hesabınızı silebilirsiniz. Uygulama yüklü değilse https://www.poseidonastro.com/hesap-silme sayfasını kullanabilirsiniz. Diğer başvurular: hesabınızda kayıtlı e-posta adresinizden destek@poseidonastro.com adresine (kimliğinizin doğrulanabilmesi için başvurular yalnız kayıtlı e-posta adresinden kabul edilir) veya yazılı olarak destek@poseidonastro.com. Başvurular en kısa sürede ve en geç 30 gün içinde ücretsiz olarak sonuçlandırılır.' },
+      ],
+    },
+    {
+      heading: '10. Güvenlik',
+      blocks: [
+        { p: 'Bağlantılar HTTPS ile şifrelenir; veritabanı dış ağa kapalıdır; giriş kodu ve oturum belirteçlerinin yalnız özetleri saklanır; Apple belirteci şifreli tutulur; yedekler şifrelenir; yönetici erişimi ek doğrulama ve IP kısıtıyla sınırlıdır.' },
+      ],
+    },
+    {
+      heading: '11. Yaş sınırı',
+      blocks: [
+        { p: 'Poseidon Astro 18 yaşını doldurmuş kişiler içindir. Kendi profilinize 18 yaşından küçük bir doğum tarihi kaydedilemez. Bir yakınınız için profil oluştururken 4. madde uygulanır.' },
+      ],
+    },
+    {
+      heading: '12. Değişiklikler',
+      blocks: [
+        { p: 'Bu metin değiştiğinde yeni sürüm bu sayfada tarih ve sürüm numarasıyla yayımlanır; önemli değişiklikler uygulama içinde duyurulur.' },
+      ],
+    },
+  ];
+}
+
+export function privacyPolicyHtml(contact: LegalContact = DEV_LEGAL_CONTACT): string {
+  return `<!doctype html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Poseidon Astro · Gizlilik politikası</title>
+<title>${TITLE}</title>
 <link rel="stylesheet" href="/hesap-silme.css">
 </head>
 <body>
 <main>
-  <h1>Poseidon Astro · Gizlilik politikası</h1>
-  <p>Sürüm: ${PRIVACY_POLICY_VERSION}. Bu metin taslaktır; uygulamanın kapalı test döneminde geçerlidir ve hukuki inceleme sonrasında güncellenecektir. Değişiklikler bu sayfada yayımlanır.</p>
-
-  <section>
-    <h2>Kapsam ve iletişim</h2>
-    <p>Bu politika, Poseidon Astro mobil uygulaması ve sunucusunda işlenen kişisel verileri açıklar. Sorularınız ve 6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) kapsamındaki başvurularınız için: <strong>destek@poseidonastro.com</strong>.</p>
-  </section>
-
-  <section>
-    <h2>Topladığımız veriler ve amaçları</h2>
-    <ul>
-      <li><strong>E-posta adresi ve giriş bilgileri</strong> (e-posta kodu, Google veya Apple ile giriş): hesabınızı oluşturmak ve oturum açmak.</li>
-      <li><strong>Doğum bilgileri</strong> (tarih, saat, doğum yeri) ve isteğe bağlı <strong>yaşadığınız şehir</strong>: kendiniz ve eklediğiniz yakınlarınız için astrolojik hesaplamalar. Şehir, listeden sizin seçtiğiniz yerdir; cihazınızın konumu kullanılmaz.</li>
-      <li><strong>Rektifikasyon olay tarihleri</strong> (olay türü ve tarihi): doğum saati tahmini.</li>
-      <li><strong>Premium abonelik ve satın alma kayıtları</strong>: Premium hakkınızı açmak, yenileme ve iade taleplerini yürütmek. Ödeme bilgileriniz Google Play veya App Store'da kalır; biz kart bilgisi görmeyiz.</li>
-      <li><strong>Onay kayıtları</strong> (hangi metni ne zaman onayladığınız): yasal yükümlülüklerimiz.</li>
-      <li><strong>Bildirim jetonu</strong> (bildirimlere izin verirseniz): uygulama bildirimleri göndermek.</li>
-      <li><strong>IP adresi</strong>: kötüye kullanımı önlemek için istek sınırlamasında kısa süreli kullanılır; sunucu günlükleri boyutla sınırlıdır ve eskileri silinir.</li>
-    </ul>
-    <p>Tarot ve rune sorularınız yalnızca o anki yorum için işlenir; saklanmaz. Uygulamada reklam, reklam kimliği, analiz veya izleme aracı yoktur. Verileriniz satılmaz ve reklam amacıyla paylaşılmaz.</p>
-  </section>
-
-  <section>
-    <h2>Hizmet sağlayıcılar ve yurt dışı aktarım</h2>
-    <ul>
-      <li><strong>Sunucu barındırma:</strong> Hetzner Online GmbH, veriler Almanya'daki veri merkezinde tutulur.</li>
-      <li><strong>E-posta gönderimi:</strong> Resend (ABD); giriş kodu e-postası ve Premium satın alma doğrulandığında kabul ettiğiniz sözleşme metinlerinin kopyası için e-posta adresiniz.</li>
-      <li><strong>Bildirim gönderimi:</strong> Expo (ABD) ve cihazınızın bildirim hizmeti (Google veya Apple); bildirim jetonu ve bildirim metni.</li>
-      <li><strong>Giriş ve ödeme:</strong> Google ve Apple; kendi hesaplarınızla giriş ve mağaza satın almalarının doğrulanması.</li>
-    </ul>
-    <!-- Revizyon §6: aktarım güvenceleri doğrulanmadan uyumluluk iddia edilmez (veri envanteri bulgu 1). Metin avukat onayı bekliyor. -->
-    <p>Yurt dışına aktarımın KVKK'nın 9. maddesi kapsamındaki dayanağı ve güvenceleri hukuki değerlendirme aşamasındadır; bu bölüm kesinleşmiş metin değildir.</p>
-  </section>
-
-  <section>
-    <h2>Güvenlik ve saklama süresi</h2>
-    <p>Uygulama ile sunucu arasındaki bütün bağlantılar şifrelidir (HTTPS). Verileriniz hesabınız açık olduğu sürece saklanır. Hesabınızı sildiğinizde bütün verileriniz kalıcı olarak silinir; yalnızca silme işleminin yapıldığını gösteren asgari bir kayıt ve onay geçmişinin özeti yasal yükümlülükler için 3 yıl saklanır (e-posta adresinizi açık hâliyle içermez).</p>
-  </section>
-
-  <section>
-    <h2>Haklarınız</h2>
-    <p>KVKK'nın 11. maddesi kapsamında verilerinizin işlenip işlenmediğini öğrenme, bilgi isteme, düzeltme, silme ve itiraz haklarına sahipsiniz. Uygulamada <strong>Profil → Hesap ve veriler</strong> bölümünden verilerinizin bir kopyasını indirebilir ve hesabınızı silebilirsiniz. Uygulama yüklü değilse hesabınızı <a href="/hesap-silme" style="color:var(--gold)">hesap silme sayfasından</a> silebilirsiniz. Diğer talepleriniz için destek@poseidonastro.com adresine yazabilirsiniz.</p>
-  </section>
-
-  <section>
-    <h2>Yaş sınırı</h2>
-    <p>Poseidon Astro 18 yaş ve üzeri kullanıcılar için tasarlanmıştır; çocuklara yönelik değildir.</p>
-  </section>
-
-  <section>
-    <h2>Yorumlar hakkında</h2>
-    <p>Astrolojik, numerolojik ve sembolik yorumlar kişisel farkındalık içindir; bilimsel bir sonuç, kesin tahmin ya da garanti içermez ve sağlık, hukuk veya finans konularında uzman görüşünün yerini tutmaz.</p>
-  </section>
+  <h1>${TITLE}</h1>
+  <p>Sürüm: ${PRIVACY_POLICY_VERSION} · ${PRIVACY_POLICY_DATE}</p>
+${sectionsHtml(privacyPolicySections(contact))}
 </main>
 </body>
 </html>`;
+}
 
-export function registerPrivacyPolicyPage(app: FastifyInstance): void {
+export function registerPrivacyPolicyPage(app: FastifyInstance, contact: LegalContact = DEV_LEGAL_CONTACT): void {
+  const html = privacyPolicyHtml(contact);
   app.get('/gizlilik', async (_request, reply) =>
-    reply.header('content-security-policy', CSP).header('cache-control', 'public, max-age=300').type('text/html; charset=utf-8').send(HTML));
+    reply.header('content-security-policy', CSP).header('cache-control', 'public, max-age=300').type('text/html; charset=utf-8').send(html));
 }

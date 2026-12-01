@@ -7,12 +7,14 @@ import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
-import { PRE_CONTRACT_VERSION } from '../privacy/pre-contract.ts';
+import { PRE_CONTRACT_VERSION, preContractText } from '../privacy/pre-contract.ts';
 import { TERMS_VERSION } from '../privacy/terms.ts';
 import { CONTRACT_LINKS } from './contract-copy.ts';
 import { StoreVerificationError, type StoreClients, type StoreSubscription } from './store-types.ts';
 
 const NOW = new Date('2026-11-29T10:00:00Z');
+/** Açıkça sahte satıcı bilgisi (gerçek adres/telefon depoya yazılmaz); HTML kaçışı da denenir. */
+const CONTACT = { address: 'Deneme Mah. <Test> Sk. No:9 Test/İL', phone: '0 (111) 222 33 44' };
 const DAY = 86_400_000;
 const at = (days: number) => new Date(NOW.getTime() + days * DAY);
 
@@ -64,6 +66,7 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
       config: { LOG_LEVEL: 'silent', APP_TIME_ZONE: 'Europe/Istanbul' },
       rateLimit: false,
       stores,
+      legalContact: CONTACT,
       auth: {
         db, secret: 'test-secret-en-az-otuz-iki-karakter-uzunlugunda', sessionTtlDays: 30, emailSender,
         google: async () => { throw new Error('kullanılmıyor'); },
@@ -110,8 +113,13 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     assert.match(message.text, /Paket: Yıllık Premium \(12 aylık dönem, her yıl kendiliğinden yenilenir\)/);
     assert.match(message.text, /ücretsiz deneme döneminde/);
     for (const url of Object.values(CONTRACT_LINKS)) assert.ok(message.text.includes(url), url);
-    // Metinlerin kendisi gövdede: ön bilgilendirme (taslak işaretli) ve Kullanım Koşulları maddeleri
-    assert.match(message.text, /ÖN BİLGİLENDİRME FORMU \(Taslak — avukat onayı bekliyor\)/);
+    // Metinlerin kendisi gövdede: onaylı ön bilgilendirme formu (sayfayla aynı metin, adres/telefon ortamdan) ve Kullanım Koşulları
+    assert.ok(message.text.includes(`ÖN BİLGİLENDİRME FORMU (sürüm ${PRE_CONTRACT_VERSION})`));
+    assert.ok(message.text.includes(preContractText(CONTACT)), 'form metni /on-bilgilendirme ile aynı kaynaktan');
+    assert.ok(message.text.includes(`Açık adres: ${CONTACT.address}\nTelefon: ${CONTACT.phone}`));
+    assert.ok(message.html.includes('Deneme Mah. &lt;Test&gt; Sk. No:9 Test/İL'), 'HTML gövdede adres kaçışlanır');
+    assert.doesNotMatch(message.html, /<Test>/);
+    assert.doesNotMatch(message.text, /Taslak — avukat onayı bekliyor|Örnek Mah\./);
     assert.match(message.text, /9\. Cayma, iade ve ayıplı hizmet/);
     assert.match(message.html, /<h2[^>]*>Kullanım Koşulları ve Abonelik Sözleşmesi<\/h2>/);
     assert.doesNotMatch(message.text, /avukat imzalı metin\n|> Kaynak:/); // aktarım notları e-postaya girmez
@@ -161,17 +169,21 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     assert.equal(sent.length, 3);
   });
 
-  it('GET /on-bilgilendirme: sürüm, taslak işareti, sağlayıcı bilgisi koşullardan, cayma ve iptal ayrımı', async () => {
+  it('GET /on-bilgilendirme: onaylı sürüm, satıcı bilgisi ortamdan (kaçışlı), mağazadan iptal ile yasal fesih ayrımı', async () => {
     const page = await app.inject({ method: 'GET', url: '/on-bilgilendirme' });
     assert.equal(page.statusCode, 200);
     assert.match(page.headers['content-type'] as string, /text\/html/);
     assert.match(page.headers['content-security-policy'] as string, /default-src 'none'/);
     assert.ok(page.body.includes(`Sürüm: ${PRE_CONTRACT_VERSION}`));
-    assert.match(page.body, /Taslak — avukat onayı bekliyor/);
-    assert.match(page.body, /Sağlayıcı \/ geliştirici:/);
-    assert.match(page.body, /vergiler dahil mağaza fiyatı/);
-    assert.match(page.body, /en az 24 saat önce iptal/);
-    assert.match(page.body, /otomatik yenilemeyi kapatmak ile yasal fesih, cayma ve iade hakları birbirinden ayrıdır/);
-    assert.doesNotMatch(page.body, /iade yapılmaz|<script/i);
+    assert.doesNotMatch(page.body, /avukat|doldurulacak|KARAR/i); // iç notlar yayımlanmaz
+    assert.ok(page.body.includes('<th>Açık adres</th><td>Deneme Mah. &lt;Test&gt; Sk. No:9 Test/İL</td>'));
+    assert.ok(page.body.includes('<th>Telefon</th><td>0 (111) 222 33 44</td>'));
+    assert.match(page.body, /en az 24 saat önce/);
+    assert.match(page.body, /5\.2 Otomatik yenilemeyi kapatma \(mağazadan iptal\)/);
+    assert.match(page.body, /5\.3 Yasal fesih/);
+    assert.doesNotMatch(page.body, /<script/i);
+    const seller = await app.inject({ method: 'GET', url: '/v1/legal/seller' });
+    assert.equal(seller.statusCode, 200);
+    assert.deepEqual(seller.json(), { name: 'Soykan Eren AYDOĞAR', ...CONTACT, email: 'destek@poseidonastro.com', version: PRE_CONTRACT_VERSION });
   });
 });

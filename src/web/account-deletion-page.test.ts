@@ -64,10 +64,10 @@ describe('Hesap silme web sayfası', () => {
     assert.match(csp, /default-src 'none'/);
     assert.doesNotMatch(csp, /script-src/);
     assert.doesNotMatch(page.body, /<script/);
-    assert.match(page.body, /href="\/hesap-silme"/);
+    assert.match(page.body, /href="https:\/\/www\.poseidonastro\.com\/hesap-silme"/);
     assert.match(page.body, /destek@poseidonastro\.com/);
-    assert.match(page.body, /Almanya/);
-    assert.match(page.body, /Sürüm: taslak-1/);
+    assert.match(page.body, /Türkiye \(İstanbul\)/);
+    assert.match(page.body, /Sürüm: taslak-3/);
   });
 
   it('akış: Google ile açılmış hesap e-posta koduyla bulunur, onay metniyle kalıcı silinir; onay metni yanlışsa silinmez', async () => {

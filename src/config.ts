@@ -90,6 +90,18 @@ const EnvSchema = z.object({
   MIN_APP_BUILD_IOS: z.coerce.number().int().min(0).default(0),
   /** App Store sayfası (uygulama yayımlanınca, ör. https://apps.apple.com/app/id123). Yoksa iOS güncelleme ekranında bağlantı olmaz. */
   IOS_APP_STORE_URL: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
+  /**
+   * Veri sorumlusu / satıcının posta adresi ve telefonu (onaylı gizlilik politikası ve ön bilgilendirme formu §1; 01.12.2026).
+   * Kişisel veri: depoya yazılmaz, yalnız sunucu .env.production'da. Üretimde zorunlu (aşağıdaki kontrol); geliştirmede
+   * verilmezse sahte yer tutucu gösterilir (privacy/legal-contact.ts).
+   */
+  LEGAL_CONTACT_ADDRESS: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().max(300).optional()),
+  LEGAL_CONTACT_PHONE: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().max(40).optional()),
+}).superRefine((env, ctx) => {
+  if (env.NODE_ENV !== 'production') return;
+  for (const key of ['LEGAL_CONTACT_ADDRESS', 'LEGAL_CONTACT_PHONE'] as const) {
+    if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: `${key} üretimde zorunludur (yasal metinlerde satıcı / veri sorumlusu bilgisi)` });
+  }
 });
 
 export function splitList(value: string): string[] {

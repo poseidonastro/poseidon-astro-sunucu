@@ -1,11 +1,11 @@
-import { enqueueAppleRevocations, processAppleRevocations } from '../auth/apple-account.ts';
+import { processAppleRevocations } from '../auth/apple-account.ts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { CONSENT_KINDS, currentConsents, NOTICE_CHANNELS, recordConsent, recordNoticeShown } from './consents.ts';
 import { PRIVACY_POLICY_VERSION } from '../web/privacy-policy-page.ts';
-import { recordDeletionProof } from './deletion-proof.ts';
+import { deleteAccount } from './account-deletion.ts';
 import { acceptedTermsVersion, TERMS_VERSION } from './terms.ts';
 
 /** Kullanım Koşulları onayı (§2): istemci, ekranda gösterdiği ve kullanıcının kabul ettiği sürümü gönderir. */
@@ -158,21 +158,8 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
       });
     }
     const now = deps.now();
-    let revocations: string[] = [];
-    await db.transaction(async (tx) => {
-      // H-14: Apple yetkisinin iptali kuyruğa alınır (silme ile aynı işlemde; kaybolmaz).
-      revocations = await enqueueAppleRevocations(tx, user.userId, now);
-      const emails = await tx.query<{ email: string }>(
-        `select lower(email) as email from users where id = $1 and email is not null
-         union select lower(email) from auth_identities where user_id = $1 and email is not null`,
-        [user.userId],
-      );
-      const list = emails.rows.map((r) => r.email);
-      await recordDeletionProof(tx, user.userId, list, deps.now(), deps.secret);
-      // Profiller, olaylar, giriş kimlikleri, oturumlar ve onay kayıtları cascade ile silinir.
-      await tx.query('delete from users where id = $1', [user.userId]);
-      if (list.length) await tx.query('delete from email_login_codes where email = any($1::text[])', [list]);
-    });
+    // Silme, ispat kaydı ve Apple iptal kuyruğu tek işlemde (account-deletion.ts; hareketsiz hesap silme de aynı yolu kullanır).
+    const revocations = await deleteAccount(db, user.userId, now, deps.secret);
     request.log.info('hesap silindi');
     // İptal hemen denenir; ulaşılamazsa günlük bakım işi yeniden dener (npm run db:purge). Silmeyi engellemez.
     if (revocations.length && deps.appleSiwa) {

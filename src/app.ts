@@ -6,6 +6,7 @@ import { registerAuthRoutes, type AuthDeps } from './auth/routes.ts';
 import { registerBillingRoutes } from './billing/routes.ts';
 import type { StoreClients } from './billing/store-types.ts';
 import type { AppConfig } from './config.ts';
+import type { LegalContact } from './privacy/legal-contact.ts';
 import { registerInterpretationRoutes } from './interpretation/routes.ts';
 import { registerNumerologyRoutes } from './numerology/routes.ts';
 import { registerPlaceRoutes } from './places/routes.ts';
@@ -36,6 +37,11 @@ export type BuildAppOptions = {
   readonly trustProxyHops?: number;
   /** CORS izinli kaynaklar; boşsa CORS kapalı. */
   readonly corsOrigins?: readonly string[];
+  /**
+   * Yasal metinlerdeki satıcı / veri sorumlusu adresi ve telefonu (LEGAL_CONTACT_*; server.ts legalContactFromConfig ile verir,
+   * üretimde eksikse sunucu başlamaz). Verilmezse geliştirme yer tutucusu (testler).
+   */
+  readonly legalContact?: LegalContact;
 };
 
 export function buildApp(options: BuildAppOptions): FastifyInstance {
@@ -107,12 +113,12 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
     registerPrivacyRoutes(app, options.auth);
     // F4-02: Google Play hesap silme bağlantısı (uygulama yüklenmeden erişilebilir web sayfası).
     registerAccountDeletionPage(app);
-    // Google Play gizlilik politikası adresi (taslak; nihai metin H-11).
-    registerPrivacyPolicyPage(app);
+    // Gizlilik Politikası ve KVKK Aydınlatma Metni (avukat onaylı, 01.12.2026).
+    registerPrivacyPolicyPage(app, options.legalContact);
     // Kullanım Koşulları ve Abonelik Sözleşmesi (avukat imzalı metin 29.11.2026).
     registerTermsPage(app);
-    // Mesafeli sözleşme ön bilgilendirme formu (taslak — avukat onayı bekliyor).
-    registerPreContractPage(app);
+    // Mesafeli sözleşme ön bilgilendirme formu (avukat onaylı, 01.12.2026) ve uygulama için satıcı bilgileri.
+    registerPreContractPage(app, options.legalContact);
     registerSourceCodePage(app);
     // K121: yakın profili açık rıza sayfası (/onay/:anahtar)
     registerConsentPage(app, options.auth);
@@ -120,6 +126,6 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
     registerAstrologyRoutes(app, options.auth, config.APP_TIME_ZONE);
     registerInterpretationRoutes(app, options.auth, {}, config.APP_TIME_ZONE);
     registerNumerologyRoutes(app, options.auth, config.APP_TIME_ZONE);
-    registerBillingRoutes(app, options.auth, options.stores ?? { apple: null, google: null });
+    registerBillingRoutes(app, options.auth, options.stores ?? { apple: null, google: null }, options.legalContact);
   }
 }

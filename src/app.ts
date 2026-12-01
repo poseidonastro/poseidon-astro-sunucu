@@ -17,6 +17,7 @@ import { registerPrivacyPolicyPage } from './web/privacy-policy-page.ts';
 import { registerTermsPage } from './web/terms-page.ts';
 import { registerPreContractPage } from './web/pre-contract-page.ts';
 import { registerSourceCodePage } from './web/source-code-page.ts';
+import { registerSupportPage } from './web/support-page.ts';
 import { registerConsentPage } from './profiles/consent.ts';
 import { DEFAULT_RATE_LIMIT, RATE_LIMITED_MESSAGE, registerSecurity, type RateLimitOptions } from './security.ts';
 
@@ -120,6 +121,8 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
     // Mesafeli sözleşme ön bilgilendirme formu (avukat onaylı, 01.12.2026) ve uygulama için satıcı bilgileri.
     registerPreContractPage(app, options.legalContact);
     registerSourceCodePage(app);
+    // Destek ve tanıtım sayfası (App Store destek adresi; www kök adresi de buraya yönlenir)
+    registerSupportPage(app);
     // K121: yakın profili açık rıza sayfası (/onay/:anahtar)
     registerConsentPage(app, options.auth);
     registerPlaceRoutes(app, options.auth);

@@ -21,9 +21,14 @@ www.poseidonastro.com {
 	# Yasal sayfalar ve hesap silme sayfası doğrudan (denetim 29.11.2026: tek kaynak www). Hesap silme sayfası aynı kökenden
 	# yalnız şu üç API çağrısını yapar (account-deletion-page.ts); POST/DELETE yönlendirmede bozulacağı için bunlar da vekillenir.
 	# K121: yakın profili açık rıza sayfası (/onay/<anahtar>; düz HTML formu aynı adrese POST eder) ve sayfaların ortak stili.
-	@yasal path /gizlilik /kosullar /on-bilgilendirme /kaynak-kodu /hesap-silme /hesap-silme.css /onay/* /v1/auth/email/request /v1/auth/email/verify-existing /v1/me
+	@yasal path /destek /gizlilik /kosullar /on-bilgilendirme /kaynak-kodu /hesap-silme /hesap-silme.css /onay/* /v1/auth/email/request /v1/auth/email/verify-existing /v1/me
 	# redir, reverse_proxy'den önce çalıştığı için handle blokları kullanılır.
 	handle @yasal {
+		reverse_proxy api:3000
+	}
+	# www kök adresi: destek ve tanıtım sayfası (01.12.2026; App Store pazarlama/destek adresi)
+	handle / {
+		rewrite * /destek
 		reverse_proxy api:3000
 	}
 	handle {

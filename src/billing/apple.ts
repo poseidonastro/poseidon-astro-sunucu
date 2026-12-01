@@ -119,32 +119,6 @@ export function createAppleStore(config: AppleStoreConfig): NonNullable<StoreCli
         return appleSubscription(tx, last.status, renewal);
       }, preferSandbox),
 
-    oneTime: (transactionId) =>
-      firstFound(async ({ client, verifier, sandbox }) => {
-        const info = await client.getTransactionInfo(transactionId);
-        if (!info.signedTransactionInfo) throw new StoreVerificationError('işlem App Store’da bulunamadı', 'NOT_FOUND');
-        const tx = await verifier.verifyAndDecodeTransaction(info.signedTransactionInfo);
-        // Yalnız tüketilebilir ürün; adet 1 (birden çok adet tek hak vermez, denetçi kontrolü)
-        if (!tx.transactionId || !tx.productId || !tx.purchaseDate || tx.expiresDate || String(tx.type) !== 'Consumable') throw new StoreVerificationError('tek seferlik ürün işlemi değil');
-        if ((tx.quantity ?? 1) !== 1) throw new StoreVerificationError('birden çok adetli satın alma desteklenmiyor');
-        return {
-          source: 'app_store', transactionId: tx.transactionId, productId: tx.productId, accountRef: tx.appAccountToken ? tx.appAccountToken.toLowerCase() : null,
-          purchasedAt: new Date(tx.purchaseDate), state: 'purchased', revoked: !!tx.revocationDate, consumed: false, test: sandbox,
-        };
-      }),
-
-    async refundedOneTime(signedPayload) {
-      for (const { verifier } of sides) {
-        try {
-          const n = await verifier.verifyAndDecodeNotification(signedPayload);
-          if (!['REFUND', 'REVOKE'].includes(String(n.notificationType)) || !n.data?.signedTransactionInfo) return null;
-          const tx = await verifier.verifyAndDecodeTransaction(n.data.signedTransactionInfo);
-          return String(tx.type) === 'Consumable' && tx.transactionId ? tx.transactionId : null;
-        } catch { /* diğer ortam denenir */ }
-      }
-      return null;
-    },
-
     async refFromNotification(signedPayload) {
       let retryable: StoreVerificationError | null = null;
       for (const { verifier, sandbox } of sides) {

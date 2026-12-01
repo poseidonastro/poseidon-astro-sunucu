@@ -5,7 +5,7 @@ import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { grantManual } from '../billing/entitlements.ts';
-import { createTestDb } from '../db/testing.ts';
+import { approveRelatedProfiles, createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { initEphemeris } from '../ephemeris/swiss.ts';
 import { computeNatal } from './natal.ts';
@@ -95,6 +95,7 @@ describe('GET /v1/synastry', () => {
 
     const me = (await post(alice, { subject: 'self', label: 'Ben', birthDate: '17.05.1990', birthTime: '14:35', birthTimeAccuracy: 'exact', ...ISTANBUL })).json().id;
     const partner = (await post(alice, { subject: 'other', declarationVersion: 'v1', label: 'Eşim', birthDate: '03.03.1992' })).json().id;
+    await approveRelatedProfiles(db);
     const bobs = (await post(bob, { subject: 'self', label: 'Bob', birthDate: '01.01.1980' })).json().id;
 
     const ok = await get(`/v1/synastry?a=${me}&b=${partner}`, alice);

@@ -5,7 +5,7 @@ import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { grantManual } from '../billing/entitlements.ts';
-import { createTestDb } from '../db/testing.ts';
+import { approveRelatedProfiles, createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { initEphemeris } from '../ephemeris/swiss.ts';
 import { BANNED } from '../interpretation/content/tarot.ts';
@@ -280,6 +280,7 @@ describe('Sinastri uç noktası: merkezi yapı', () => {
     const mk = async (p: object) => (await app.inject({ method: 'POST', url: '/v1/profiles', headers: h, payload: p })).json().id as string;
     const me = await mk({ subject: 'other', declarationVersion: 'taslak-3', label: 'Siraç', birthDate: '01.01.2014', birthTime: '03:40', birthTimeAccuracy: 'exact', latitude: 41.01384, longitude: 28.94966, timeZone: 'Europe/Istanbul' });
     const other = premium ? await mk({ subject: 'other', declarationVersion: 'v1', label: 'Ayşe', birthDate: '17.05.1990', birthTime: '14:35', birthTimeAccuracy: 'exact', latitude: 41.01384, longitude: 28.94966, timeZone: 'Europe/Istanbul' }) : null;
+    await approveRelatedProfiles(db);
     return { h, me, other };
   };
 

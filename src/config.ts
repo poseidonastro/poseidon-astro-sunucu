@@ -62,6 +62,15 @@ const EnvSchema = z.object({
     (v) => (v === '' ? undefined : v),
     z.string().startsWith('re_', 'RESEND_API_KEY "re_" ile başlamalı').optional(),
   ),
+  /**
+   * SMTP (K120, 30.11.2026: Türkiye'deki SMTP hizmeti). SMTP_HOST verilirse e-postalar SMTP ile gönderilir ve Resend kullanılmaz.
+   * 587: STARTTLS zorunlu (SMTP_SECURE=false); 465: doğrudan TLS (SMTP_SECURE=true). Parola yalnız sunucu ortamında.
+   */
+  SMTP_HOST: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(3).optional()),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_SECURE: z.preprocess((v) => (v === undefined || v === '' ? false : v === 'true' || v === true), z.boolean()),
+  SMTP_USER: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
+  SMTP_PASS: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   /** Gönderen adresi. Alan adı Resend'de doğrulanana kadar yalnızca onboarding@resend.dev çalışır. */
   EMAIL_FROM: z.string().min(3).default('Poseidon Astro <onboarding@resend.dev>'),
   /** Mağaza inceleme hesabı (K82-A): tek adres ve sabit 6 haneli kod. İkisi birlikte verilir; yalnız sunucu ortamında. */
@@ -72,12 +81,6 @@ const EnvSchema = z.object({
   /** Swiss Ephemeris veri dosyaları klasörü. Verilmezse backend/ephe. */
   EPHE_PATH: z.string().min(1).optional(),
   /**
-   * Rektifikasyon modülü özellik bayrağı (rectification_enabled; ödeme ve hukuki uyumluluk revizyonu §5, 29.11.2026).
-   * Varsayılan KAPALI: ilk genel yayında yeni başvuru, satın alma, olay/gönderim uçları 403; hesap kuyruğu ve rektifikasyon
-   * bildirimleri çalışmaz. Mevcut kayıtlar silinmez; okuma, dışa aktarma ve silme sürer. Yalnız "true" ya da "1" açar.
-   */
-  RECTIFICATION_ENABLED: z.preprocess((v) => v === 'true' || v === '1', z.boolean()).default(false),
-  /**
    * Zorunlu güncelleme (29.11.2026 kullanıcı kararı): desteklenen en düşük mağaza yapı numarası (Android versionCode,
    * iOS buildNumber). Uygulamanın yapı numarası bundan küçükse açılışta yalnız "Güncelle" ekranı gösterilir. 0 = kapalı.
    */
@@ -85,18 +88,6 @@ const EnvSchema = z.object({
   MIN_APP_BUILD_IOS: z.coerce.number().int().min(0).default(0),
   /** App Store sayfası (uygulama yayımlanınca, ör. https://apps.apple.com/app/id123). Yoksa iOS güncelleme ekranında bağlantı olmaz. */
   IOS_APP_STORE_URL: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
-  /** Rektifikasyon belgelerinin özel klasörü (teknik dosyalar, sonuç PDF'leri; herkese açık değil, yedeğe dahil; K63). */
-  RECT_STORAGE_DIR: z.string().min(1).default('data/rektifikasyon'),
-  /** Rektifikasyon sonuç PDF'i en büyük boyutu (MB, §38). */
-  RECT_MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(100).default(25),
-  /** Yeni rektifikasyon başvurusu bildiriminin gideceği yönetici adresi (§33). Yoksa bildirim bekler, gönderilmez. */
-  RECT_ADMIN_EMAIL: z.preprocess((v) => (v === '' ? undefined : v), z.email().optional()),
-  /** Yönetici paneli adresi (e-postadaki bağlantı), ör. https://api.poseidonastro.com/yonetim */
-  ADMIN_PANEL_URL: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
-  /** K70: mobil anlık bildirim (Expo Push) gönderimi. Kapalıyken bildirimler yalnız uygulama içi ve e-posta; push satırları bekler. */
-  PUSH_ENABLED: z.preprocess((v) => v === 'true' || v === '1', z.boolean()).default(false),
-  /** Expo erişim anahtarı (gizli; yalnız sunucuda). PUSH_ENABLED=true iken zorunlu; Expo'da "Enhanced push security" açılır (B2). */
-  EXPO_ACCESS_TOKEN: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(20).optional()),
 });
 
 export function splitList(value: string): string[] {
@@ -113,10 +104,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!parsed.success) {
     const details = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new Error(`Geçersiz ortam yapılandırması: ${details}`);
-  }
-  // K70/B2: push açıkken Expo erişim anahtarı zorunlu (Expo'da "Enhanced push security" açık olmalı; jeton tek başına gönderime yetmez)
-  if (parsed.data.PUSH_ENABLED && !parsed.data.EXPO_ACCESS_TOKEN) {
-    throw new Error('Geçersiz ortam yapılandırması: PUSH_ENABLED=true iken EXPO_ACCESS_TOKEN gerekli (Expo hesabında Enhanced push security açılmalı).');
   }
   return parsed.data;
 }

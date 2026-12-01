@@ -5,14 +5,6 @@
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		-Server
 	}
-	# K68-A (24.11.2026): yönetim paneli ve yönetici API'si yalnız izinli IP'lerden. ADMIN_ALLOWED_IPS boşluklu liste
-	# (ör. "203.0.113.7/32 2001:db8::/64"); tanımsızsa yalnız sunucunun kendisi (127.0.0.1) → dışarıdan panel kapalı.
-	# İzinsiz istek 404 alır (panelin varlığı belli edilmez). TOTP ve e-posta kodu bunun üstüne ayrıca gerekir.
-	@yonetimDisi {
-		path /yonetim /yonetim/* /v1/admin /v1/admin/*
-		not remote_ip {$ADMIN_ALLOWED_IPS:127.0.0.1/32}
-	}
-	respond @yonetimDisi 404
 	# Erişim günlüğü yazılmaz (IP ve adresler); API kendi günlüğünü sorgu kısmı olmadan tutar.
 	reverse_proxy api:3000
 }
@@ -28,7 +20,8 @@ www.poseidonastro.com {
 	}
 	# Yasal sayfalar ve hesap silme sayfası doğrudan (denetim 29.11.2026: tek kaynak www). Hesap silme sayfası aynı kökenden
 	# yalnız şu üç API çağrısını yapar (account-deletion-page.ts); POST/DELETE yönlendirmede bozulacağı için bunlar da vekillenir.
-	@yasal path /gizlilik /kosullar /on-bilgilendirme /kaynak-kodu /hesap-silme /v1/auth/email/request /v1/auth/email/verify-existing /v1/me
+	# K121: yakın profili açık rıza sayfası (/onay/<anahtar>; düz HTML formu aynı adrese POST eder) ve sayfaların ortak stili.
+	@yasal path /gizlilik /kosullar /on-bilgilendirme /kaynak-kodu /hesap-silme /hesap-silme.css /onay/* /v1/auth/email/request /v1/auth/email/verify-existing /v1/me
 	# redir, reverse_proxy'den önce çalıştığı için handle blokları kullanılır.
 	handle @yasal {
 		reverse_proxy api:3000

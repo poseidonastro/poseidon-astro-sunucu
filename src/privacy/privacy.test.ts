@@ -138,7 +138,6 @@ describe('KVKK: onaylar, veri dışa aktarma, hesap silme, temizlik', () => {
     assert.deepEqual(data.loginMethods.map((l: { provider: string }) => l.provider), ['email']);
     assert.equal(data.birthProfiles.length, 1);
     assert.equal(data.birthProfiles[0].birthDate, '1990-05-17');
-    assert.equal(data.rectificationEvents, undefined, 'D1: eski profil olayları kaldırıldı');
     assert.equal(data.consentHistory.length, 1);
     assert.equal(data.consentHistory[0].kanal, 'gizlilik-baglantisi', 'K113: gösterim kanalı dışa aktarımda');
     assert.ok(!JSON.stringify(data).includes('bob@x.co'));

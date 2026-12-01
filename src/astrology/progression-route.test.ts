@@ -5,7 +5,7 @@ import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { grantManual } from '../billing/entitlements.ts';
-import { createTestDb } from '../db/testing.ts';
+import { approveRelatedProfiles, createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { initEphemeris } from '../ephemeris/swiss.ts';
 
@@ -96,6 +96,7 @@ describe('İlerletilmiş Haritalar uç noktası', () => {
     await grantManual(db, u.userId, 366, NOW);
     const h = { authorization: `Bearer ${token}` };
     const p = (await app.inject({ method: 'POST', url: '/v1/profiles', headers: h, payload: { subject: 'other', declarationVersion: 'taslak-3', label: 'Bebek', birthDate: '24.08.2026', birthTime: '10:00', birthTimeAccuracy: 'exact', latitude: 41.01, longitude: 28.95, timeZone: 'Europe/Istanbul' } })).json();
+    await approveRelatedProfiles(db);
     const r = await get(`/v1/profiles/${p.id}/progressions?date=2026-11-24`, h);
     assert.equal(r.statusCode, 200, r.body);
     assert.ok(Date.parse(r.json().ilerletim.zamanCizelgesi.baslangic) >= Date.parse('2026-08-24T07:00:00Z'));

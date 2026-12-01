@@ -66,28 +66,6 @@ export function productFor(storeProductId: string | null | undefined): PremiumPr
 /** Apple aboneliğinin kalıcı kimliği ve doğrulandığı ortam (Sandbox: App Review / TestFlight). */
 export type AppleRef = { readonly ref: string; readonly sandbox: boolean };
 
-/**
- * Tek seferlik ürün (Profesyonel Rektifikasyon, K56): App Store tüketilebilir ürün, Google Play tek seferlik ürün.
- * Mağazanın imzalı yanıtından okunur; uygulamanın bildirdiği değere güvenilmez.
- */
-export type OneTimePurchase = {
-  readonly source: StoreSource;
-  /** Apple transactionId, Google purchaseToken (mağazada tekil). */
-  readonly transactionId: string;
-  readonly productId: string;
-  /** Satın almada uygulamanın verdiği hesap bağı (Apple appAccountToken, Google obfuscatedAccountId = public_id). */
-  readonly accountRef: string | null;
-  readonly purchasedAt: Date;
-  readonly state: 'purchased' | 'pending' | 'cancelled';
-  /** İade ya da iptal (Apple revocationDate, Google purchaseState=1). */
-  readonly revoked: boolean;
-  /** Google: tüketildi mi (consumptionState). Apple tüketilebilirlerde uygulama işlemi bitirir. */
-  readonly consumed: boolean;
-  readonly test: boolean;
-  /** Google sipariş kimliği (destek ve açık iade için); Apple'da null. */
-  readonly orderId?: string | null;
-};
-
 /** Mağaza istemcileri. Yapılandırılmamış mağaza null'dır (uç nokta 503 döner). */
 export type StoreClients = {
   readonly apple: {
@@ -97,10 +75,6 @@ export type StoreClients = {
     current(originalTransactionId: string, preferSandbox?: boolean): Promise<StoreSubscription>;
     /** App Store Server Notifications V2: imzayı doğrular, ilgili aboneliğin kimliğini döner; abonelik dışıysa null. */
     refFromNotification(signedPayload: string): Promise<AppleRef | null>;
-    /** Tek seferlik ürün işleminin güncel durumu (getTransactionInfo + imza doğrulaması). */
-    oneTime(transactionId: string): Promise<OneTimePurchase>;
-    /** İade/iptal bildirimi tek seferlik (tüketilebilir) ürün içinse işlem kimliği; değilse null. İmza doğrulanır. */
-    refundedOneTime(signedPayload: string): Promise<string | null>;
   } | null;
   readonly google: {
     readonly packageName: string;
@@ -110,11 +84,5 @@ export type StoreClients = {
     acknowledge(sub: StoreSubscription): Promise<void>;
     /** Pub/Sub push isteğindeki Google imzalı kimlik belgesini doğrular (RTDN). */
     verifyPush(authorizationHeader: string | undefined): Promise<boolean>;
-    /** Tek seferlik ürünün güncel durumu (purchases.products.get). */
-    oneTime(productId: string, purchaseToken: string): Promise<OneTimePurchase>;
-    /** Hak kaydedildikten sonra tüketilebilir ürünü tüketir (yeniden satın alınabilsin; tüketilmezse 3 günde iade edilir). */
-    consume(productId: string, purchaseToken: string): Promise<void>;
-    /** Reddedilen satın almayı açıkça iade eder ve hakkı geri alır (orders.refund, revoke). Süre dolmasına bırakılmaz. */
-    refund(orderId: string): Promise<void>;
   } | null;
 };

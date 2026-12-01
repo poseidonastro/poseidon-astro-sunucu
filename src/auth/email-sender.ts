@@ -1,11 +1,12 @@
 import { appendFile } from 'node:fs/promises';
 
 import type { FastifyBaseLogger } from 'fastify';
+import nodemailer from 'nodemailer';
 
 /** E-posta ile giriş kodunu gönderen servis. Üretim sağlayıcısı ayrı bir kararla seçilecek (K14). */
 export interface EmailSender {
   sendLoginCode(email: string, code: string): Promise<void>;
-  /** Bilgilendirme e-postası (rektifikasyon yönetici bildirimi §33, rapor hazır §42). Eki yok; kişisel veri içermez. */
+  /** Bilgilendirme e-postası (ör. sözleşme örneği, contract-copy.ts). */
   sendNotice?(email: string, message: NoticeEmail): Promise<void>;
 }
 export type NoticeEmail = { readonly subject: string; readonly text: string; readonly html: string };
@@ -105,6 +106,68 @@ export function createResendEmailSender(options: ResendOptions): EmailSender {
         }
         throw new EmailSendError(response.status, providerError);
       }
+  }
+  return {
+    async sendLoginCode(email, code) {
+      if (!/^\d{4,10}$/.test(code)) throw new Error('Geçersiz giriş kodu biçimi.');
+      await send(email, loginCodeEmail(code, options.codeTtlMinutes, options.replyTo));
+    },
+    sendNotice: send,
+  };
+}
+
+export interface SmtpOptions {
+  readonly host: string;
+  readonly port: number;
+  /** true: 465 (doğrudan TLS); false: 587 (STARTTLS zorunlu). */
+  readonly secure: boolean;
+  readonly user: string;
+  readonly pass: string;
+  /** Gönderen, ör. "Poseidon Astro <giris@poseidonastro.com>". Alan adında SPF/DKIM kayıtları SMTP sağlayıcısına göre olmalı. */
+  readonly from: string;
+  readonly codeTtlMinutes: number;
+  readonly replyTo?: string;
+  readonly timeoutMs?: number;
+  /** Test için: hazır taşıyıcı (gerçek bağlantı yerine). */
+  readonly transport?: { sendMail(message: Record<string, unknown>): Promise<unknown> };
+}
+
+/** SMTP hatası. Mesajda parola, kod veya alıcı adresi bulunmaz; yalnız SMTP yanıt kodu. */
+export class SmtpSendError extends Error {
+  readonly responseCode: number | undefined;
+  constructor(responseCode: number | undefined) {
+    super(`E-posta gönderilemedi (SMTP${responseCode ? ` ${responseCode}` : ''}).`);
+    this.name = 'SmtpSendError';
+    this.responseCode = responseCode;
+  }
+}
+
+/**
+ * SMTP ile e-posta gönderici (K120, 30.11.2026: Türkiye'deki SMTP hizmeti; e-posta adresleri yurt dışına aktarılmaz).
+ * Bağlantı TLS ile şifrelenir: 465'te doğrudan TLS, 587'de STARTTLS zorunlu (requireTLS); sertifika doğrulanır.
+ * Hata durumunda SmtpSendError fırlatır; çağıran uç nokta 500 döner, kod kullanıcıya iletilmemiş olur.
+ */
+export function createSmtpEmailSender(options: SmtpOptions): EmailSender {
+  const timeoutMs = options.timeoutMs ?? 15_000;
+  const transport = options.transport ?? nodemailer.createTransport({
+    host: options.host,
+    port: options.port,
+    secure: options.secure,
+    requireTLS: !options.secure,
+    auth: { user: options.user, pass: options.pass },
+    connectionTimeout: timeoutMs,
+    greetingTimeout: timeoutMs,
+    socketTimeout: timeoutMs,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  });
+  async function send(email: string, { subject, text, html }: NoticeEmail): Promise<void> {
+    try {
+      await transport.sendMail({ from: options.from, to: email, subject, text, html, ...(options.replyTo ? { replyTo: options.replyTo } : {}) });
+    } catch (err) {
+      const code = (err as { responseCode?: unknown }).responseCode;
+      throw new SmtpSendError(typeof code === 'number' ? code : undefined);
+    }
   }
   return {
     async sendLoginCode(email, code) {

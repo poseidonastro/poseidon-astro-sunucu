@@ -128,7 +128,6 @@ type ProfileBirthRow = {
   residence_latitude: string | number | null;
   residence_longitude: string | number | null;
   residence_time_zone: string | null;
-  rectified: boolean;
 };
 
 /**
@@ -173,7 +172,7 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
     ambiguousChoice: 'earlier' | 'later' | undefined,
     profileId: string = (request.params as { profileId: string }).profileId,
     settings: { houseSystem?: HouseSystem | undefined; node?: NodeType | undefined; minorAspects?: boolean } = {},
-  ): Promise<{ result: Extract<NatalResult, { ok: true }>; accuracy: string; rectified: boolean; userId: string; ayarlar: EffectiveSettings; timeZone: string; residence: { placeName: string; latitude: number; longitude: number; timeZone: string } | null } | null> {
+  ): Promise<{ result: Extract<NatalResult, { ok: true }>; accuracy: string; userId: string; ayarlar: EffectiveSettings; timeZone: string; residence: { placeName: string; latitude: number; longitude: number; timeZone: string } | null } | null> {
     const user = await requireUser(deps, request, reply);
     if (!user) return null;
     const id = await ownedProfileId(db, user.userId, profileId);
@@ -184,11 +183,8 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
     // K104: pasif profil (Premium bitince ücretsiz sınırın dışında) üzerinden yeni analiz alınamaz
     if (!(await ensureActiveProfile(db, user.userId, id, deps.now(), deps.profileLimits ?? DEFAULT_PROFILE_LIMITS, reply))) return null;
     const { rows } = await db.query<ProfileBirthRow>(
-      // §45: aktif hesaplama saati. Kullanıcı rektifikasyon aday saatini uyguladıysa o saat; orijinal saat ayrıca saklanır.
-      // Rektifiye saat de bir tahmindir: doğruluk "yaklaşık" bildirilir (kesin saat gibi gösterilmez).
-      `select birth_date::text as birth_date, case when use_rectified_time then rectified_time else to_char(birth_time, 'HH24:MI') end as birth_time,
-              case when use_rectified_time then 'approximate' else birth_time_accuracy end as birth_time_accuracy,
-              latitude, longitude, time_zone, residence_place_name, residence_latitude, residence_longitude, residence_time_zone, use_rectified_time as rectified
+      `select birth_date::text as birth_date, to_char(birth_time, 'HH24:MI') as birth_time, birth_time_accuracy,
+              latitude, longitude, time_zone, residence_place_name, residence_latitude, residence_longitude, residence_time_zone
          from birth_profiles where id = $1`,
       [id],
     );
@@ -212,7 +208,7 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
       void reply.status(422).send({ error: result.code, message: result.message });
       return null;
     }
-    return { result, accuracy: p.birth_time_accuracy, rectified: p.rectified, userId: user.userId, ayarlar, timeZone: p.time_zone ?? 'UTC',
+    return { result, accuracy: p.birth_time_accuracy, userId: user.userId, ayarlar, timeZone: p.time_zone ?? 'UTC',
       // K44: transit evleri için yaşadığı şehir (doğum yeri kullanılmaz)
       residence: p.residence_place_name ? { placeName: p.residence_place_name, latitude: num(p.residence_latitude)!, longitude: num(p.residence_longitude)!, timeZone: p.residence_time_zone ?? p.time_zone ?? 'UTC' } : null };
   }
@@ -283,10 +279,8 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
     if (!loaded) return reply;
     if (await houseLocked(loaded.userId, query.data.houseSystem)) return premiumRequired(reply, 'Ev sistemi seçimi');
     const warnings = [...loaded.result.chart.warnings];
-    if (loaded.rectified) {
-      warnings.unshift('Hesaplarda rektifikasyon raporunuzdaki aday doğum saati kullanılıyor; orijinal saatiniz profilde korunur. Aday saat kesin doğum saati değildir.');
-    } else if (loaded.accuracy === 'approximate') {
-      warnings.unshift('Doğum saati yaklaşık girildi: yükselen burç ve ev yerleşimleri değişebilir. Saati daraltmak için rektifikasyon kullanılabilir.');
+    if (loaded.accuracy === 'approximate') {
+      warnings.unshift('Doğum saati yaklaşık girildi: yükselen burç ve ev yerleşimleri değişebilir.');
     }
     // K24-A: açı tablosu Premium. Ücretsizde açılar gönderilmez (harita çizimi açı çizgisiz kalır).
     if (!(await premium(loaded.userId))) return { ...loaded.result.chart, warnings, aspects: [], kilitli: ['acilar'] };
@@ -444,7 +438,7 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
     const syn = computeSynastry(a.result.chart, b.result.chart);
     // Başlıklar için profil bilgileri (yalnızca kullanıcının kendi profilleri; sahiplik loadNatal'da denetlendi)
     const labels = await db.query<{ id: string; label: string; subject: string; birth_date: string; birth_time: string | null; birth_place_name: string | null }>(
-      `select public_id::text as id, label, subject, birth_date::text as birth_date, case when use_rectified_time then rectified_time else to_char(birth_time, 'HH24:MI') end as birth_time, birth_place_name
+      `select public_id::text as id, label, subject, birth_date::text as birth_date, to_char(birth_time, 'HH24:MI') as birth_time, birth_place_name
          from birth_profiles where public_id = any($1::uuid[])`, [[query.data.a, query.data.b]]);
     const row = (id: string) => labels.rows.find((x) => x.id === id);
     const label = (id: string) => row(id)?.label ?? '';

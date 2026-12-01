@@ -1,10 +1,11 @@
 import { purgeEmailLoginGuards } from '../auth/email-codes.ts';
 import type { Db } from '../db/types.ts';
+import { purgePendingProfiles } from '../profiles/consent.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type PurgeResult = { readonly emailCodes: number; readonly sessions: number; readonly deletionRecords: number; readonly nonces: number; readonly pushTokens: number };
-/** K70/B1: 180 gündür yenilenmeyen bildirim jetonu silinir (uygulama her girişte jetonu yeniler; saklama süresi). */
+export type PurgeResult = { readonly pendingProfiles: number; readonly emailCodes: number; readonly sessions: number; readonly deletionRecords: number; readonly nonces: number; readonly pushTokens: number };
+/** K70/B1: 180 gündür yenilenmeyen bildirim jetonu silinir. Anlık bildirim 01.12.2026 itibarıyla kaldırıldı; eski jetonlar bu süreyle temizlenir. */
 export const PUSH_TOKEN_RETENTION_DAYS = 180;
 
 /**
@@ -39,7 +40,10 @@ export async function purgeExpired(db: Db, now: Date): Promise<PurgeResult> {
   );
   // Denetim bulgu 1: e-posta girişi koruma kayıtları (24 saatten eski olaylar, süresi dolmuş kilitler)
   await purgeEmailLoginGuards(db, now);
+  // K121: 14 gün içinde profil sahibinin onaylamadığı yakın profilleri ve süresi dolan onay bağlantıları
+  const pendingProfiles = await purgePendingProfiles(db, now);
   return {
+    pendingProfiles,
     pushTokens: push.rows[0]?.n ?? 0,
     emailCodes: codes.rows[0]?.n ?? 0,
     sessions: sessions.rows[0]?.n ?? 0,

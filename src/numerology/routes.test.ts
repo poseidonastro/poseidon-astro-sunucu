@@ -5,7 +5,7 @@ import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { grantManual, revokeManual } from '../billing/entitlements.ts';
-import { createTestDb } from '../db/testing.ts';
+import { approveRelatedProfiles, createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { BANNED } from '../interpretation/content/tarot.ts';
 import { allTexts, loadNumerologyLibrary } from './content.ts';
@@ -45,6 +45,7 @@ describe('Numeroloji Merkezi uç noktaları', () => {
     // Yakın profili ücretsizde eklenemez (22.11.2026): Premium döneminde eklenip hak geri alınır; profil kullanılmaya devam eder.
     await grantManual(db, userId, 30, NOW);
     ece = (await post('/v1/profiles', { subject: 'other', declarationVersion: 'v1', label: 'Ece', birthDate: '12.03.1995', birthTimeAccuracy: 'unknown', ...ISTANBUL })).json().id;
+    await approveRelatedProfiles(db);
     await revokeManual(db, userId, NOW);
     assert.ok(deniz && ece);
   });

@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
-import { findOrCreateUser } from '../auth/users.ts';
-import { createDraft } from '../rectification/applications.ts';
-import { getSettings, grantFromPurchase } from '../rectification/purchases.ts';
 import { loadMigrations, migrate } from './migrate.ts';
 import { createTestDb } from './testing.ts';
 import type { Db } from './types.ts';
@@ -128,44 +125,17 @@ describe('veritabanı şeması (PostgreSQL 18 · PGlite)', () => {
     });
   });
 
-  // D1 (24.11.2026): eski profil olay tablosu kaldırıldı; tam tarih kuralının veritabanı koruması başvuru olaylarında sınanır.
-  describe('rektifikasyon olayları · tam tarih kuralı', () => {
-    let n = 0;
-    async function newApplication(): Promise<{ appId: string; userId: string }> {
-      const NOW = new Date('2026-11-24T10:00:00Z');
-      const u = await findOrCreateUser(db, { provider: 'email', subject: `olay${++n}@example.com`, email: `olay${n}@example.com`, emailVerified: true });
-      const g = await grantFromPurchase(db, u, { source: 'google_play', transactionId: `olay-tok-${n}`, productId: 'rectification_standard', accountRef: u.publicId, purchasedAt: NOW, state: 'purchased', revoked: false, consumed: false, test: true }, NOW, await getSettings(db));
-      const d = await createDraft(db, u.userId, (g as { rightId: string }).rightId, NOW);
-      const { rows } = await db.query<{ id: string }>('select id::text from rectification_applications where public_id = $1', [d.id]);
-      return { appId: rows[0]!.id, userId: u.userId };
-    }
-    const INS = `insert into rectification_application_events (application_id, category, event_type, event_date, date_reliability, importance)
-                 values ($1, 'iliski', 'evlilik', $2, 'kesin', 8) returning event_date::text`;
-
-    it('tam tarihi kabul eder', async () => {
-      const { appId } = await newApplication();
-      const { rows } = await db.query<{ event_date: string }>(INS, [appId, '2015-03-14']);
-      assert.equal(rows[0]!.event_date, '2015-03-14');
-    });
-
-    it('yalnızca ay/yıl veya yalnızca yıl veritabanına da yazılamaz', async () => {
-      const { appId } = await newApplication();
-      for (const partial of ['2015-03', '2015', '2015-02-30']) await assert.rejects(db.query(INS, [appId, partial]), partial);
-    });
-
-    it('1900 öncesini ve bilinmeyen kategoriyi reddeder', async () => {
-      const { appId } = await newApplication();
-      await rejects(db, INS, [appId, '1899-12-31'], /rae_date_range/);
-      await rejects(db, "insert into rectification_application_events (application_id, category, event_type, event_date, date_reliability, importance) values ($1, 'diger', 'evlilik', '2015-03-14', 'kesin', 8)", [appId], /rae_category/);
-    });
-
-    it('eski profil olay tablosu yok; kullanıcı silinince başvuru olayları da silinir (KVKK silme)', async () => {
-      assert.equal((await db.query("select to_regclass('public.rectification_events') as t")).rows[0]!.t, null);
-      const { appId, userId } = await newApplication();
-      await db.query(INS, [appId, '2010-09-01']);
-      await db.query('delete from users where id = $1', [userId]);
-      const { rows } = await db.query<{ n: number }>('select count(*)::int as n from rectification_application_events where application_id = $1', [appId]);
-      assert.equal(rows[0]!.n, 0);
+  describe('hesap silme · dış anahtarlar', () => {
+    it('users tablosuna bağlı her dış anahtar silmede ya satırı siler ya da bağı boşaltır (KVKK silme engellenmez)', async () => {
+      const { rows } = await db.query<{ tablo: string; kural: string }>(
+        `select tc.table_name as tablo, rc.delete_rule as kural
+           from information_schema.referential_constraints rc
+           join information_schema.table_constraints tc on tc.constraint_name = rc.constraint_name and tc.constraint_schema = rc.constraint_schema
+           join information_schema.constraint_column_usage cu on cu.constraint_name = rc.unique_constraint_name and cu.constraint_schema = rc.unique_constraint_schema
+          where cu.table_name = 'users' and tc.constraint_schema = 'public'`,
+      );
+      assert.ok(rows.length > 5, 'users tablosuna bağlı dış anahtarlar bulunmalı');
+      for (const r of rows) assert.ok(['CASCADE', 'SET NULL'].includes(r.kural), `${r.tablo}: ${r.kural}`);
     });
   });
 

@@ -5,7 +5,7 @@ import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { grantManual } from '../billing/entitlements.ts';
-import { createTestDb } from '../db/testing.ts';
+import { approveRelatedProfiles, createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { initEphemeris } from '../ephemeris/swiss.ts';
 import { loadAstroLibrary } from '../interpretation/content/astro.ts';
@@ -249,6 +249,7 @@ describe('Uç noktalar: saatsiz profilde natal Ay yaklaşık', () => {
     await grantManual(db, u.userId, 366, NOW);
     const h = { authorization: `Bearer ${token}` };
     const created = await app.inject({ method: 'POST', url: '/v1/profiles', headers: h, payload: { subject: 'other', declarationVersion: 'taslak-3', label: 'Siraç', birthDate: '01.01.2014', birthTime, birthTimeAccuracy: birthTime ? 'exact' : 'unknown', latitude: 41.01384, longitude: 28.94966, timeZone: 'Europe/Istanbul' } });
+    await approveRelatedProfiles(db);
     assert.equal(created.statusCode, 201, created.body);
     return { h, base: `/v1/profiles/${created.json().id}` };
   };

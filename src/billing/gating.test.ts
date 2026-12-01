@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
-import { createTestDb } from '../db/testing.ts';
+import { approveRelatedProfiles, createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { initEphemeris } from '../ephemeris/swiss.ts';
 import { grantManual, revokeManual } from './entitlements.ts';
@@ -46,6 +46,7 @@ describe('Premium ayrımı (K24-A)', () => {
     // Yakın profili ücretsizde eklenemez (22.11.2026): Premium döneminde eklenir, hak geri alınır; profil kullanılmaya devam eder.
     await grantManual(db, userId, 30, NOW);
     partner = (await post('/v1/profiles', { subject: 'other', declarationVersion: 'v1', label: 'Eşim', birthDate: '03.03.1992', birthTime: '08:10', birthTimeAccuracy: 'exact', ...ISTANBUL })).json().id;
+    await approveRelatedProfiles(db);
     await revokeManual(db, userId, NOW);
     assert.ok(partner);
   });
@@ -118,8 +119,7 @@ describe('Premium ayrımı (K24-A)', () => {
     assert.equal(pr.yorum, undefined);
   });
 
-  it('ücretsiz: eski aday saat ucu (K67-A) ve eski numeroloji ucu (K71-A) yok; K105: numeroloji yaşam yolu da Premium', async () => {
-    assert.equal((await post(`/v1/profiles/${me}/rectification`, {})).statusCode, 404);
+  it('ücretsiz: eski numeroloji ucu (K71-A) yok; K105: numeroloji yaşam yolu da Premium', async () => {
     assert.equal((await get(`/v1/profiles/${me}/numerology`)).statusCode, 404);
     assert.equal((await get(`/v1/profiles/${me}/numerology/life-path`)).statusCode, 403);
     assert.equal((await get(`/v1/profiles/${me}/numerology/cycles`)).statusCode, 403);

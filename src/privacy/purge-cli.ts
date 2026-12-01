@@ -3,8 +3,6 @@ import { createAppleSiwa } from '../auth/apple-siwa.ts';
 import { loadConfig } from '../config.ts';
 import { createPgDb } from '../db/pg.ts';
 import { purgeExpired } from './maintenance.ts';
-import { processFileDeletions } from '../rectification/documents.ts';
-import { createRectStorage } from '../rectification/storage.ts';
 
 // Veri minimizasyonu temizliği. Günde bir kez zamanlanmış görevle çalıştırılması önerilir.
 const config = loadConfig();
@@ -23,10 +21,6 @@ try {
     console.log(`Apple iptalleri: ${a.revoked} iptal edildi, ${a.retrying} yeniden denenecek, ${a.dropped} düşürüldü.`);
     if (a.dropped) process.exitCode = 2;
   }
-  // Rektifikasyon: silinen hesapların özel depodaki dosyaları (denetçi R2)
-  const f = await processFileDeletions(db, createRectStorage(config.RECT_STORAGE_DIR));
-  console.log(`Rektifikasyon dosyaları: ${f.removed} başvuru klasörü silindi, ${f.failed} başarısız.`);
-  if (f.failed) process.exitCode = 2;
 } catch (err) {
   console.error('Temizlik başarısız:', err instanceof Error ? err.message : err);
   process.exitCode = 1;

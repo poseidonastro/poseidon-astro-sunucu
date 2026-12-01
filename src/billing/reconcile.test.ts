@@ -31,17 +31,12 @@ describe('mağaza uzlaştırması (H-15)', () => {
       async resolveRef() { throw new Error('kullanılmıyor'); },
       async current(ref, sandbox) { appleCalls.push({ ref, sandbox }); return read(apple, ref); },
       async refFromNotification() { throw new Error('kullanılmıyor'); },
-      async oneTime() { throw new Error('kullanılmıyor'); },
-      async refundedOneTime() { return null; },
     },
     google: {
       packageName: 'com.poseidonastro.app',
       async current(t) { return read(google, t); },
       async acknowledge(s) { acked.push(s.storeRef); },
       async verifyPush() { return false; },
-      async oneTime() { throw new Error('kullanılmıyor'); },
-      async consume() { throw new Error('kullanılmıyor'); },
-      async refund() {},
     },
   };
   const g = (ref: string, owner: { publicId: string }, over: Partial<StoreSubscription> = {}): StoreSubscription => ({

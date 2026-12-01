@@ -32,3 +32,9 @@ export async function createTestDb(): Promise<Db> {
   await migrate(db);
   return db;
 }
+
+/** K121 testleri dışında: onay bekleyen yakın profillerini, profil sahibi onay sayfasında onay vermiş gibi işaretler. */
+export async function approveRelatedProfiles(db: Db): Promise<void> {
+  await db.query(`update birth_profiles set consent_status = 'onaylandi', consent_version = 'test', consent_at = now(), consent_pending_since = null
+                   where consent_status = 'bekliyor'`);
+}

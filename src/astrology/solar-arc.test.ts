@@ -5,7 +5,7 @@ import { initEphemeris } from '../ephemeris/swiss.ts';
 import { computeNatal } from './natal.ts';
 import { progressions } from './returns.ts';
 
-// K67-A (24.11.2026): eski aday saat hesabı (rectification.ts) kaldırıldı; solar ark testi o dosyadan buraya taşındı.
+// Solar ark testi (K17).
 const IZMIR = { latitude: 38.419, longitude: 27.128, timeZone: 'Europe/Istanbul' };
 const BIRTH = { birthDate: '1984-02-21', birthTime: '22:50', ...IZMIR };
 

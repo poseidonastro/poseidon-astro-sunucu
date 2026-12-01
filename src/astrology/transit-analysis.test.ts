@@ -5,7 +5,7 @@ import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { grantManual } from '../billing/entitlements.ts';
-import { createTestDb } from '../db/testing.ts';
+import { approveRelatedProfiles, createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { bodyPosition, initEphemeris, type Body } from '../ephemeris/swiss.ts';
 import { separation } from './aspects.ts';
@@ -151,6 +151,7 @@ describe('Transit analizi uç noktası', () => {
     if (premium) await grantManual(db, u.userId, 366, NOW);
     const h = { authorization: `Bearer ${token}` };
     const created = await app.inject({ method: 'POST', url: '/v1/profiles', headers: h, payload: { subject: 'other', declarationVersion: 'taslak-3', label: 'Siraç', birthDate: '01.01.2014', birthTime: '03:40', birthTimeAccuracy: 'exact', latitude: 41.01384, longitude: 28.94966, timeZone: 'Europe/Istanbul' } });
+    await approveRelatedProfiles(db);
     return { h, url: `/v1/profiles/${created.json().id}/transits/analiz` };
   };
 

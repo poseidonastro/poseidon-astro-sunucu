@@ -92,7 +92,7 @@ function progPoint(key: string, progMs: number, nodeType: NodeType | undefined):
 
 /**
  * İP eksenlerinin çekirdeği (sayılarla): natal doğum anı (ms), natal MC ve Güneş boylamı, ilerletilmiş an.
- * progressedAxes ve rektifikasyon motoru (her aday saat için) aynı hesabı kullanır.
+ * progressedAxes bu hesabı kullanır.
  * Güneş'in ilerletilmiş boylamı biliniyorsa verilir (tekrar hesaplanmaz).
  */
 export function progressedHouses(

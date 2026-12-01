@@ -30,8 +30,6 @@ COPY --chown=node:node ephe ./ephe
 COPY --chown=node:node content ./content
 COPY --chown=node:node certs ./certs
 COPY --chown=node:node src ./src
-# Rektifikasyon özel dosyaları için bağlama noktası (compose: rectdata birimi). Birim ilk bağlanışta bu sahipliği devralır.
-RUN mkdir -p /data/rektifikasyon && chown node:node /data/rektifikasyon && chmod 700 /data/rektifikasyon
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \

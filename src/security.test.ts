@@ -36,7 +36,7 @@ describe('Güvenlik: başlıklar ve istek sınırı', () => {
   const codeRequest = (app: ReturnType<typeof makeApp>, headers: Record<string, string> = {}) =>
     app.inject({ method: 'POST', url: '/v1/auth/email/request', payload: { email: `k${n++}@x.co` }, headers });
   const validate = (app: ReturnType<typeof makeApp>, headers: Record<string, string> = {}) =>
-    app.inject({ method: 'POST', url: '/v1/rectification/event-dates/validate', payload: { date: '14.03.2015' }, headers });
+    app.inject({ method: 'GET', url: '/v1/config', headers });
 
   before(async () => {
     db = await createTestDb();

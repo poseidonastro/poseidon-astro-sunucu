@@ -8,9 +8,7 @@
 export function stripQuery(url: string | undefined): string {
   if (!url) return '';
   const i = url.indexOf('?');
-  const path = i === -1 ? url : url.slice(0, i);
-  // Yolda taşınan tek kullanımlık yetki belirteci (rektifikasyon kısa süreli belge bağlantısı) günlüğe yazılmaz (denetçi P1)
-  return path.replace(/^(\/v1\/admin\/rectification\/files\/)[^/]+/, '$1***');
+  return i === -1 ? url : url.slice(0, i);
 }
 
 import type { FastifyRequest } from 'fastify';

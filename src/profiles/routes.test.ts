@@ -5,7 +5,7 @@ import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { grantManual, revokeManual } from '../billing/entitlements.ts';
-import { createTestDb } from '../db/testing.ts';
+import { approveRelatedProfiles, createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { initEphemeris } from '../ephemeris/swiss.ts';
 
@@ -26,7 +26,7 @@ const VALID_PROFILE = {
 /** Yakın profili: kullanıcı beyan metninin v1 sürümünü onayladı. */
 const OTHER = { subject: 'other', declarationVersion: 'v1' };
 
-describe('profil ve rektifikasyon olayı uç noktaları', () => {
+describe('profil uç noktaları', () => {
   let db: Db;
   let app: ReturnType<typeof buildApp>;
   let alice: string;
@@ -97,37 +97,30 @@ describe('profil ve rektifikasyon olayı uç noktaları', () => {
     assert.equal(list.profiles.length, 1);
   });
 
-  it('doğum bilgileri düzenlenir; kimlik aynı kalır; saat değişince yeni saat, tarih/yer değişince rektifikasyon saati kaldırılır', async () => {
+  it('doğum bilgileri düzenlenir; kimlik aynı kalır; hesapta kullanılan saat profildeki doğum saatidir', async () => {
     const id = await createProfile(alice);
-    // Rektifikasyon saati uygulanmış profil
-    await db.query("update birth_profiles set rectified_time = '14:41', use_rectified_time = true where public_id = $1", [id]);
-    // Yalnız ad değişir: hiçbir şey sıfırlanmaz, rektifiye saat kullanımı sürer
+    // Yalnız ad değişir
     const r0 = await req('PUT', `/v1/profiles/${id}`, alice, { ...VALID_PROFILE, label: 'Ben (yeni ad)' });
     assert.equal(r0.statusCode, 200, r0.body);
     assert.equal(r0.json().id, id);
-    assert.equal(r0.json().rectification.active, true);
-    assert.equal(r0.json().activeBirthTime, '14:41');
-    // Saat değişir: kullanıcının yeni girdiği saat kullanılır (eski bilgiye göre bulunan aday saat kayıtlı kalır, etkin değil)
+    assert.equal(r0.json().birthTime, '14:35');
+    assert.equal(r0.json().activeBirthTime, undefined, 'ayrı bir "aktif saat" alanı yok');
+    // Saat değişir: kullanıcının yeni girdiği saat kullanılır
     const r1 = await req('PUT', `/v1/profiles/${id}`, alice, { ...VALID_PROFILE, label: 'Ben (düzeltildi)', birthTime: '14:40' });
     assert.equal(r1.statusCode, 200, r1.body);
     assert.equal(r1.json().label, 'Ben (düzeltildi)');
     assert.equal(r1.json().birthTime, '14:40');
     assert.equal(r1.json().subject, 'self');
-    assert.equal(r1.json().rectification.time, '14:41');
-    assert.equal(r1.json().rectification.active, false);
-    assert.equal(r1.json().activeBirthTime, '14:40');
     // Yakına geçiş beyansız kabul edilmez (oluşturmadaki kural)
     assert.equal((await req('PUT', `/v1/profiles/${id}`, alice, { ...VALID_PROFILE, subject: 'other' })).statusCode, 422);
     assert.equal((await req('GET', '/v1/profiles', alice)).json().profiles.length, 1, 'yeni profil açılmadı');
-    // Yer değişir (Kirkovo, Bulgaristan): rektifikasyon kaldırılır, orijinal saat aktif
+    // Yer değişir (Kirkovo, Bulgaristan)
     const r2 = await req('PUT', `/v1/profiles/${id}`, alice, {
       ...VALID_PROFILE, birthPlaceName: 'Kirkovo, Kardzhali, Bulgaristan', latitude: 41.32715, longitude: 25.36379, timeZone: 'Europe/Sofia',
     });
     assert.equal(r2.statusCode, 200, r2.body);
     assert.equal(r2.json().birthPlaceName, 'Kirkovo, Kardzhali, Bulgaristan');
     assert.equal(r2.json().timeZone, 'Europe/Sofia');
-    assert.equal(r2.json().rectification, null);
-    assert.equal(r2.json().activeBirthTime, '14:35');
     // Geçersiz tarih 422; başkasının profili 404; oturumsuz 401
     assert.equal((await req('PUT', `/v1/profiles/${id}`, alice, { ...VALID_PROFILE, birthDate: '05.1990' })).statusCode, 422);
     assert.equal((await req('PUT', `/v1/profiles/${id}`, bob, VALID_PROFILE)).statusCode, 404);
@@ -355,6 +348,7 @@ describe('profil ve rektifikasyon olayı uç noktaları', () => {
     const userId = (await findOrCreateUser(db, { provider: 'email', subject: 'alice@x.co', email: 'alice@x.co', emailVerified: true })).userId;
     const ids: string[] = [];
     for (let i = 1; i <= 6; i++) ids.push((await addOther(alice, `Y${i}`)).json().id);
+    await approveRelatedProfiles(db);
     const self = await createProfile(alice); // en yeni olsa da kişisel profil her zaman aktif
     await revokeManual(db, userId, NOW);
     let l = (await req('GET', '/v1/profiles', alice)).json();
@@ -373,6 +367,9 @@ describe('profil ve rektifikasyon olayı uç noktaları', () => {
     // Pasif profil görüntülenir, güncellenir; yeni profil eklenemez (7 > 5)
     assert.equal((await req('GET', `/v1/profiles/${passive}`, alice)).json().aktif, false);
     assert.equal((await req('PUT', `/v1/profiles/${passive}`, alice, { ...VALID_PROFILE, ...OTHER, label: 'Pasif düzenlendi' })).statusCode, 200);
+    // K121: doğum bilgisi değişen yakın profili yeniden onay bekler; profil sahibi yeniden onaylar
+    assert.equal((await req('GET', `/v1/profiles/${passive}`, alice)).json().riza.durum, 'bekliyor');
+    await approveRelatedProfiles(db);
     assert.equal((await addOther(alice, 'Yeni')).statusCode, 409);
     // Seçim: kişisel profil gövdede olmasa da aktif kalır; 5'i aşan seçim 422
     assert.equal((await req('PUT', '/v1/profiles/aktif-secim', alice, { ids: [ids[0], ids[1], ids[2], ids[3], ids[4]] })).statusCode, 422);

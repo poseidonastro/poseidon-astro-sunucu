@@ -1,8 +1,8 @@
 /**
  * Gün, ay ve yılın ÜÇÜNÜ BİRDEN zorunlu tutan tarih ayrıştırıcısı.
  *
- * Değişmez ürün kuralı (CLAUDE.md): rektifikasyon olay tarihleri gün + ay + yıl
- * içermelidir. Yalnızca "ay + yıl" veya yalnızca "yıl" kabul edilmez.
+ * Tarih (ör. doğum tarihi) gün + ay + yıl içermelidir. Yalnızca "ay + yıl" veya
+ * yalnızca "yıl" kabul edilmez.
  *
  * Desteklenen girişler:
  *  - GG.AA.YYYY, GG/AA/YYYY, GG-AA-YYYY (gün ve ay tek haneli olabilir)

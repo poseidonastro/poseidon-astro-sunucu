@@ -104,37 +104,5 @@ export function createGoogleStore(config: GooglePlayConfig, now: () => Date): No
       }
     },
     verifyPush: createPushVerifier(config),
-    async oneTime(productId, purchaseToken) {
-      let data;
-      try {
-        data = (await client.purchases.products.get({ packageName: config.packageName, productId, token: purchaseToken })).data;
-      } catch (err) {
-        const status = (err as { code?: number; status?: number }).code ?? (err as { status?: number }).status;
-        if (status === 400 || status === 404 || status === 410) throw new StoreVerificationError('satın alma Google Play’de bulunamadı', 'NOT_FOUND');
-        throw new StoreVerificationError('Google Play’e ulaşılamadı', 'UNAVAILABLE');
-      }
-      // purchaseState: 0 satın alındı, 1 iptal, 2 bekliyor; purchaseType 0: test satın alması
-      const state = data.purchaseState === 0 ? 'purchased' : data.purchaseState === 2 ? 'pending' : 'cancelled';
-      return {
-        source: 'google_play', transactionId: purchaseToken, productId: data.productId ?? productId,
-        accountRef: data.obfuscatedExternalAccountId ? data.obfuscatedExternalAccountId.toLowerCase() : null,
-        purchasedAt: new Date(Number(data.purchaseTimeMillis ?? 0)), state, revoked: data.purchaseState === 1,
-        consumed: data.consumptionState === 1, test: data.purchaseType === 0, orderId: data.orderId ?? null,
-      };
-    },
-    async refund(orderId) {
-      try {
-        await client.orders.refund({ packageName: config.packageName, orderId, revoke: true });
-      } catch {
-        throw new StoreVerificationError('Google Play iade işlemi başarısız', 'UNAVAILABLE');
-      }
-    },
-    async consume(productId, purchaseToken) {
-      try {
-        await client.purchases.products.consume({ packageName: config.packageName, productId, token: purchaseToken });
-      } catch {
-        throw new StoreVerificationError('Google Play tüketim işlemi başarısız', 'UNAVAILABLE');
-      }
-    },
   };
 }

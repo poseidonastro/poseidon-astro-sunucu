@@ -54,14 +54,10 @@ services:
       TRUST_PROXY_HOPS: "1"
       # API süper kullanıcı olmayan poseidon_app rolüyle bağlanır. Parola adreste kodlanmadan yer aldığı için yalnızca
       # harf, rakam, - ve _ içermelidir (ör. base64url; env.production.example).
-      # Rektifikasyon belgeleri (teknik dosyalar, sonuç PDF'leri; K63): kalıcı birimde, herkese açık değil, yedeğe dahil (yedek.sh).
-      RECT_STORAGE_DIR: /data/rektifikasyon
       DATABASE_URL: postgres://poseidon_app:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-poseidon_astro}
     volumes:
       # Mağaza ve Apple anahtar dosyaları depo dışında, yalnızca okunur (yollar .env.production içinde /secrets/...)
       - ${SECRETS_DIR:-/etc/poseidon}:/secrets:ro
-      # Kapsayıcı yeniden oluşturulunca dosyalar silinmesin (denetçi T1)
-      - rectdata:/data/rektifikasyon
     depends_on:
       db:
         condition: service_healthy
@@ -73,8 +69,6 @@ services:
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:?DOMAIN gerekli (ör. api.poseidonastro.com)}
-      # K68-A: /yonetim ve /v1/admin için izinli IP'ler (boşluklu liste). Boşsa panel dışarıya kapalı.
-      ADMIN_ALLOWED_IPS: ${ADMIN_ALLOWED_IPS:-127.0.0.1/32}
     ports:
       - "80:80"
       - "443:443"
@@ -91,6 +85,5 @@ networks:
 
 volumes:
   pgdata:
-  rectdata:
   caddy_data:
   caddy_config:

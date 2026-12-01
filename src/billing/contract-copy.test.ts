@@ -43,17 +43,12 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
       async resolveRef(id) { return { ref: read(appleTx, id), sandbox: false }; },
       async current(ref) { return read(appleState, ref); },
       async refFromNotification(payload) { return { ref: payload.replace(/\.+$/, ''), sandbox: false }; },
-      async oneTime() { throw new StoreVerificationError('yok', 'NOT_FOUND'); },
-      async refundedOneTime() { return null; },
     },
     google: {
       packageName: 'com.poseidonastro.app',
       async current(token) { return read(googleState, token); },
       async acknowledge() {},
       async verifyPush() { return true; },
-      async oneTime() { throw new StoreVerificationError('yok', 'NOT_FOUND'); },
-      async consume() {},
-      async refund() {},
     },
   };
   const sub = (over: Partial<StoreSubscription>): StoreSubscription => ({

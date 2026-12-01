@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import { calendarDateIn, formatTurkish, parseFullDate } from './full-date.ts';
 
-describe('parseFullDate — rektifikasyon tam tarih kuralı', () => {
+describe('parseFullDate — tam tarih kuralı', () => {
   it('gün, ay ve yıl içeren tarihleri kabul eder', () => {
     const cases: Array<[string, string]> = [
       ['14.03.2015', '2015-03-14'],

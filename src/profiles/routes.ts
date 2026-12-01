@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { isPremium } from '../billing/entitlements.ts';
 import { DEFAULT_PROFILE_LIMITS, loadCapacity } from './capacity.ts';
+import { CONSENT_LINK_DAYS, CONSENT_PENDING_DAYS, createConsentLink } from './consent.ts';
 import type { Db } from '../db/types.ts';
 import {
   isValidTimeZone,
@@ -30,10 +31,9 @@ type ProfileRow = {
   residence_latitude: string | number | null;
   residence_longitude: string | number | null;
   residence_time_zone: string | null;
-  rectified_time: string | null;
-  use_rectified_time: boolean;
-  rectified_report: string | null;
-  rectified_report_status: string | null;
+  consent_status: string;
+  consent_at: Date | string | null;
+  consent_pending_since: Date | string | null;
   created_at: Date | string;
 };
 
@@ -43,8 +43,7 @@ const PROFILE_COLUMNS = `
   public_id::text as id, subject, declaration_version, declared_at, label, birth_date::text as birth_date,
   to_char(birth_time, 'HH24:MI') as birth_time, birth_time_accuracy, birth_place_name,
   latitude, longitude, time_zone, residence_place_name, residence_latitude, residence_longitude, residence_time_zone,
-  rectified_time, use_rectified_time, (select r.public_id::text from rectification_reports r where r.id = rectified_report_id) as rectified_report,
-  (select r.status from rectification_reports r where r.id = rectified_report_id) as rectified_report_status, created_at`;
+  consent_status, consent_at, consent_pending_since, created_at`;
 
 
 const num = (v: string | number | null) => (v === null ? null : Number(v));
@@ -69,10 +68,14 @@ function toProfile(r: ProfileRow, aktif = true) {
     residence: r.residence_place_name === null ? null : {
       placeName: r.residence_place_name, latitude: num(r.residence_latitude)!, longitude: num(r.residence_longitude)!, timeZone: r.residence_time_zone!,
     },
-    // §45: orijinal saat (birthTime) korunur; rektifikasyon aday saati ayrı saklanır; hesaplarda kullanılan aktif saat
-    // reportCurrent: uygulanan rapor hâlâ yayındaki sürüm mü (yerini yeni sürüme bıraktı ya da kaldırıldıysa false; denetçi notu)
-    rectification: r.rectified_time === null ? null : { time: r.rectified_time, active: r.use_rectified_time, reportId: r.rectified_report, reportCurrent: r.rectified_report_status === 'published' },
-    activeBirthTime: r.use_rectified_time && r.rectified_time ? r.rectified_time : r.birth_time,
+    // K121: yakın profili için profil sahibinin açık rızası. 'bekliyor' iken profil hiçbir hesapta kullanılmaz;
+    // silinmeTarihi'ne kadar onaylanmazsa silinir.
+    riza: {
+      durum: r.consent_status,
+      onayTarihi: r.consent_at === null ? null : iso(r.consent_at),
+      silinmeTarihi: r.consent_status === 'bekliyor' && r.consent_pending_since !== null
+        ? new Date(new Date(r.consent_pending_since).getTime() + CONSENT_PENDING_DAYS * 86_400_000).toISOString() : null,
+    },
     createdAt: iso(r.created_at),
   };
 }
@@ -170,11 +173,13 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
       const { rows } = await tx.query<ProfileRow>(
         `insert into birth_profiles
            (user_id, subject, declaration_version, declared_at, label, birth_date, birth_time, birth_time_accuracy,
-            birth_place_name, latitude, longitude, time_zone)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            birth_place_name, latitude, longitude, time_zone, consent_status, consent_pending_since)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          returning ${PROFILE_COLUMNS}`,
         [user.userId, p.subject, p.declarationVersion, declaredAt, p.label, p.birthDate, p.birthTime, p.birthTimeAccuracy,
-         p.birthPlaceName, p.latitude, p.longitude, p.timeZone],
+         p.birthPlaceName, p.latitude, p.longitude, p.timeZone,
+         // K121: yakın profili profil sahibinin onayını bekler
+         p.subject === 'other' ? 'bekliyor' : 'gerekmez', p.subject === 'other' ? deps.now() : null],
       );
       return rows[0]!;
     });
@@ -206,9 +211,7 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
    *   beyanı" zorunlu; "Kendim"e
    *   geçişte ikinci bir kendi profili olamaz. Tür değişmezse mevcut beyan korunur. K104: güncelleştirme toplam profil sayısını
    *   değiştirmediği için kapasite harcamaz; pasif profil de güncellenebilir. Kimlik (public_id) değişmez, ücret yoktur.
-   * - Doğum tarihi ya da yeri (koordinat/saat dilimi) değişirse eski bilgilere göre bulunmuş rektifikasyon saati geçersiz
-   *   olur ve kaldırılır. Yalnız saat değişirse yeni girilen saat kullanılır (rektifiye saat kullanımı kapanır; aday saat
-   *   kayıtlı kalır, kullanıcı isterse yeniden seçer). Ad değişince hiçbir hesap yapılmaz.
+   * - Ad değişince hiçbir hesap yapılmaz.
    */
   app.put<{ Params: { profileId: string } }>('/v1/profiles/:profileId', async (request, reply) => {
     const user = await requireUser(deps, request, reply);
@@ -237,17 +240,25 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
       // geçişte ya da yakın profilinde beyan yeniden verildiğinde (ör. taslak-2 → taslak-3) şimdi. Böylece sürüm ile beyan zamanı
       // hep aynı beyana aittir.
       const declaredAt = p.subject === 'self' ? null : keepDeclaration ? cur.declared_at : deps.now();
+      // K121: kendim → yakın geçişinde ya da yakın profilinin doğum bilgisi değişince yeniden onay gerekir (rıza, profil
+      // sahibinin gördüğü bilgilere verilmiştir; eski bağlantı geçersiz olur). Ad değişikliği onayı etkilemez.
+      const birthChanged = placeOrDateChanged || timeChanged;
+      const consent = p.subject === 'self' ? { status: 'gerekmez', since: null, at: null }
+        : cur.subject === 'self' || birthChanged ? { status: 'bekliyor', since: deps.now(), at: null }
+          : { status: cur.consent_status, since: cur.consent_pending_since, at: cur.consent_at };
+      if (consent.status === 'gerekmez' || (consent.status === 'bekliyor' && (cur.subject === 'self' || birthChanged))) {
+        await tx.query('delete from profile_consent_links where profile_id = $1', [id]);
+      }
       const { rows } = await tx.query<ProfileRow>(
         `update birth_profiles set label = $2, birth_date = $3, birth_time = $4, birth_time_accuracy = $5,
                 birth_place_name = $6, latitude = $7, longitude = $8, time_zone = $9,
-                rectified_time = case when $10 then null else rectified_time end,
-                use_rectified_time = case when $10 or $11 then false else use_rectified_time end,
-                rectified_report_id = case when $10 then null else rectified_report_id end,
-                subject = $12, declaration_version = $13, declared_at = $14
+                subject = $10, declaration_version = $11, declared_at = $12,
+                consent_status = $13, consent_pending_since = $14, consent_at = $15,
+                consent_version = case when $13 = 'onaylandi' then consent_version else null end
           where id = $1
           returning ${PROFILE_COLUMNS}`,
         [id, p.label, p.birthDate, p.birthTime, p.birthTimeAccuracy, p.birthPlaceName, p.latitude, p.longitude, p.timeZone,
-         placeOrDateChanged, timeChanged, p.subject, p.declarationVersion, declaredAt],
+         p.subject, p.declarationVersion, declaredAt, consent.status, consent.since, consent.at],
       );
       return rows[0]!;
     });
@@ -288,6 +299,20 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
     return { profiles: rows.map((r) => toProfile(r, active.has(r.iid))), kapasite: capacity };
   });
 
+  /**
+   * K121: yakın profili için onay bağlantısı. Kullanıcı bağlantıyı yakınına kendisi iletir (paylaşım menüsü); yakının iletişim
+   * bilgisi istenmez. Her istek yeni bağlantı üretir ve öncekini geçersiz kılar; bağlantı CONSENT_LINK_DAYS gün geçerlidir.
+   */
+  app.post<{ Params: { profileId: string } }>('/v1/profiles/:profileId/onay-baglantisi', async (request, reply) => {
+    const user = await requireUser(deps, request, reply);
+    if (!user) return reply;
+    const id = await ownedProfileId(db, user.userId, request.params.profileId);
+    if (!id) return notFound(reply);
+    const link = await createConsentLink(db, id, deps.now());
+    if (!link) return reply.status(409).send({ error: 'CONSENT_NOT_PENDING', message: 'Bu profil için onay gerekmiyor ya da onay zaten verildi.' });
+    return { url: link.url, gecerlilikBitis: link.expiresAt, gecerlilikGun: CONSENT_LINK_DAYS };
+  });
+
   app.delete<{ Params: { profileId: string } }>('/v1/profiles/:profileId', async (request, reply) => {
     const user = await requireUser(deps, request, reply);
     if (!user) return reply;
@@ -296,21 +321,4 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
     await db.query('delete from birth_profiles where id = $1', [id]); // olaylar da silinir (cascade)
     return reply.status(204).send();
   });
-
-  /** §45: "Orijinal Doğum Saatine Dön" ve yeniden rektifiye saate geçiş. Orijinal saat hiçbir zaman değiştirilmez. */
-  app.put<{ Params: { profileId: string } }>('/v1/profiles/:profileId/aktif-saat', async (request, reply) => {
-    const user = await requireUser(deps, request, reply);
-    if (!user) return reply;
-    const id = await ownedProfileId(db, user.userId, request.params.profileId);
-    if (!id) return notFound(reply);
-    const body = request.body as { source?: unknown } | null;
-    if (body?.source !== 'orijinal' && body?.source !== 'rektifiye') return invalid(reply, [{ field: 'source', code: 'invalid', message: 'orijinal ya da rektifiye olmalı' }]);
-    const { rows } = await db.query<ProfileRow>(
-      `update birth_profiles set use_rectified_time = $2 where id = $1 and ($2 = false or rectified_time is not null) returning ${PROFILE_COLUMNS}`,
-      [id, body.source === 'rektifiye']);
-    if (!rows[0]) return reply.status(409).send({ error: 'NO_RECTIFIED_TIME', message: 'Bu profilde uygulanmış rektifikasyon saati yok.' });
-    return toProfile(rows[0]);
-  });
-  // D1 (24.11.2026, K67-A sonrası): eski profil olay uçları (/v1/profiles/:id/events) kaldırıldı; olaylar yalnız
-  // Profesyonel Rektifikasyon başvurusunda toplanır (/v1/rectification/applications/:id/events).
 }

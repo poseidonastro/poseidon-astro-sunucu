@@ -2,6 +2,7 @@ import type { FastifyReply } from 'fastify';
 
 import { isPremium } from '../billing/entitlements.ts';
 import type { Db } from '../db/types.ts';
+import { CONSENT_PENDING_MESSAGE } from './consent.ts';
 
 /**
  * Profil kapasitesi (profil yönetimi ve üyelik limitleri talimatı, 29.11.2026; K104).
@@ -51,6 +52,12 @@ export async function loadCapacity(db: Db, userId: string, now: Date, limits: Pr
 
 /** Analiz uçları için: profil pasifse 403 PROFILE_INACTIVE gönderir ve false döner. */
 export async function ensureActiveProfile(db: Db, userId: string, internalId: string, now: Date, limits: ProfileLimits, reply: FastifyReply): Promise<boolean> {
+  // K121: yakın profili, profil sahibi açık rıza verene kadar hiçbir hesapta kullanılmaz (avukat görüşü 01.12.2026 m.3)
+  const c = await db.query<{ consent_status: string }>('select consent_status from birth_profiles where id = $1', [internalId]);
+  if (c.rows[0]?.consent_status === 'bekliyor') {
+    void reply.status(403).send({ error: 'PROFILE_CONSENT_PENDING', message: CONSENT_PENDING_MESSAGE });
+    return false;
+  }
   const { active } = await loadCapacity(db, userId, now, limits);
   if (active.has(internalId)) return true;
   void reply.status(403).send({

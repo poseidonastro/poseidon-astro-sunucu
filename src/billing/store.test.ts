@@ -173,8 +173,6 @@ describe('satın alma uç noktaları (K26-A)', () => {
         const ref = appleNotifications.get(payload)!;
         return ref === null ? null : { ref, sandbox: false };
       },
-      async oneTime() { throw new StoreVerificationError('yok', 'NOT_FOUND'); },
-      async refundedOneTime() { return null; },
     },
     google: {
       packageName: 'com.poseidonastro.app',
@@ -184,9 +182,6 @@ describe('satın alma uç noktaları (K26-A)', () => {
         acked.push(sub.storeRef);
       },
       async verifyPush(header) { return header === 'Bearer gecerli'; },
-      async oneTime() { throw new StoreVerificationError('yok', 'NOT_FOUND'); },
-      async consume() {},
-      async refund() {},
     },
   };
 

@@ -7,7 +7,6 @@ import { currentPlan } from './entitlements.ts';
 import { createRefundRequest, listRefundRequests, REFUND_DUE_DAYS, REFUND_REASONS, refundCandidates } from './refunds.ts';
 import { StoreVerificationError, type StoreClients, type StoreSource, type StoreSubscription } from './store-types.ts';
 import { syncStoreSubscription, type SyncResult } from './subscriptions.ts';
-import { markRefunded } from '../rectification/purchases.ts';
 
 const VerifyBody = z.discriminatedUnion('platform', [
   z.object({ platform: z.literal('ios'), transactionId: z.string().regex(/^\d{1,30}$/) }),
@@ -140,9 +139,6 @@ export function registerBillingRoutes(app: FastifyInstance, deps: AuthDeps, stor
     const body = AppleNotificationBody.safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'INVALID_BODY' });
     try {
-      // Rektifikasyon (tüketilebilir ürün) iadesi: hak kapatılır (denetçi Ö4); abonelik bildirimi değil
-      const refunded = await apple.refundedOneTime(body.data.signedPayload);
-      if (refunded) { await markRefunded(db, 'app_store', refunded, deps.now()); return reply.status(200).send({ ok: true }); }
       const found = await apple.refFromNotification(body.data.signedPayload);
       if (found) await sync('app_store', found.ref, (r) => apple.current(r, found.sandbox), request);
     } catch (err) {
@@ -170,8 +166,6 @@ export function registerBillingRoutes(app: FastifyInstance, deps: AuthDeps, stor
     if (data.packageName !== google.packageName) return reply.status(200).send({ ok: true }); // başka uygulamanın bildirimi
     const token = data.subscriptionNotification?.purchaseToken ?? data.voidedPurchaseNotification?.purchaseToken;
     if (!token) return reply.status(200).send({ ok: true }); // test ya da abonelik dışı bildirim
-    // Rektifikasyon tek seferlik ürünü iptal/iade edildiyse hak kapatılır (denetçi Ö4)
-    if (data.voidedPurchaseNotification && (await markRefunded(db, 'google_play', token, deps.now()))) return reply.status(200).send({ ok: true });
     try {
       // İade bildirimi ama satın alma artık sorgulanamıyor: imzalı iade bildirimine dayanarak hak aynı kilit altında kapatılır.
       const result = await sync('google_play', token, (t) => google.current(t), request, data.voidedPurchaseNotification ? 'revoke' : 'throw');

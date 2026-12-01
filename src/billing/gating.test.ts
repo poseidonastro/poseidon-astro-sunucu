@@ -129,7 +129,7 @@ describe('Premium ayrımı (K24-A)', () => {
     const d = (await get(`/v1/profiles/${me}/chart/ayrintilar`)).json();
     assert.equal(d.evler.length, 12);
     assert.equal(d.buyukUclu.gunes.burc, 'taurus');
-    assert.deepEqual(d.kilitli, ['elementler', 'gucler', 'dugumler', 'asteroitler', 'sabitYildizlar', 'formasyonlar', 'dispozitorler', 'dagilim', 'paraleller', 'ayFazi', 'ortaNoktalar', 'sansNoktasi']);
+    assert.deepEqual(d.kilitli, ['elementler', 'elementAnaliz', 'gucler', 'dugumler', 'asteroitler', 'sabitYildizlar', 'formasyonlar', 'dispozitorler', 'dagilim', 'paraleller', 'ayFazi', 'ortaNoktalar', 'sansNoktasi']);
     for (const k of d.kilitli) assert.equal(d[k], undefined, `${k} gönderilmez`);
     for (const url of [`/v1/profiles/${me}/chart?houseSystem=koch`, `/v1/profiles/${me}/chart/ayrintilar?houseSystem=wholeSign`, `/v1/profiles/${me}/chart/yorum?houseSystem=equal`]) {
       const r = await get(url);
@@ -146,7 +146,7 @@ describe('Premium ayrımı (K24-A)', () => {
       const full = (await get(`/v1/profiles/${me}/chart/ayrintilar?houseSystem=koch&node=mean`)).json();
       assert.deepEqual(full.kilitli, []);
       assert.equal(full.ayarlar.evSistemi, 'koch');
-      assert.ok(full.elementler && full.gucler.length === 10 && full.dugumler.ortalama && full.asteroitler.length === 5 && full.sabitYildizlar.length === 15 && Array.isArray(full.formasyonlar));
+      assert.ok(full.elementler && full.elementAnaliz?.bolumler.length === 12 && full.gucler.length === 10 && full.dugumler.ortalama && full.asteroitler.length === 5 && full.sabitYildizlar.length === 15 && Array.isArray(full.formasyonlar));
       const koch = (await get(`/v1/profiles/${me}/chart?houseSystem=koch`)).json();
       assert.equal(koch.houses.used, 'koch');
       assert.ok(koch.aspects.length > 0);

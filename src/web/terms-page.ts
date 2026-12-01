@@ -32,11 +32,28 @@ function linkify(escaped: string): string {
 
 const inline = (s: string) => linkify(escapeHtml(s));
 
-/** Sözleşme metnini (md alt kümesi) HTML bölümlerine çevirir. Bilinmeyen biçimler düz paragraf olarak kaçışlanır. */
-export function termsToHtml(markdown: string): string {
+/**
+ * Yayımlanan sözleşme satırları: ilk "## " maddesinden başlar; sondaki avukat imza bloğu ("Ad Soyad" + "Avukat") atılır.
+ * Kullanıcı kararı (02.12.2026): metni hazırlayan avukatın adı sözleşmenin amacı için gerekli olmayan kişisel veridir;
+ * sayfada ve sözleşme kopyası e-postasında yayımlanmaz. İmzalı kaynak dosya (kayıt) değişmez.
+ */
+export function publishedTermsLines(markdown: string): string[] {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const start = lines.findIndex((l) => l.startsWith('## '));
   if (start < 0) throw new Error('Kullanım koşulları metninde madde başlığı yok');
+  const body = lines.slice(start);
+  while (body.length && body[body.length - 1]!.trim() === '') body.pop();
+  const last = body.length - 1;
+  if (last >= 1 && body[last]!.trim() === 'Avukat' && body[last - 1]!.trim() !== '' && !body[last - 1]!.startsWith('## ')
+    && (last < 2 || body[last - 2]!.trim() === '')) {
+    body.length = last - 1;
+    while (body.length && body[body.length - 1]!.trim() === '') body.pop();
+  }
+  return body;
+}
+
+/** Sözleşme metnini (md alt kümesi) HTML bölümlerine çevirir. Bilinmeyen biçimler düz paragraf olarak kaçışlanır. */
+export function termsToHtml(markdown: string): string {
   const out: string[] = [];
   let para: string[] = [];
   let list: string[] = [];
@@ -47,7 +64,7 @@ export function termsToHtml(markdown: string): string {
     para = [];
     list = [];
   };
-  for (const raw of lines.slice(start)) {
+  for (const raw of publishedTermsLines(markdown)) {
     const line = raw.trimEnd();
     if (line.startsWith('## ')) {
       flush();

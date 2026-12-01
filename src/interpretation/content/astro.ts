@@ -242,9 +242,39 @@ export const NatalEkFile = z.object({
 }).strict();
 export type NatalEk = z.infer<typeof NatalEkFile>;
 
+/** Element ve Nitelikler modülü (talimat 02.12.2026): element/nitelik/polarite metinleri, kalıplar ve doğal taş kütüphanesi. */
+const EL_KEYS = ['ates', 'toprak', 'hava', 'su'] as const;
+const S = (min: number, max = 600) => z.string().min(min).max(max);
+const Oneriler = z.array(S(4, 90)).length(6);
+const Stone = z.object({ id: z.string().regex(/^[a-z-]+$/), ad: S(3, 40), uluslararasi: S(3, 40), anlam: S(20, 160), kullanim: S(20, 200) }).strict();
+export const ElementNitelikFile = z.object({
+  aciklama: z.string(),
+  element: keyed(EL_KEYS, z.object({
+    ad: S(2, 10), tema: S(10, 80), ozu: S(60), mizac: S(80), motivasyon: S(60), yapici: S(80), asiri: S(60), dusuk: S(60), gunluk: S(60),
+    potansiyel: S(60), golge: S(60), dusukGolge: S(40), dengeAciklama: S(60), dengeOneri: Oneriler, destekAciklama: S(60), destekOneri: Oneriler,
+    iliski: S(80), farkliYaklasim: S(80), fazlaGunluk: S(60), destekNeden: S(60), guc: S(40),
+    baskinGunluk: S(80), eksikFarkindalik: S(60), potansiyelAlan: S(60), renkCesitlendirme: S(60), destekGunluk: S(80), tasTema: S(60),
+  }).strict()),
+  cift: keyed(['ates-toprak', 'ates-hava', 'ates-su', 'toprak-hava', 'toprak-su', 'hava-su'] as const, S(60)),
+  nitelik: keyed(['oncu', 'sabit', 'degisken'] as const, z.object({ ad: S(4, 10), tema: S(5, 60), ozu: S(60), baskin: S(80), dusuk: S(60), karar: S(60), potansiyel: S(40), golge: S(40), davranis: S(60), esneklik: S(60) }).strict()),
+  polarite: z.object({ not: S(40), aktif: S(40), alici: S(40), aktifBaskin: S(80), aliciBaskin: S(80), esit: S(60), yakin: S(40), birlikte: S(40), aktifGuc: S(40), aliciGuc: S(40), esitGuc: S(40) }).strict(),
+  polariteNitelik: keyed(['aktif-oncu', 'aktif-sabit', 'aktif-degisken', 'alici-oncu', 'alici-sabit', 'alici-degisken', 'esit-oncu', 'esit-sabit', 'esit-degisken'] as const, S(60)),
+  burc: keyed(ASTRO_SIGNS, z.object({ kombinasyon: S(7, 20), ifade: S(30, 160) }).strict()),
+  gosterge: z.record(z.string(), z.object({ ad: S(2, 30), rol: S(4, 60) }).strict()),
+  evTema: keyed(HOUSE_NUMBERS, S(5, 60)),
+  asalet: keyed(['yonetim', 'yucelim', 'zarar', 'dusus'] as const, S(20, 160)),
+  aci: keyed(['conjunction', 'sextile', 'trine', 'square', 'opposition'] as const, S(20, 160)),
+  kalip: z.record(z.string().regex(/^[a-zA-Z]+$/), S(10, 500)),
+  taslar: keyed(EL_KEYS, z.array(Stone).length(5)),
+  tasNotu: S(100, 600),
+}).strict();
+export type ElementNitelikLibrary = z.infer<typeof ElementNitelikFile>;
+
 export type AstroLibrary = {
   /** K97 ek metinleri; dosya yoksa null. */
   readonly natalEk: NatalEk | null;
+  /** Element ve Nitelikler modülü (talimat 02.12.2026). */
+  readonly elementNitelik: ElementNitelikLibrary;
   readonly genelOzet: GenelOzetLibrary;
   readonly progressionText: z.infer<typeof ProgressionTextFile>;
   readonly solarReturnText: z.infer<typeof SolarReturnTextFile>;
@@ -283,6 +313,7 @@ export function astroTexts(lib: AstroLibrary): Array<{ where: string; text: stri
   walk('ilerletilmis-yorum', lib.progressionText);
   walk('genel-ozet', lib.genelOzet);
   if (lib.natalEk) walk('natal-ek', lib.natalEk);
+  walk('element-nitelik', lib.elementNitelik);
   return out;
 }
 
@@ -319,5 +350,6 @@ export function loadAstroLibrary(dir: URL = ASTRO_DIR): AstroLibrary {
   const progressionText = read('ilerletilmis-yorum.json', ProgressionTextFile);
   const genelOzet = read('genel-ozet.json', GenelOzetFile);
   const natalEk = existsSync(new URL('natal-ek.json', dir)) ? read('natal-ek.json', NatalEkFile) : null;
-  return { natalEk, genelOzet, progressionText, planetSign, planetHouse, ascendant, aspects, summary, transit, synastry, synastryText, solarReturn, solarReturnText, progression, version: hash.digest('hex').slice(0, 12) };
+  const elementNitelik = read('element-nitelik.json', ElementNitelikFile);
+  return { natalEk, elementNitelik, genelOzet, progressionText, planetSign, planetHouse, ascendant, aspects, summary, transit, synastry, synastryText, solarReturn, solarReturnText, progression, version: hash.digest('hex').slice(0, 12) };
 }

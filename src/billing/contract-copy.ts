@@ -7,7 +7,7 @@ import { DEV_LEGAL_CONTACT, type LegalContact } from '../privacy/legal-contact.t
 import { PLAN_LABELS, PRE_CONTRACT_VERSION, preContractSections, preContractText, termsMarkdown } from '../privacy/pre-contract.ts';
 import { sectionsHtml } from '../web/legal-blocks.ts';
 import { TERMS_VERSION } from '../privacy/terms.ts';
-import { escapeHtml } from '../web/terms-page.ts';
+import { escapeHtml, publishedTermsLines } from '../web/terms-page.ts';
 import type { StoreSubscription } from './store-types.ts';
 
 /**
@@ -43,11 +43,9 @@ const KIND_LABELS: Record<'terms_of_use' | 'pre_contract' | 'premium_terms', str
 const trDate = (d: Date) =>
   d.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 
-/** Kullanım Koşulları düz metni: aktarım notları (ilk "## " öncesi) atılır, başlık işaretleri kaldırılır. */
+/** Kullanım Koşulları düz metni: aktarım notları (ilk "## " öncesi) ve avukat imza bloğu atılır, başlık işaretleri kaldırılır. */
 export function termsPlainText(markdown: string = termsMarkdown()): string {
-  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
-  const start = lines.findIndex((l) => l.startsWith('## '));
-  return lines.slice(Math.max(start, 0)).map((l) => (l.startsWith('## ') ? l.slice(3) : l)).join('\n').trim();
+  return publishedTermsLines(markdown).map((l) => (l.startsWith('## ') ? l.slice(3) : l)).join('\n').trim();
 }
 
 export type ContractCopyInput = {

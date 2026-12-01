@@ -29,7 +29,10 @@ describe('Astroloji içerik kütüphanesi', () => {
       // ("Tepe Noktası" hem ad hem iyelik).
       const synName = /^sinastri-yorum\.(nokta|aci|menu\.genel\.(alan|alan-durum))\./.test(where) || /^solar-return-yorum\.(nokta|ev|aci|sentez\.giris|alanlar\.\w+\.(ad|evler)|alan-kalip\.nitelik)/.test(where) || /^solar-return-yorum\./.test(where) && /\{/.test(text)
         // İlerletilmiş yorum kütüphanesi: ad, rol ve burç niteliği öbekleri ile yer tutuculu kalıplar cümle değildir
-        || /^ilerletilmis-yorum\.(gezegen|burcNitelik|kalip\.yaklasma)\./.test(where) || /^ilerletilmis-yorum\./.test(where) && /\{/.test(text);
+        || /^ilerletilmis-yorum\.(gezegen|burcNitelik|kalip\.yaklasma)\./.test(where) || /^ilerletilmis-yorum\./.test(where) && /\{/.test(text)
+        // Element ve Nitelikler (02.12.2026): ad, tema, öneri maddeleri, burç/gösterge/ev öbekleri ve taş adları cümle değildir.
+        || /^element-nitelik\.(element\.\w+\.(ad|tema|dengeOneri|destekOneri)|nitelik\.\w+\.(ad|tema)|burc|gosterge|evTema|asalet|aci|kalip.(destekDurumYok|sentezPolariteEsit)|taslar\.\w+\[\d+\]\.(id|ad|uluslararasi))/.test(where)
+        || /^element-nitelik\.kalip\./.test(where) && /\{/.test(text);
       if (!synName) {
         assert.ok(!seen.has(text), `${where} = ${seen.get(text)}`);
         seen.set(text, where);

@@ -10,6 +10,7 @@ import { ownedProfileId } from '../profiles/routes.ts';
 import { DEFAULT_PROFILE_LIMITS, ensureActiveProfile } from '../profiles/capacity.ts';
 import { isValidTimeZone } from '../profiles/validation.ts';
 import { loadAstroLibrary, type AstroLibrary } from '../interpretation/content/astro.ts';
+import { interpretElements } from '../interpretation/astro/element-reading.ts';
 import { interpretNatal } from '../interpretation/astro/natal-reading.ts';
 import { interpretComposite } from '../interpretation/astro/composite-reading.ts';
 import { loadCompositeTexts } from '../interpretation/content/composite-content.ts';
@@ -316,11 +317,13 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
     // K41-3: ev yöneticileri ve harita yöneticisi seçilen yöneticilik sistemine göre (ücretsiz bilgi; yalnızca mevcut konumlardan türetilir).
     const free = { evler: houseRulers(chart, sys), buyukUclu: bigThree(chart), haritaYoneticisi: chartRuler(chart, sys) };
     const ayarlar = { evSistemi: chart.houses?.used ?? null, dugum: chart.engine.node, zodyak: chart.engine.zodiac, saatBiliniyor: chart.timeKnown, yoneticilik: sys === 'traditional' ? 'geleneksel' : 'modern' };
-    if (!(await premium(loaded.userId))) return { ...free, ayarlar, kilitli: ['elementler', 'gucler', 'dugumler', 'asteroitler', 'sabitYildizlar', 'formasyonlar', 'dispozitorler', 'dagilim', 'paraleller', 'ayFazi', 'ortaNoktalar', 'sansNoktasi'] };
+    if (!(await premium(loaded.userId))) return { ...free, ayarlar, kilitli: ['elementler', 'elementAnaliz', 'gucler', 'dugumler', 'asteroitler', 'sabitYildizlar', 'formasyonlar', 'dispozitorler', 'dagilim', 'paraleller', 'ayFazi', 'ortaNoktalar', 'sansNoktasi'] };
     return {
       ...free,
       ayarlar,
       elementler: elementsAndModalities(chart),
+      // Element ve Nitelikler modülü (talimat 02.12.2026): merkezi hesap + 12 bölümlük kural tabanlı yorum (yöneticilik ayarına göre).
+      elementAnaliz: interpretElements(astro.elementNitelik, chart, { rulerSystem: sys }),
       gucler: planetStrengths(chart),
       gucYontemi: STRENGTH_METHOD,
       dugumler: nodesAndLilith(chart, utc),

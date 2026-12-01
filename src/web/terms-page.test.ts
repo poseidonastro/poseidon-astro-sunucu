@@ -8,7 +8,8 @@ import { findOrCreateUser } from '../auth/users.ts';
 import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { TERMS_VERSION } from '../privacy/terms.ts';
-import { escapeHtml, TERMS_SOURCE, termsToHtml } from './terms-page.ts';
+import { escapeHtml, publishedTermsLines, TERMS_SOURCE, termsToHtml } from './terms-page.ts';
+import { termsPlainText } from '../billing/contract-copy.ts';
 
 /** HTML'den görünür metni çıkarır (etiketler boşluk, varlıklar karakter olur). */
 const visibleText = (html: string) =>
@@ -84,15 +85,24 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
       "Türkiye'de uygulanabilir abonelik mevzuatı uyarınca fesih en geç 7 gün içinde yerine getirilir; kanunen daha kısa süre varsa o süre esas alınır.",
       'Apple için https://reportaproblem.apple.com/ ve Google Play için https://support.google.com/googleplay/ bağlantıları kullanılabilir.',
       'Bir hükmün geçersizliği, diğer hükümlerin geçerliliğini kendiliğinden etkilemez; geçersiz hüküm yerine ilgili emredici hukuk kuralı uygulanır.',
-      'Siraç Tuğsan TUNÇEL\nAvukat',
     ]) assert.ok(text.includes(sentence), `sayfada yok: ${sentence}`);
+    // Kullanıcı kararı (02.12.2026): avukat imza bloğu (ad + "Avukat") yayımlanmaz; imzalı kaynak dosyada kalır.
+    // Ad bu dosyaya yazılmaz (AGPL yayınına testler girer, content/ girmez): imzalı kaynaktaki "Avukat" satırından önceki satırdan okunur.
+    const source = readFileSync(TERMS_SOURCE, 'utf8');
+    assert.match(source, /\nAvukat\s*$/, 'imzalı kaynak dosya değişmemeli');
+    const srcLines = source.trimEnd().split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const signer = srcLines[srcLines.length - 2]!.replace(/[*_]/g, '').trim();
+    assert.ok(signer.length > 5);
+    assert.ok(!text.includes(signer), 'imza sahibinin adı sayfada yok');
+    assert.doesNotMatch(text, /\nAvukat\s*$/);
+    assert.ok(!termsPlainText().includes(signer), 'sözleşme kopyası e-postasında da yok');
+    assert.doesNotMatch(termsPlainText(), /\nAvukat$/);
     assert.match(res.body, /<a href="https:\/\/reportaproblem\.apple\.com\/" rel="noopener noreferrer">/);
     assert.doesNotMatch(text, /avukat imzalı metin|Bu dosya metnin birebir aktarımıdır|docs\/denetim/);
   });
 
   it('kaynak metindeki her paragraf sayfada aynen yer alır (tek harf kaybı yok)', async () => {
-    const md = readFileSync(TERMS_SOURCE, 'utf8').replace(/\r\n?/g, '\n');
-    const body = md.slice(md.indexOf('\n## ') + 1);
+    const body = publishedTermsLines(readFileSync(TERMS_SOURCE, 'utf8')).join('\n');
     const text = visibleText((await app.inject({ method: 'GET', url: '/kosullar' })).body);
     const blocks = body.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
     assert.ok(blocks.length > 50);

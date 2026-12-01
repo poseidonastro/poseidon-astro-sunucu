@@ -15,6 +15,28 @@ describe('K120 · SMTP e-posta göndericisi', () => {
     assert.equal(emailSenderFromConfig({ ...base, RESEND_API_KEY: 're_x' }, noLog, 10).provider, 'resend');
     assert.throws(() => emailSenderFromConfig({ ...base, SMTP_HOST: 'smtp.ornek.com.tr', SMTP_USER: 'u' }, noLog, 10), /SMTP_USER veya SMTP_PASS eksik/);
     assert.throws(() => emailSenderFromConfig({ ...base }, noLog, 10), /üretimde kullanılamaz/);
+    // K123: yerel aktarıcıda kullanıcı ve parola gerekmez
+    assert.equal(emailSenderFromConfig({ ...base, SMTP_HOST: 'host.docker.internal', SMTP_PORT: 25, SMTP_LOCAL_RELAY: true }, noLog, 10).provider, 'smtp');
+  });
+
+  it('K123 yerel aktarıcı: kimlik doğrulama yok, STARTTLS istenmez; dış SMTP\'de STARTTLS zorunlu ve kimlik var', () => {
+    const local = nodemailer.createTransport({ host: 'x', port: 25, secure: false, ignoreTLS: true });
+    assert.equal((local.options as { ignoreTLS?: boolean }).ignoreTLS, true);
+    // Gerçek oluşturucu seçenekleri: yerel modda auth yok, ignoreTLS var
+    const opts: Array<Record<string, unknown>> = [];
+    const orig = nodemailer.createTransport;
+    (nodemailer as unknown as { createTransport: (o: Record<string, unknown>) => unknown }).createTransport = (o) => { opts.push(o); return { sendMail: async () => ({}) }; };
+    try {
+      createSmtpEmailSender({ host: 'host.docker.internal', port: 25, secure: false, localRelay: true, from: base.EMAIL_FROM, codeTtlMinutes: 10 });
+      createSmtpEmailSender({ host: 'smtp.ornek.com.tr', port: 587, secure: false, user: 'u', pass: 'p', from: base.EMAIL_FROM, codeTtlMinutes: 10 });
+    } finally {
+      (nodemailer as unknown as { createTransport: typeof orig }).createTransport = orig;
+    }
+    assert.equal(opts[0]!.ignoreTLS, true);
+    assert.equal(opts[0]!.auth, undefined);
+    assert.equal(opts[0]!.requireTLS, undefined);
+    assert.equal(opts[1]!.requireTLS, true);
+    assert.deepEqual(opts[1]!.auth, { user: 'u', pass: 'p' });
   });
 
   it('giriş kodu: gönderen, alıcı, Türkçe konu ve gövde, yanıt adresi; kod biçimi denetlenir', async () => {

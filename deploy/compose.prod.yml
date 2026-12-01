@@ -62,6 +62,9 @@ services:
       db:
         condition: service_healthy
     networks: [internal]
+    # K123: e-posta sunucunun kendi posta aktarıcısıyla (Postfix, yalnız docker ağından kabul eder) gönderilir
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     logging: *logging
 
   caddy:

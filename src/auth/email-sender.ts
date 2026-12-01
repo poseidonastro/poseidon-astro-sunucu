@@ -121,8 +121,13 @@ export interface SmtpOptions {
   readonly port: number;
   /** true: 465 (doğrudan TLS); false: 587 (STARTTLS zorunlu). */
   readonly secure: boolean;
-  readonly user: string;
-  readonly pass: string;
+  /**
+   * K123 (01.12.2026): aynı sunucudaki yerel posta aktarıcısı (Postfix, yalnız sunucunun kendi ağından kabul eder). Bu modda
+   * kimlik doğrulama ve STARTTLS yoktur (trafik sunucunun içinde kalır); dışarıya teslimi ve DKIM imzasını aktarıcı yapar.
+   */
+  readonly localRelay?: boolean;
+  readonly user?: string | undefined;
+  readonly pass?: string | undefined;
   /** Gönderen, ör. "Poseidon Astro <giris@poseidonastro.com>". Alan adında SPF/DKIM kayıtları SMTP sağlayıcısına göre olmalı. */
   readonly from: string;
   readonly codeTtlMinutes: number;
@@ -152,9 +157,10 @@ export function createSmtpEmailSender(options: SmtpOptions): EmailSender {
   const transport = options.transport ?? nodemailer.createTransport({
     host: options.host,
     port: options.port,
-    secure: options.secure,
-    requireTLS: !options.secure,
-    auth: { user: options.user, pass: options.pass },
+    secure: options.localRelay ? false : options.secure,
+    ...(options.localRelay
+      ? { ignoreTLS: true }
+      : { requireTLS: !options.secure, auth: { user: options.user ?? '', pass: options.pass ?? '' } }),
     connectionTimeout: timeoutMs,
     greetingTimeout: timeoutMs,
     socketTimeout: timeoutMs,

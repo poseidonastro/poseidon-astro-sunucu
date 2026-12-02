@@ -1,3 +1,4 @@
+import { usageRecorder } from '../usage/usage.ts';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 
@@ -97,6 +98,8 @@ export async function ownedProfileId(db: Db, userId: string, publicId: string): 
 export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appTimeZone: string): void {
   const { db } = deps;
   const limits = deps.profileLimits ?? DEFAULT_PROFILE_LIMITS;
+  // Kullanım takibi (talimat 02.12.2026): olay, başarılı işlemin kendi transaction'ında yazılır; kapalıysa hiçbir şey yazılmaz.
+  const usage = deps.usage ?? usageRecorder(false);
 
   app.get('/v1/profiles', async (request, reply) => {
     const user = await requireUser(deps, request, reply);
@@ -181,6 +184,7 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
          // K121: yakın profili profil sahibinin onayını bekler
          p.subject === 'other' ? 'bekliyor' : 'gerekmez', p.subject === 'other' ? deps.now() : null],
       );
+      await usage.record(tx, user.userId, 'profil_olustur', { subject: p.subject });
       return rows[0]!;
     });
     if (created === 'LIMIT_REACHED') {
@@ -260,6 +264,10 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
         [id, p.label, p.birthDate, p.birthTime, p.birthTimeAccuracy, p.birthPlaceName, p.latitude, p.longitude, p.timeZone,
          p.subject, p.declarationVersion, declaredAt, consent.status, consent.since, consent.at],
       );
+      // Yalnız alan bayrakları (değerler değil). Tarih ya da yer/saat dilimi değişimi "yer" ve "tarih" olarak ayrı işaretlenir.
+      const dateChanged = cur.birth_date !== p.birthDate;
+      const placeChanged = !same(cur.latitude, p.latitude) || !same(cur.longitude, p.longitude) || cur.time_zone !== p.timeZone;
+      await usage.record(tx, user.userId, 'profil_guncelle', { subject: p.subject, dateChanged, timeChanged, placeChanged });
       return rows[0]!;
     });
     if (result === 'NOT_FOUND') return notFound(reply);
@@ -318,7 +326,12 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
     if (!user) return reply;
     const id = await ownedProfileId(db, user.userId, request.params.profileId);
     if (!id) return notFound(reply);
-    await db.query('delete from birth_profiles where id = $1', [id]); // olaylar da silinir (cascade)
+    const deleted = await db.transaction(async (tx) => {
+      const { rows } = await tx.query<{ subject: 'self' | 'other' }>('delete from birth_profiles where id = $1 returning subject', [id]); // olaylar da silinir (cascade)
+      if (rows[0]) await usage.record(tx, user.userId, 'profil_sil', { subject: rows[0].subject });
+      return rows.length > 0;
+    });
+    if (!deleted) return notFound(reply);
     return reply.status(204).send();
   });
 }

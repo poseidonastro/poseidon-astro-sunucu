@@ -1,3 +1,4 @@
+import { usageRecorder } from './usage/usage.ts';
 import type { FastifyInstance } from 'fastify';
 
 import { buildApp } from './app.ts';
@@ -34,6 +35,7 @@ const auth: AuthDeps | undefined =
         google: createGoogleVerifier({ audiences: splitList(config.GOOGLE_CLIENT_IDS) }),
         apple: createAppleVerifier({ audiences: splitList(config.APPLE_CLIENT_IDS) }),
         now: () => new Date(),
+        usage: usageRecorder(config.USAGE_TRACKING, () => new Date()),
         review: reviewLoginFromEnv(config.REVIEW_LOGIN_EMAIL, config.REVIEW_LOGIN_CODE),
         appleSiwa:
           config.APPLE_TEAM_ID && config.APPLE_SIWA_KEY_ID && config.APPLE_SIWA_PRIVATE_KEY_FILE

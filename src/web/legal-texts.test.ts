@@ -55,7 +55,7 @@ function replaceLastCell(html: string, firstCell: string, to: string): string {
 }
 
 describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
-  it('gizlilik politikası taslak-3: 1–12. maddeler + avukatın son hâldeki farkları; adres ortamdan', () => {
+  it('gizlilik politikası taslak-4: taslak-3 onaylı metin + avukatın son hâldeki farkları + kullanıcı onaylı iki kullanım kaydı satırı; adres ortamdan', () => {
     const approved = approvedPublic('gizlilik-politikasi-onay-taslagi-2026-12-01.html');
     let body = replaceOnce(approved.body, '{{VERI_SORUMLUSU_ADRESI}}', CONTACT.address);
     body = replaceLastCell(body, 'Apple, Google (giriş)', 'KVKK m.9/6-b');
@@ -63,6 +63,9 @@ describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
     body = replaceLastCell(body, 'Google Cloud (abonelik bildirimi)', 'Bizim tarafımızdan veri aktarılmıyor. Bildirimi Google bize gönderiyor ve bildirim kişisel bilgi içermiyor.');
     body = replaceOnce(body, '<td>Destek e-postası hizmeti (sunucu.com.tr kurumsal e-posta)</td><td>Türkiye (İstanbul)</td>', '<td>Destek e-postası hizmeti (sunucu.com.tr kurumsal e-posta)</td><td>sunucu.com.tr</td>');
     body = replaceOnce(body, 'veya 1. maddedeki posta adresine yazılı olarak.', 'veya yazılı olarak destek@poseidonastro.com.');
+    // taslak-4 (02.12.2026, kullanıcı kararı "Takip: A"): yalnız şu iki satır eklendi; başka değişiklik yok.
+    body = replaceOnce(body, /(<tr><td>Tarot ve rune soru metni<\/td>[\s\S]*?<\/tr>)/, '$1<tr><td>Kullanım kayıtları</td><td>Profil oluşturma, silme ve doğum bilgisi değişikliği, PDF rapor oluşturma ve analiz modüllerinin kullanımına ilişkin işlem türü, sayısı ve zamanı (profil adı, doğum bilgileri veya yorum içeriği kaydedilmez)</td><td>Abonelik kapsamının olağan dışı kullanımının tespiti ve hizmetin iyileştirilmesi</td><td>m.5/2-f</td></tr>');
+    body = replaceOnce(body, /(<tr><td>Oturumlar<\/td>[\s\S]*?<\/tr>)/, '$1<tr><td>Kullanım kayıtları</td><td>12 ay; hesabınız silindiğinde derhal silinir</td></tr>');
 
     const served = servedPublic(privacyPolicyHtml(CONTACT));
     assert.equal(visibleText(served.h1), visibleText(approved.h1));

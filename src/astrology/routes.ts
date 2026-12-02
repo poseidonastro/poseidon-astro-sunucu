@@ -59,7 +59,8 @@ const Settings = {
   node: z.enum(['true', 'mean']).optional(),
 };
 const ChartQuery = z.object({ ambiguousChoice: AMBIGUOUS, ...Settings }).strict();
-const ReadingQuery = z.object({ derinlik: z.enum(['kisa', 'ayrintili']).default('kisa'), ambiguousChoice: AMBIGUOUS, ...Settings }).strict();
+// amac=pdf: Profesyonel Rapor PDF'i için yapılan istek (kullanım takibinde PDF oluşturma sayılır; yanıt aynıdır).
+const ReadingQuery = z.object({ derinlik: z.enum(['kisa', 'ayrintili']).default('kisa'), amac: z.enum(['pdf']).optional(), ambiguousChoice: AMBIGUOUS, ...Settings }).strict();
 const TransitQuery = z.object({ at: z.iso.datetime({ offset: true }).optional(), ambiguousChoice: AMBIGUOUS }).strict();
 /**
  * Solar Return dönüş konumu (talimat §4, K51, 24.11.2026): doğum yeri (varsayılan), yaşadığı şehir (K44 verisi) ya da farklı
@@ -298,7 +299,17 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
     const isPremium = await premium(loaded.userId);
     if (query.data.derinlik === 'ayrintili' && !isPremium) return premiumRequired(reply, 'Ayrıntılı doğum haritası yorumu');
     // Talimat 7/8: kısa yorumdaki açı kalıbı (formasyon) Premium verisidir; ücretsiz hesapta eklenmez.
-    return interpretNatal(astro, loaded.result.chart, query.data.derinlik, { rulerSystem: loaded.ayarlar.rulerSystem, premium: isPremium });
+    const reading = interpretNatal(astro, loaded.result.chart, query.data.derinlik, { rulerSystem: loaded.ayarlar.rulerSystem, premium: isPremium });
+    // Kullanım takibi: PDF raporu sunucudan yalnız bu istekle beslenir; PDF'in kendisi telefonda üretilir (indirme sunucuda görünmez).
+    // Sayaç hatası kullanıcının isteğini bozmaz (yalnız günlüğe uyarı).
+    if (query.data.amac === 'pdf' && deps.usage) {
+      try {
+        await deps.usage.record(deps.db, loaded.userId, 'pdf_olustur');
+      } catch (err) {
+        request.log.warn({ err }, 'kullanım kaydı yazılamadı');
+      }
+    }
+    return reading;
   });
 
   /**

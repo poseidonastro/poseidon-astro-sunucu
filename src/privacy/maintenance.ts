@@ -4,7 +4,7 @@ import { purgePendingProfiles } from '../profiles/consent.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type PurgeResult = { readonly pendingProfiles: number; readonly emailCodes: number; readonly sessions: number; readonly deletionRecords: number; readonly nonces: number };
+export type PurgeResult = { readonly usageEvents: number; readonly pendingProfiles: number; readonly emailCodes: number; readonly sessions: number; readonly deletionRecords: number; readonly nonces: number };
 
 /**
  * Veri minimizasyonu: süresi dolmuş e-posta kodlarını hemen, süresi dolmuş veya iptal edilmiş
@@ -36,7 +36,12 @@ export async function purgeExpired(db: Db, now: Date): Promise<PurgeResult> {
   await purgeEmailLoginGuards(db, now);
   // K121: 14 gün içinde profil sahibinin onaylamadığı yakın profilleri ve süresi dolan onay bağlantıları
   const pendingProfiles = await purgePendingProfiles(db, now);
+  // Kullanım takibi (talimat 02.12.2026): olaylar 12 ay saklanır; yönetici erişim denetim kayıtları da 12 ay.
+  const yearAgo = new Date(now.getTime() - 365 * DAY_MS);
+  const usage = await db.query<{ n: number }>(`with d as (delete from usage_events where created_at < $1 returning 1) select count(*)::int as n from d`, [yearAgo]);
+  await db.query('delete from usage_admin_audit where created_at < $1', [yearAgo]);
   return {
+    usageEvents: usage.rows[0]?.n ?? 0,
     pendingProfiles,
     emailCodes: codes.rows[0]?.n ?? 0,
     sessions: sessions.rows[0]?.n ?? 0,

@@ -73,6 +73,8 @@ const EnvSchema = z.object({
   SMTP_PASS: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).optional()),
   /** K123: true ise SMTP_HOST aynı sunucudaki yerel aktarıcıdır (Postfix); kullanıcı/parola ve STARTTLS gerekmez. */
   SMTP_LOCAL_RELAY: z.preprocess((v) => (v === undefined || v === '' ? false : v === 'true' || v === true), z.boolean()),
+  /** Profil kullanım takibi (talimat 02.12.2026). Varsayılan kapalı; açılınca usage_events'e olay yazılır (yalnız sayım, kişisel içerik yok). */
+  USAGE_TRACKING: z.preprocess((v) => (v === undefined || v === '' ? false : v === 'true' || v === true), z.boolean()),
   /** Gönderen adresi. Alan adı Resend'de doğrulanana kadar yalnızca onboarding@resend.dev çalışır. */
   EMAIL_FROM: z.string().min(3).default('Poseidon Astro <onboarding@resend.dev>'),
   /** Mağaza inceleme hesabı (K82-A): tek adres ve sabit 6 haneli kod. İkisi birlikte verilir; yalnız sunucu ortamında. */

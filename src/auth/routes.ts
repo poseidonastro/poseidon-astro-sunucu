@@ -1,3 +1,4 @@
+import { requestUsers, type UsageRecorder } from '../usage/usage.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 
@@ -28,6 +29,8 @@ export type AuthDeps = {
   readonly review?: ReviewLogin | null;
   /** K104: profil sınırları (yapılandırmadan). Verilmezse ücretsiz 5, Premium 20. */
   readonly profileLimits?: { readonly free: number; readonly premium: number };
+  /** Profil kullanım takibi (talimat 02.12.2026). Verilmezse kapalı. */
+  readonly usage?: UsageRecorder;
 };
 
 const EmailBody = z.object({ email: z.email().max(254) });
@@ -78,6 +81,7 @@ export async function requireUser(deps: AuthDeps, request: FastifyRequest, reply
     await unauthorized(reply);
     return null;
   }
+  requestUsers.set(request, user);
   return user;
 }
 

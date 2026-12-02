@@ -91,7 +91,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
   app.get('/v1/me/export', async (request, reply) => {
     const user = await requireUser(deps, request, reply);
     if (!user) return reply;
-    const [account, identities, profiles, consents, entitlements, refunds] = await Promise.all([
+    const [account, identities, profiles, consents, entitlements, refunds, usage] = await Promise.all([
       db.query(
         `select public_id::text as id, email, display_name as "displayName", locale, house_system as "houseSystem", node_type as "nodeType", ruler_system as "rulerSystem", created_at as "createdAt"
            from users where id = $1`,
@@ -125,6 +125,13 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
            from refund_requests where user_id = $1 order by id`,
         [user.userId],
       ),
+      // Kullanım takibi kayıtları (talimat 02.12.2026): yalnız olay türü, yakınlık türü, değişen alan bayrakları, modül, zaman.
+      db.query(
+        `select event as "olay", subject as "yakinlikTuru", date_changed as "tarihDegisti", time_changed as "saatDegisti",
+                place_changed as "yerDegisti", module as "modul", created_at as "createdAt"
+           from usage_events where user_id = $1 order by id`,
+        [user.userId],
+      ),
     ]);
     return reply
       .header('content-disposition', 'attachment; filename="poseidon-astro-verilerim.json"')
@@ -136,6 +143,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
         consentHistory: consents.rows,
         premiumHistory: entitlements.rows,
         refundRequests: refunds.rows,
+        usageEvents: usage.rows,
       });
   });
 

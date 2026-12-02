@@ -12,11 +12,14 @@ import { sectionsHtml, type LegalSection } from './legal-blocks.ts';
  * başvuru cümlesi. §1'deki posta adresi depoya yazılmaz; sunucu ortamından gelir (LEGAL_CONTACT_ADDRESS, legal-contact.ts).
  * Metin legal-texts.test.ts'te onaylı HTML ile kelimesi kelimesine karşılaştırılır. Sayfada betik yoktur.
  *
+ * taslak-4 (02.12.2026, kullanıcı kararı "Takip: A"): onaylı metne yalnız iki satır eklendi — §2 "Kullanım kayıtları" ve §7
+ * kullanım kayıtlarının saklama süresi (profil kullanım takibi; KVKK m.10 aydınlatma). Geri kalan metin taslak-3 ile aynıdır.
+ *
  * Sürüm, aydınlatma gösterim kaydına (POST /v1/me/aydinlatma, consents.privacy_notice) yazılır.
  */
-export const PRIVACY_POLICY_VERSION = 'taslak-3';
+export const PRIVACY_POLICY_VERSION = 'taslak-4';
 /** Sürümün avukat onay tarihi (sayfada sürümle birlikte gösterilir; §12). */
-export const PRIVACY_POLICY_DATE = '01.12.2026';
+export const PRIVACY_POLICY_DATE = '02.12.2026';
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 const TITLE = 'Poseidon Astro · Gizlilik Politikası ve KVKK Aydınlatma Metni';
@@ -44,6 +47,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ['Onay ve gösterim kayıtları', 'Kabul ettiğiniz metnin sürümü ve zamanı; satın alma öncesi onaylar; bu aydınlatma metninin hangi sürümünün ne zaman ve uygulamanın hangi ekranında gösterildiği', 'İspat, hukuki yükümlülük', 'm.5/2-ç, m.5/2-e'],
               ['Destek yazışmaları', 'E-posta adresiniz ve yazdıklarınız', 'Destek, KVKK ve tüketici başvuruları', 'm.5/2-c, m.5/2-ç'],
               ['Tarot ve rune soru metni', 'Yazdığınız soru', 'O anki yorum', 'Saklanmaz; yalnız istek sırasında işlenir'],
+              ['Kullanım kayıtları', 'Profil oluşturma, silme ve doğum bilgisi değişikliği, PDF rapor oluşturma ve analiz modüllerinin kullanımına ilişkin işlem türü, sayısı ve zamanı (profil adı, doğum bilgileri veya yorum içeriği kaydedilmez)', 'Abonelik kapsamının olağan dışı kullanımının tespiti ve hizmetin iyileştirilmesi', 'm.5/2-f'],
             ],
           },
         },
@@ -112,6 +116,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ['E-posta giriş kodu', '10 dakika geçerli, ardından günlük temizlikte silinir'],
               ['Giriş denemesi sayaçları', '24 saat'],
               ['Oturumlar', '30 gün geçerli; bitiş veya çıkıştan 30 gün sonra silinir'],
+              ['Kullanım kayıtları', '12 ay; hesabınız silindiğinde derhal silinir'],
               ['Sunucu günlükleri (IP, istek yolu)', "Her hizmet için 50 MB'lık sınır dolunca en eski kayıtlar silinir (süre trafiğe bağlıdır)"],
               ['Hesap silme ispat kaydı (silinen hesabın rastgele kimliği, e-posta adresinin geri çevrilemez özeti, onay geçmişi)', '3 yıl, sonra otomatik silinir'],
               ['Yedekler', 'Şifreli veritabanı yedekleri 14 gün; barındırma sağlayıcısının günlük disk yedekleri 7 gün. Süresi dolan yedekler fiilen silinir; silinen veriler en geç bu süre sonunda yedeklerden de çıkar.'],

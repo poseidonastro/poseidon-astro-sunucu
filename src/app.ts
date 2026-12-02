@@ -1,3 +1,4 @@
+import { registerUsageHook } from './usage/usage.ts';
 import Fastify, { type FastifyInstance } from 'fastify';
 
 import { logSerializers } from './log-serializers.ts';
@@ -111,6 +112,7 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
   if (options.auth) {
     registerAuthRoutes(app, options.auth);
     registerProfileRoutes(app, options.auth, config.APP_TIME_ZONE);
+    if (options.auth.usage) registerUsageHook(app, options.auth.db, options.auth.usage);
     registerPrivacyRoutes(app, options.auth);
     // F4-02: Google Play hesap silme bağlantısı (uygulama yüklenmeden erişilebilir web sayfası).
     registerAccountDeletionPage(app);

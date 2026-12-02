@@ -20,6 +20,7 @@
     "db:purge": "node --env-file-if-exists=.env src/privacy/purge-cli.ts",
     "places:import": "node --env-file-if-exists=.env src/places/import-cli.ts",
     "premium": "node --env-file-if-exists=.env src/billing/premium-cli.ts",
+    "kullanim": "node --env-file-if-exists=.env src/usage/usage-cli.ts",
     "iade": "node --env-file-if-exists=.env src/billing/refund-cli.ts",
     "uzlastir": "node --env-file-if-exists=.env src/billing/reconcile-cli.ts"
   },

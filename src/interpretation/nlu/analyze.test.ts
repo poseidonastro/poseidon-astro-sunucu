@@ -148,6 +148,19 @@ describe('Türkçe soru analizi · davranış', () => {
     assert.equal(analyzeQuestion('Kariyerim nasıl ilerleyecek?').clarify, 'kehanet'); // gelecek kipi kehanet kalır
   });
 
+  it('kullanıcı geri bildirimi (04.12.2026): konu sözlüğünde olmayan kendine dönük sorular genel alanla yorumlanır', () => {
+    for (const q of ['Neden sürekli aynı hataları yapıyorum?', 'Neden mutlu olamıyorum?', 'Geçmişi nasıl bırakabilirim?', 'Ona mesaj atmalı mıyım?',
+      'Bu kararı vermeli miyim?', 'Benim için doğru kişi o mu?', 'Bu hafta için tavsiye', 'Kariyerimde nasıl ilerlemeliyim?']) {
+      assert.equal(analyzeQuestion(q).status, 'tamam', q);
+    }
+    // K23-A korunur: konu bulunmasa da gelecek ve başkasının zihni soruları yorumlanmaz
+    assert.equal(analyzeQuestion('O beni düşünüyor mu?').clarify, 'zihin');
+    assert.equal(analyzeQuestion('Bana karşı hisleri ne?').clarify, 'zihin');
+    assert.equal(analyzeQuestion('Önümüzdeki dönemde beni ne bekliyor?').clarify, 'kehanet');
+    // Kişiye dönük olmayan belirsiz girdi açıklama ister
+    assert.equal(analyzeQuestion('kartlar ne diyor').clarify, 'konu-yok');
+  });
+
   it('anlaşılamayan girdilerde yorum yerine açıklama istenir', () => {
     for (const q of ['', 'a', 'merhaba', 'asdf qwer', 'kartlar ne diyor', 'Futbol maçını kim kazanacak?']) {
       assert.equal(analyzeQuestion(q).status, 'aciklama', q);

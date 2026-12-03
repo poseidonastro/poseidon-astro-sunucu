@@ -28,6 +28,12 @@ const EXISTING_MARRIAGE = /\bevlilig(im|imiz|imde|imizde)\w*|\bes(im|imle|imin)\
 const FUTURE_VERB = /\w+(ecek|acak|ecegim|acagim|icek|icak|ucak|ucek|icem|icam)\b/;
 const RECONCILE_WISH = /\bbaris(acak|abil|ir|mali|sak|ma(k|yi|ya)|ir mi)\w*|\bgeri (don|gel)(?!du|di)\w*|\bbir araya gel\w*|\byeniden (bir )?sans\w*|\btekrar (birlikte|beraber|bir araya)\w*|\bilk adim\w*|\baffeder\w*/;
 
+/**
+ * Kişinin kendisine dönük soru: birinci şahıs (ben, bana, kendime; "-ım/-um/-ız" ekleri, "mıyım") ya da tavsiye isteği.
+ * "kartlar ne diyor", "asdf qwer" gibi girdiler eşleşmez (açıklama istenir).
+ */
+const SELF_DIRECTED = /\b(ben|bana|beni|benim|bende|benden|biz|bize|bizi|bizim|kendim\w*|kendi)\b|\b\w{2,}(im|um|iz|uz)\b|\bm[iu]y[iu](m|z)\b|\b(tavsiye|oneri|rehberlik)\w*/;
+
 export type QuestionStatus = 'tamam' | 'aciklama' | 'yonlendirme' | 'destek';
 
 export type QuestionAnalysis = {
@@ -119,6 +125,10 @@ export function analyzeQuestion(raw: string): QuestionAnalysis {
     });
   }
   const ranked = [...scores.entries()].filter(([, s]) => s >= TOPIC_MIN).sort((a, b) => b[1] - a[1]);
+  // Kullanıcı geri bildirimi (04.12.2026): "Neden mutlu olamıyorum?", "Ona mesaj atmalı mıyım?" gibi kendine dönük sorular
+  // konu sözlüğüne takılmadığı için reddediliyordu. Konu yoksa ama soru kişinin kendisine dönükse genel alanla yorumlanır;
+  // gelecek ve başkasının zihni denetimi (K23-A) aşağıda yine uygulanır.
+  if (!ranked.length && SELF_DIRECTED.test(` ${text} `)) ranked.push(['genel', TOPIC_MIN]);
   // Konu bulunamasa da odak döner: rune menülerinde açılımın alanıyla yorumlanan sorularda (K36) soru merkezde kalır
   if (!ranked.length) return base('aciklama', { clarify: 'konu-yok', ...(() => { const odak = focusOf(` ${text} `); return odak.length ? { odak } : {}; })() });
   const top = ranked[0]![1];

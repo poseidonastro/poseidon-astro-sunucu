@@ -82,6 +82,17 @@ describe('Tarot uç noktaları', () => {
     const mind = (await post('/v1/tarot/acilim', { soru: 'Eski sevgilim ne düşünüyor?', acilim: 'tek' })).json();
     assert.equal(mind.analiz.aciklamaNedeni, 'zihin');
     assert.match(mind.mesaj, /ne düşündüğünü/);
+    // K126-B: soruya özel öneriler ve sorudan çıkan konu düğmeleri; öneriler eski sürümler için mesajda da var
+    const reconcile = (await post('/v1/tarot/acilim', { soru: 'Sevgilimle ne zaman barışacağım?', acilim: 'uc' })).json();
+    assert.equal(reconcile.yorum, undefined);
+    assert.equal(reconcile.oneriSorular.length, 3);
+    assert.equal(reconcile.oneriSorular[0], 'Sevgilimle barışmak için ben neye dikkat etmeliyim?');
+    assert.deepEqual(reconcile.konuSecenekleri, ['ayrilik-barisma', 'ask']);
+    assert.match(reconcile.mesajKisa, /olup olmayacağını ya da ne zaman olacağını tarotla yorumlamıyoruz/);
+    for (const q of reconcile.oneriSorular) assert.ok(reconcile.mesaj.includes(`• ${q}`), q);
+    const runeMind = (await post('/v1/rune/acilim', { soru: 'Eşim beni seviyor mu?', acilim: 'tek' })).json();
+    assert.match(runeMind.mesajKisa, /runelerle yorumlamıyoruz/);
+    assert.equal(runeMind.oneriSorular[0], 'Eşimle ilişkimde ben neye dikkat etmeliyim?');
     const given = (await post('/v1/tarot/yorumla', { soru: 'Barışacak mıyız?', acilim: 'tek', kartlar: [{ id: 'yildiz', ters: false }] })).json();
     assert.equal(given.yorum, undefined);
     // Mesajdaki örnek sorular gerçekten yorumlanabilir olmalı.

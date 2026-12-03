@@ -8,6 +8,7 @@ import { isPremium, premiumRequired } from '../billing/entitlements.ts';
 import { AREAS, loadRuneLibrary, loadTarotLibrary, SPREAD_MAX_CARDS, type TarotLibrary } from './content/tarot.ts';
 import { analyzeQuestion, NLU_VERSION, type QuestionAnalysis } from './nlu/analyze.ts';
 import { TOPICS } from './nlu/lexicon.ts';
+import { suggestQuestions, suggestTopics } from './nlu/suggest.ts';
 import { calendarDateIn, toIsoDate } from '../domain/full-date.ts';
 import { drawCards, drawCardsSeeded, ENGINE_VERSION, interpret, runeKnowledge, type Reading } from './tarot/engine.ts';
 import { loadSoulTexts, soulDrawPool, soulInfo, soulSection, type SoulInfo } from './tarot/soul-reading.ts';
@@ -50,6 +51,14 @@ export const SAFETY_MESSAGES = {
 export function messageFor(a: QuestionAnalysis, kind: 'tarot' | 'rune'): string {
   const key = a.status === 'aciklama' && (a.clarify === 'kehanet' || a.clarify === 'zihin') ? a.clarify : (a.status as 'destek' | 'yonlendirme' | 'aciklama');
   const m = SAFETY_MESSAGES[key];
+  return kind === 'rune' ? m.replace('tarotla', 'runelerle') : m;
+}
+
+/** K126-B: önerilerin üstündeki kısa açıklama (ilk cümle K23-A mesajlarıyla aynı). */
+export function suggestionLead(a: QuestionAnalysis, kind: 'tarot' | 'rune'): string {
+  const m = a.clarify === 'zihin'
+    ? 'Başka birinin ne düşündüğünü ya da hissettiğini tarotla yorumlamıyoruz; ama bu ilişkiyi kendi bakış açınızdan ele alabiliriz.'
+    : 'Bir şeyin olup olmayacağını ya da ne zaman olacağını tarotla yorumlamıyoruz; ama bu konudaki durumunuzu kendi bakış açınızdan ele alabiliriz.';
   return kind === 'rune' ? m.replace('tarotla', 'runelerle') : m;
 }
 
@@ -132,12 +141,28 @@ function registerDivination(app: FastifyInstance, deps: AuthDeps, kind: 'tarot' 
     };
   };
 
-  const notOk = (a: QuestionAnalysis) => ({
-    analiz: summary(a),
-    mesaj: messageFor(a, kind),
-    ...(a.status === 'aciklama' ? { konuSecenekleri: TOPICS } : {}),
-    surum: versions,
-  });
+  const notOk = (a: QuestionAnalysis) => {
+    // K126-B: gelecek ve başkasının zihni sorularında soruya özel öneriler ve sorudan çıkan konu düğmeleri
+    const oneriler = suggestQuestions(a);
+    if (oneriler.length) {
+      const kisa = suggestionLead(a, kind);
+      return {
+        analiz: summary(a),
+        // Eski uygulama sürümleri yalnız "mesaj"ı gösterir: öneriler metinde de yer alır
+        mesaj: [kisa, '', 'Şunlardan birini sorabilirsiniz:', ...oneriler.map((q) => `• ${q}`), '', 'Dilerseniz aşağıdan bir konu da seçebilirsiniz.'].join('\n'),
+        mesajKisa: kisa,
+        oneriSorular: oneriler,
+        konuSecenekleri: suggestTopics(a, TOPICS),
+        surum: versions,
+      };
+    }
+    return {
+      analiz: summary(a),
+      mesaj: messageFor(a, kind),
+      ...(a.status === 'aciklama' ? { konuSecenekleri: TOPICS } : {}),
+      surum: versions,
+    };
+  };
 
   // Kartları sunucu çeker (kriptografik rastgelelik) ve yorumlar.
   app.post(`/v1/${kind}/acilim`, async (request, reply) => {

@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { findOrCreateUser } from '../auth/users.ts';
 import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
-import { currentPlan, grantManual, grantManualPermanent, isPermanent, PERMANENT_UNTIL, revokeManual } from './entitlements.ts';
+import { currentPlan, grantManual, grantManualPermanent, isPermanent, PERMANENT_UNTIL, revokeManual, setPremiumPromo } from './entitlements.ts';
 
 describe('Premium hakları', () => {
   let db: Db;
@@ -45,6 +45,21 @@ describe('Premium hakları', () => {
     assert.equal(isPermanent(day(30)), false);
     assert.equal(await revokeManual(db, userId, day(101)), 1);
     assert.equal((await currentPlan(db, userId, day(102))).premium, false);
+  });
+
+  it('tanıtım dönemi: bitişe kadar herkes Premium, sonra ücretsiz; daha uzun kendi hakkı korunur', async () => {
+    const other = (await findOrCreateUser(db, { provider: 'email', subject: 'promo@example.com', email: 'promo@example.com', emailVerified: true })).userId;
+    const promoEnd = day(500);
+    setPremiumPromo(promoEnd);
+    try {
+      assert.deepEqual(await currentPlan(db, other, day(499)), { premium: true, premiumUntil: promoEnd.toISOString() });
+      assert.equal((await currentPlan(db, other, day(500))).premium, false);
+      await grantManual(db, other, 30, day(490));
+      assert.equal((await currentPlan(db, other, day(495))).premiumUntil, day(520).toISOString());
+    } finally {
+      setPremiumPromo(null);
+    }
+    assert.equal((await currentPlan(db, other, day(1000))).premium, false);
   });
 
   it('veritabanı kuralları: mağaza kaydı işlem kimliği ister, elle kayıt istemez; bitiş başlangıçtan sonra', async () => {

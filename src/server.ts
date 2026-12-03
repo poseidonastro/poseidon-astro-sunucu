@@ -10,12 +10,14 @@ import type { AuthDeps } from './auth/routes.ts';
 import { reviewLoginFromEnv } from './auth/review-login.ts';
 import type { StoreClients } from './billing/store-types.ts';
 import { createStoresFromConfig } from './billing/stores-config.ts';
+import { setPremiumPromo } from './billing/entitlements.ts';
 import { loadConfig, splitList } from './config.ts';
 import { createPgDb } from './db/pg.ts';
 import { legalContactFromConfig } from './privacy/legal-contact.ts';
 import { ephemerisVersion, initEphemeris } from './ephemeris/swiss.ts';
 
 const config = loadConfig();
+setPremiumPromo(config.PREMIUM_PROMO_UNTIL ?? null);
 // Yasal metinlerdeki adres/telefon (üretimde zorunlu; eksikse loadConfig zaten durdurur).
 const legalContact = legalContactFromConfig(config);
 const db = config.DATABASE_URL ? createPgDb(config.DATABASE_URL) : null;

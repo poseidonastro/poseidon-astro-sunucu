@@ -5,14 +5,25 @@ import type { Db } from '../db/types.ts';
 /** Kullanıcının şu anki planı. Premium: geçerli (başlamış, bitmemiş, geri alınmamış) en az bir hak kaydı var. */
 export type Plan = { readonly premium: boolean; readonly premiumUntil: string | null };
 
+/**
+ * Tanıtım dönemi (kullanıcı kararı 03.12.2026: App Store çıkışından 08.12.2026 sonuna kadar herkese Premium). Sunucu
+ * başlarken PREMIUM_PROMO_UNTIL ile ayarlanır; tarih geçince kendiliğinden etkisiz olur, hak kaydı yazılmaz.
+ */
+let promoUntil: Date | null = null;
+export function setPremiumPromo(until: Date | null): void {
+  promoUntil = until;
+}
+
 export async function currentPlan(db: Db, userId: string, now: Date): Promise<Plan> {
   const { rows } = await db.query<{ until: Date | string | null }>(
     `select max(expires_at) as until from entitlements
       where user_id = $1 and revoked_at is null and starts_at <= $2 and expires_at > $2`,
     [userId, now],
   );
-  const until = rows[0]?.until ?? null;
-  return until ? { premium: true, premiumUntil: new Date(until).toISOString() } : { premium: false, premiumUntil: null };
+  const own = rows[0]?.until ? new Date(rows[0].until) : null;
+  const promo = promoUntil && promoUntil > now ? promoUntil : null;
+  const until = own && promo ? (own > promo ? own : promo) : (own ?? promo);
+  return until ? { premium: true, premiumUntil: until.toISOString() } : { premium: false, premiumUntil: null };
 }
 
 export async function isPremium(db: Db, userId: string, now: Date): Promise<boolean> {

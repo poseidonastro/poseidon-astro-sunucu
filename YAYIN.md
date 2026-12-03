@@ -1,3 +1,3 @@
 # Yayın
 
-Canlı sunucuda çalışan sürüm: `d8d612dd6607` · yayın tarihi 2026-12-02 (UTC)
+Canlı sunucuda çalışan sürüm: `399db4fc1823` · yayın tarihi 2026-12-03 (UTC)

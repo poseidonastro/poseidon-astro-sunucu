@@ -270,11 +270,67 @@ export const ElementNitelikFile = z.object({
 }).strict();
 export type ElementNitelikLibrary = z.infer<typeof ElementNitelikFile>;
 
+
+/** İlerletilmiş Ay Döngüleri modülü (talimat 03.12.2026): faz, burç, ev, geçiş, açı, yönetici metinleri ve sentez kalıpları. */
+const MOON_PHASE_KEYS = ['yeni-ay', 'hilal', 'ilk-dordun', 'buyuyen-siskin', 'dolunay', 'kuculen-siskin', 'son-dordun', 'balzamik'] as const;
+const MOON_ASPECT_KEYS = ['conjunction', 'sextile', 'square', 'trine', 'opposition', 'semisextile', 'semisquare', 'sesquiquadrate', 'quincunx'] as const;
+const MOON_POINT_KEYS = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'chiron', 'northNode', 'southNode', 'ascendant', 'midheaven'] as const;
+export const ProgressedMoonFile = z.object({
+  aciklama: z.string(),
+  fazAd: keyed(MOON_PHASE_KEYS, S(4, 30)),
+  natalFaz: keyed(MOON_PHASE_KEYS, z.object({ ozet: S(20, 120), metin: S(150, 600) }).strict()),
+  ipFaz: keyed(MOON_PHASE_KEYS, z.object({ tema: S(10, 60), ozet: S(40, 200), metin: S(250, 800), guc: S(20, 120), golge: S(20, 120), gecis: S(60, 300), firsatCumle: S(60, 300), dikkatCumle: S(60, 300) }).strict()),
+  asama: z.object({ erken: S(40, 300), orta: S(30, 300), gec: S(40, 300) }).strict(),
+  karsilastirma: z.object({ ayni: S(60), 'buyuyen-buyuyen': S(60), 'kuculen-kuculen': S(60), 'buyuyen-kuculen': S(60), 'kuculen-buyuyen': S(60), not: S(40) }).strict(),
+  burc: keyed(ASTRO_SIGNS, z.object({ duygusal: S(150, 700), ihtiyac: S(10, 80), guc: S(10, 80), golge: S(10, 80), gecis: S(60, 300), firsatCumle: S(60, 300), dikkatCumle: S(60, 300) }).strict()),
+  natalEv: keyed(HOUSE_NUMBERS, z.object({ alan: S(10, 60), metin: S(120, 500), firsat: S(10, 80), zorluk: S(5, 80) }).strict()),
+  ipEv: keyed(HOUSE_NUMBERS, S(60, 300)),
+  evGecisi: keyed(HOUSE_NUMBERS, S(60, 300)),
+  aci: keyed(MOON_ASPECT_KEYS, z.object({ ad: S(3, 40), dogasi: S(10, 80) }).strict()),
+  gezegen: keyed(MOON_POINT_KEYS, z.object({ ad: S(2, 30), tema: S(5, 80) }).strict()),
+  asalet: z.object({ yonetim: S(40), yucelim: S(40), zarar: S(40), dusus: S(40), notr: S(40), not: S(40) }).strict(),
+  yonetici: keyed(['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'] as const, S(40, 300)),
+  kalip: z.record(z.string().regex(/^[a-zA-Z]+$/), S(10, 700)),
+  // Nihai kalite talimatı (03.12.2026) §12–§24: sentez, açı, dispozitör, gelişim dönemi ve genel değerlendirme metinleri
+  fazAnahtar: keyed(MOON_PHASE_KEYS, z.object({ ad: S(4, 30), ablatif: S(4, 30), datif: S(4, 30), natalEgilim: S(20, 120), ipIstek: S(15, 120) }).strict()),
+  fazIliski: keyed(['0', '1', '2', '3', '4', '5', '6', '7'] as const, S(150, 700)),
+  fazIliskiKisa: keyed(['0', '1', '2', '3', '4', '5', '6', '7'] as const, S(10, 100)),
+  evKisa: keyed(HOUSE_NUMBERS, S(10, 80)),
+  noktaAci: keyed(MOON_POINT_KEYS, z.object({ kavusum: S(60, 300), uyumlu: S(60, 300), gergin: S(60, 300), duygu: S(40, 300), firsat: S(40, 300), dikkat: S(40, 300) }).strict()),
+  aciDinamik: keyed(MOON_ASPECT_KEYS, S(60, 300)),
+  aciBaglam: z.object({ natal: S(40), ilerletilmis: S(40), yaklasan: S(20), tam: S(20), uzaklasan: S(20), minor: S(20), pencere: S(20), pencereAcik: S(20) }).strict(),
+  dispozitor: z.object({ yonetim: S(40), yucelim: S(40), zarar: S(40), dusus: S(40), notr: S(40), ev: S(40), evNatal: S(40), acilar: S(40), aciYok: S(40), ayIliski: S(20), ayIliskiYok: S(40), oglakOlumlu: S(40) }).strict(),
+  oncelik: z.object({
+    aciklama: z.string(),
+    faz: keyed(MOON_PHASE_KEYS, z.number().min(0).max(1000)),
+    burc: z.number().min(0), 'natal-ev': z.number().min(0), 'ip-ev': z.number().min(0),
+    aci: z.record(z.string(), z.number().min(0)), hedef: z.record(z.string(), z.number().min(0)),
+    yoneticiEk: z.number().min(0), pencereGun: z.number().min(1).max(90), devamGun: z.number().min(1), anaEsik: z.number().min(0),
+  }).strict(),
+  donem: z.object({ ana: S(10), eslik: S(10), yoneticiBag: S(40), ardindan: S(20), sentez: S(20), not: S(40), devam: S(10) }).strict(),
+  genel: z.object({ giris: S(20), iliski: S(20), duygu: S(20), alan: S(20), alanIp: S(10), ritimUyum: S(40), ritimFark: S(40), asama: S(10), yonetici: S(20), aci: S(20), aciYok: S(40), gelecek: S(20), donem: S(20), kapanis: S(40), dongu: S(40), natal: S(10), aciDinamik: S(3), sonraki: S(10), element: S(3), yoneticiAy: S(40), burcGecis: S(40) }).strict(),
+  alanCumle: z.object({ farkli: S(40), ayni: S(40), yalnizNatal: S(20) }).strict(),
+  asaletKisa: z.object({ yonetim: S(5), yucelim: S(5), zarar: S(5), dusus: S(5), notr: S(5) }).strict(),
+  kartBaslik: z.object({ ayni: S(5), farkli: S(5) }).strict(),
+  bilgi: z.object({ saatHassasiyeti: S(80) }).strict(),
+  elementDuygu: z.object({ ates: S(80), toprak: S(80), hava: S(80), su: S(80) }).strict(),
+  nitelikDuygu: z.object({ oncu: S(60), sabit: S(60), degisken: S(60) }).strict(),
+  sentez: z.object({ fazEv: S(40), burcEv: S(40), evGiris: S(10), ipEvAlan: S(20), ipEvFaz: S(40), acisal: S(40), oran: S(10), ayDispozitorEv: S(40), ayDispozitorIp: S(10), ayDispozitorAci: S(40), ayKendi: S(40), gucBirlesim: S(40), dikkatBirlesim: S(40), evSure: S(40), evSureIp: S(40), natalKaynak: S(30) }).strict(),
+  genelOneri: keyed(MOON_PHASE_KEYS, S(60, 300)),
+  elementGuc: z.object({ ates: S(80), toprak: S(80), hava: S(80), su: S(80) }).strict(),
+  elementDikkat: z.object({ ates: S(80), toprak: S(80), hava: S(80), su: S(80) }).strict(),
+  ipEvDerin: keyed(HOUSE_NUMBERS, S(60, 300)),
+  burcKarsilastirma: z.object({ ayni: S(60), ayniElement: S(60), farkli: S(60) }).strict(),
+}).strict();
+export type ProgressedMoonLibrary = z.infer<typeof ProgressedMoonFile>;
+
 export type AstroLibrary = {
   /** K97 ek metinleri; dosya yoksa null. */
   readonly natalEk: NatalEk | null;
   /** Element ve Nitelikler modülü (talimat 02.12.2026). */
   readonly elementNitelik: ElementNitelikLibrary;
+  /** İlerletilmiş Ay Döngüleri modülü (talimat 03.12.2026). */
+  readonly ilerletilmisAy: ProgressedMoonLibrary;
   readonly genelOzet: GenelOzetLibrary;
   readonly progressionText: z.infer<typeof ProgressionTextFile>;
   readonly solarReturnText: z.infer<typeof SolarReturnTextFile>;
@@ -314,6 +370,7 @@ export function astroTexts(lib: AstroLibrary): Array<{ where: string; text: stri
   walk('genel-ozet', lib.genelOzet);
   if (lib.natalEk) walk('natal-ek', lib.natalEk);
   walk('element-nitelik', lib.elementNitelik);
+  walk('ilerletilmis-ay', lib.ilerletilmisAy);
   return out;
 }
 
@@ -351,5 +408,6 @@ export function loadAstroLibrary(dir: URL = ASTRO_DIR): AstroLibrary {
   const genelOzet = read('genel-ozet.json', GenelOzetFile);
   const natalEk = existsSync(new URL('natal-ek.json', dir)) ? read('natal-ek.json', NatalEkFile) : null;
   const elementNitelik = read('element-nitelik.json', ElementNitelikFile);
-  return { natalEk, elementNitelik, genelOzet, progressionText, planetSign, planetHouse, ascendant, aspects, summary, transit, synastry, synastryText, solarReturn, solarReturnText, progression, version: hash.digest('hex').slice(0, 12) };
+  const ilerletilmisAy = read('ilerletilmis-ay.json', ProgressedMoonFile);
+  return { natalEk, elementNitelik, ilerletilmisAy, genelOzet, progressionText, planetSign, planetHouse, ascendant, aspects, summary, transit, synastry, synastryText, solarReturn, solarReturnText, progression, version: hash.digest('hex').slice(0, 12) };
 }

@@ -69,6 +69,7 @@ const MODULES: ReadonlyArray<readonly [string, string, ((r: FastifyRequest) => b
   ['/v1/profiles/:profileId/solar-return', 'solar-return'],
   ['/v1/profiles/:profileId/solar-return/karsilastirma', 'solar-return'],
   ['/v1/profiles/:profileId/progressions', 'progresyon'],
+  ['/v1/profiles/:profileId/progressions/ay', 'progresyon'],
   ['/v1/profiles/:profileId/gunluk', 'gunluk-astroloji'],
   ['/v1/tarot/yorumla', 'tarot'],
   ['/v1/rune/yorumla', 'rune'],

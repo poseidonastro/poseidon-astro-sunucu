@@ -1,4 +1,4 @@
-import { bodyPosition } from '../ephemeris/swiss.ts';
+import { bodyPosition, ut1OffsetMs } from '../ephemeris/swiss.ts';
 import { findAspects, type Aspect, type AspectPoint } from './aspects.ts';
 import { chartAt, type ChartAt, type NatalChart, type NodeType } from './natal.ts';
 import type { HouseSystem } from '../ephemeris/swiss.ts';
@@ -16,6 +16,19 @@ const settingsOf = (natal: NatalChart, s: ChartSettings) => ({
 const DAY_MS = 86_400_000;
 /** Tropikal yıl (gün) · ikincil progresyonda "bir gün = bir yıl" ölçeği. */
 export const TROPICAL_YEAR_DAYS = 365.242189;
+/**
+ * İkincil progresyon zaman eşlemesi, sürekli zaman ölçeğinde (UT1): t' = t₀ + (t − t₀) × k (k = 1/365,242189 ileri, 365,242189 geri).
+ * Girdi ve çıktı UTC ms'dir; oran işlemi UT1'de yapılır. Unix zamanı artık saniyeleri saymadığından, doğum ile ilerletilmiş an
+ * arasına artık saniye girdiğinde UTC aritmetiği ilerletilmiş anı ~1 sn kaydırıyor, olay saatlerini ~6 dk değiştiriyordu
+ * (doğrulanmış hata, nihai kalite talimatı §3/§6, 03.12.2026; bağımsız betik scripts/ay-dogrulama.ts).
+ */
+export function progressMs(birthUtcMs: number, utcMs: number, k: number): number {
+  const toUt1 = (u: number) => u + ut1OffsetMs(u);
+  const b = toUt1(birthUtcMs), target = b + (toUt1(utcMs) - b) * k;
+  let u = target - ut1OffsetMs(target);
+  u = target - ut1OffsetMs(u);
+  return u;
+}
 /** Efemeris veri dosyalarının kapsamı (ephe/README.md). */
 export const MIN_YEAR = 1800;
 export const MAX_YEAR = 2399;
@@ -149,7 +162,7 @@ export function progressions(natal: NatalChart, at: Date, birthLatitude: number 
   if (!(ageDays >= 0)) throw new ReturnRangeError('Tarih doğumdan önce olamaz.');
   if (at.getUTCFullYear() > MAX_YEAR) throw new ReturnRangeError(`Tarih en fazla ${MAX_YEAR} olabilir.`);
   const ageYears = ageDays / TROPICAL_YEAR_DAYS;
-  const progressedUtc = new Date(birth.getTime() + ageYears * DAY_MS);
+  const progressedUtc = new Date(progressMs(birth.getTime(), at.getTime(), 1 / TROPICAL_YEAR_DAYS));
   const prog = chartAt(progressedUtc, null, { nodeType: settingsOf(natal, settings).nodeType });
 
   const pts: AspectPoint[] = [

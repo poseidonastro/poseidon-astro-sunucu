@@ -99,4 +99,24 @@ describe('İlerletilmiş Haritalar yorum motoru', () => {
     assert.doesNotMatch(Object.values(reading.noktalar).join(' '), /evinde ilerliyor/);
     assert.ok(reading.bolumler.every((b) => b.metinler.length));
   });
+  it('K-AY2: saat dilimi verilince "Önemli Değişimler" tarihleri olayın yerel günüdür; verilmezse UTC günü', () => {
+    const c = CASES[0];
+    const r = computeNatal({ birthDate: c.birthDate, birthTime: c.birthTime, ...ISTANBUL });
+    assert.ok(r.ok);
+    const at = new Date(`${c.at}T12:00:00Z`);
+    const opts = { birthLatitude: ISTANBUL.latitude, solarArc: 'gercek', axisMethod: 'gunes-ra-arki' } as const;
+    const inp = { state: progressedState(r.chart, at, opts), ay: progressedMoon(r.chart, at, opts), acilar: progressionAspects(r.chart, at, opts), olaylar: progressionTimeline(r.chart, at, new Date(at.getTime() + 3 * 365.25 * 86_400_000), opts) };
+    const ddmmyyyy = (t: string) => `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`;
+    const heads = (tz?: string) => interpretProgressionPeriod(lib, r.chart, { ...inp, ...(tz ? { timeZone: tz } : {}) }).bolumler.find((b) => b.id === 'degisimler')!.metinler.map((m) => m.slice(0, 10));
+    const evs = inp.olaylar.filter((e) => !e.yaklasik && e.tarih >= inp.state.tarih).slice(0, 10);
+    assert.ok(evs.length >= 3);
+    // UTC+14: öğleden sonra (UTC) olan her olay yerel olarak ertesi güne düşer
+    const kiri = heads('Pacific/Kiritimati'), utc = heads();
+    evs.forEach((e, i) => {
+      assert.equal(utc[i], ddmmyyyy(e.tarih));
+      assert.equal(kiri[i], ddmmyyyy(new Date(Date.parse(e.tarih) + 14 * 3_600_000).toISOString()));
+    });
+    assert.ok(evs.some((e) => new Date(e.tarih).getUTCHours() >= 10), 'örnekte gün değiştiren olay var');
+    assert.notDeepEqual(kiri, utc);
+  });
 });

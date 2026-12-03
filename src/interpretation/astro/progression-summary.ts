@@ -17,7 +17,7 @@ const NAME: Record<string, string> = {
 const SIGN_TR: Record<string, string> = {
   aries: 'Koç', taurus: 'Boğa', gemini: 'İkizler', cancer: 'Yengeç', leo: 'Aslan', virgo: 'Başak', libra: 'Terazi', scorpio: 'Akrep', sagittarius: 'Yay', capricorn: 'Oğlak', aquarius: 'Kova', pisces: 'Balık',
 };
-const PHASE_TR: Record<string, string> = { 'yeni-ay': 'Yeni Ay', hilal: 'Hilal', 'ilk-dordun': 'İlk Dördün', 'buyuyen-siskin': 'Büyüyen Şişkin', dolunay: 'Dolunay', 'kuculen-siskin': 'Küçülen Şişkin', 'son-dordun': 'Son Dördün', balzamik: 'Balzamik' };
+const PHASE_TR: Record<string, string> = { 'yeni-ay': 'Yeni Ay', hilal: 'Büyüyen Hilal', 'ilk-dordun': 'İlk Dördün', 'buyuyen-siskin': 'Büyüyen Şişkin Ay', dolunay: 'Dolunay', 'kuculen-siskin': 'Küçülen Şişkin Ay', 'son-dordun': 'Son Dördün', balzamik: 'Balzamik Ay' };
 const ACI_ADI: Record<string, string> = { conjunction: 'kavuşumu', opposition: 'karşıtlığı', square: 'karesi', trine: 'üçgeni', sextile: 'altmışlığı', semisquare: 'yarım karesi', sesquiquadrate: 'bir buçuk karesi', quincunx: 'yüz elli derece açısı' };
 /** Belirtme (tamlayan) hâli: "karenin kesinleşmesi". */
 /** Yalın açı adı ("… arasındaki kare"); iyelikli biçim (ACI_ADI) tireli yapıda ("Ay–Güneş karesi"). */

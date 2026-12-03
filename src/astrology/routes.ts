@@ -17,6 +17,8 @@ import { loadCompositeTexts } from '../interpretation/content/composite-content.
 import { computeComposite } from './composite.ts';
 import { interpretProgressions, interpretSolarReturn, interpretTransits } from '../interpretation/astro/periodic-readings.ts';
 import { interpretProgressionPeriod } from '../interpretation/astro/progression-reading.ts';
+import { describeEvents, interpretProgressedMoon } from '../interpretation/astro/progressed-moon-reading.ts';
+import { localStamp, moonAspects, moonCycle, moonEvents } from './progressed-moon-cycle.ts';
 import { chartAt, computeNatal, type NatalResult, type NodeType } from './natal.ts';
 import { effectiveSettings, saveSettings, savedSettings, type EffectiveSettings } from './calc-settings.ts';
 import { explainEvent, loadDailyContent } from './daily-personal.ts';
@@ -29,7 +31,7 @@ import { checkDaily, sanitizeDaily } from '../interpretation/astro/daily-check.t
 import { generalPersonalDiffers, loadSignContent, weeklySignReading } from './sign-weekly.ts';
 import { houseOf, SIGNS, type Sign } from './zodiac.ts';
 import { DECLINATION_METHOD, declinationAspects } from './declinations.ts';
-import { STRENGTH_METHOD } from './dignities.ts';
+import { rulerOf, STRENGTH_METHOD } from './dignities.ts';
 import { MOTION_METHOD } from './motion.ts';
 import { ADVANCED_METHOD, midpoints, moonPhase, partOfFortune } from './advanced.ts';
 import { asteroids, bigThree, chartRuler, dispositors, elementsAndModalities, FIXED_STAR_METHOD, fixedStars, FORMATION_METHOD, houseDistributions, houseRulers, nodesAndLilith, planetStrengths } from './natal-details.ts';
@@ -40,7 +42,7 @@ import { calendarDateIn, toIsoDate } from '../domain/full-date.ts';
 import { MAX_YEAR, MIN_YEAR, natalSolarAspects, progressions, ReturnRangeError, solarReturn } from './returns.ts';
 import { solarReturnDetails, srCalcInfo, SR_DETAILS_VERSION } from './solar-return-details.ts';
 import { solarReturnTimeline } from './solar-return-timeline.ts';
-import { METHOD_TEXT, PROGRESSION_ENGINE_VERSION, progressedMoon, progressedState, progressionAspects, progressionTimeline, solarArcState } from './progression-engine.ts';
+import { aspectOrbWindow, METHOD_TEXT, PROGRESSION_ENGINE_VERSION, progressedMoon, progressedState, progressionAspects, progressionTimeline, solarArcState } from './progression-engine.ts';
 import { MOON_CAL_MAX_YEAR, MOON_CAL_MIN_YEAR, moonCalendar } from './moon-calendar.ts';
 import { planetaryHours } from './planetary-hours.ts';
 import { SKY_MAX_YEAR, SKY_MIN_YEAR } from './sky.ts';
@@ -94,6 +96,16 @@ const ProgressionQuery = z.object({
   bitis: z.iso.date().optional(),
   ambiguousChoice: AMBIGUOUS,
 }).strict();
+const MoonQuery = z.object({
+  date: z.iso.date().optional(),
+  aralik: z.enum(['1', '3', '5', '10']).optional(),
+  ark: z.enum(['gercek', 'naibod']).optional(),
+  eksen: z.enum(['gunes-ra-arki', 'naibod-ra']).optional(),
+  ambiguousChoice: AMBIGUOUS,
+}).strict();
+/** İlerletilmiş Ay modülü yanıt önbelleği (talimat §12: uzun aralıklar). Anahtar hesap girdilerinden; profil değişince anahtar değişir. */
+const MOON_CACHE = new Map<string, unknown>();
+const MOON_CACHE_MAX = 300;
 const SynastryQuery = z.object({ a: z.uuid(), b: z.uuid(), iliski: z.enum(RELATIONS as [Relation, ...Relation[]]).optional() }).strict();
 const SkyQuery = z.object({ date: z.iso.date().optional(), timeZone: z.string().max(64).optional() }).strict();
 const MoonCalendarQuery = z
@@ -166,6 +178,10 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
       }
     };
   });
+
+  /** Gösterim saat dilimi (yalnız sunum; hesap UTC): yaşadığı yer, yoksa doğum yeri, o da yoksa Türkiye. */
+  const displayTimeZone = (l: { readonly residence?: { readonly timeZone: string } | null; readonly timeZone?: string | null }) =>
+    l.residence?.timeZone ?? (l.timeZone && l.timeZone !== 'UTC' ? l.timeZone : 'Europe/Istanbul');
 
   /** Oturum + sahiplik + doğum verisi → doğum haritası. Hata durumunda yanıtı gönderip null döner. */
   async function loadNatal(
@@ -621,8 +637,10 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
       if (q.baslangic && q.baslangic < birthLocal) return reply.status(422).send({ error: 'RANGE_INVALID', message: 'Zaman çizelgesi doğumdan önce başlayamaz.' });
       const state = progressedState(natal, at, opts);
       const moon = progressedMoon(natal, at, opts);
+      // K-AY2 (03.12.2026): istemci tarihleri bu saat diliminde gösterir (hesap UTC; eski istemciler alanı yok sayar)
+      const tz = displayTimeZone(loaded);
       const ilerletim = {
-        surum: PROGRESSION_ENGINE_VERSION,
+        surum: PROGRESSION_ENGINE_VERSION, saatDilimi: tz,
         yontem: { ...state.yontem, solarArk: METHOD_TEXT.solarArk[opts.solarArc], ...(state.eksenler ? { eksenAciklama: state.eksenler.aciklama } : {}) },
         tarih: state.tarih, ilerletilmisAn: state.ilerletilmisAn, yas: state.yas,
         noktalar: state.noktalar, eksenler: state.eksenler, uyarilar: state.uyarilar,
@@ -647,10 +665,119 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
           ay: moon,
           acilar,
           zamanCizelgesi: { baslangic: from.toISOString(), bitis: to.toISOString(), olaylar },
-          okuma: { ...interpretProgressionPeriod(astro, natal, { state, ay: moon, acilar, olaylar: yorumOlaylari, sa: ilerletim.solarArk[opts.solarArc] }, loaded.ayarlar.rulerSystem), ...(ozet.rapor ? { genelOzet: ozet.rapor } : {}) },
+          okuma: { ...interpretProgressionPeriod(astro, natal, { state, ay: moon, acilar, olaylar: yorumOlaylari, sa: ilerletim.solarArk[opts.solarArc], timeZone: tz }, loaded.ayarlar.rulerSystem), ...(ozet.rapor ? { genelOzet: ozet.rapor } : {}) },
         },
         kilitli: [],
       };
+    } catch (err) {
+      if (err instanceof RangeError) return reply.status(422).send({ error: 'RANGE_INVALID', message: err.message });
+      throw err;
+    }
+  });
+
+  // İlerletilmiş Ay Döngüleri modülü (talimat 03.12.2026): faz döngüsü, natal/İP faz karşılaştırması, faz tarihleri, ~30 yıllık
+  // kişisel döngü, kurallı yorum, Ay açıları, Ay olayları (1/3/5/10 yıl). Mevcut motor değişmez; bu uç ek bir görünümdür.
+  // Ücretsiz: çember, İP Ay ve İP Güneş konumu, faz, hesaplama bilgileri (önceki K53-A sınırı). Diğerleri Premium.
+  app.get<{ Params: { profileId: string } }>('/v1/profiles/:profileId/progressions/ay', async (request, reply) => {
+    const query = MoonQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const loaded = await loadNatal(request, reply, query.data.ambiguousChoice);
+    if (!loaded) return reply;
+    const q = query.data;
+    const at = q.date ? new Date(`${q.date}T12:00:00Z`) : deps.now();
+    try {
+      const place = await birthLocation(request.params.profileId);
+      const natal = loaded.result.chart;
+      if (!(at.getTime() >= Date.parse(natal.utc))) return reply.status(422).send({ error: 'RANGE_INVALID', message: 'Tarih doğumdan önce olamaz.' });
+      const opts = { birthLatitude: place ? place.latitude : null, houseSystem: loaded.ayarlar.houseSystem, nodeType: loaded.ayarlar.node, solarArc: q.ark ?? 'gercek', axisMethod: q.eksen ?? 'gunes-ra-arki' } as const;
+      // Gösterim saat dilimi: yaşadığı yer, yoksa doğum yeri, o da yoksa Türkiye (yalnız sunum; hesap UTC)
+      const tz = displayTimeZone(loaded);
+      const isPremium = await premium(loaded.userId);
+      const years = Number(q.aralik ?? '3');
+      const key = JSON.stringify([natal.utc, natal.timeKnown, place, opts, at.toISOString().slice(0, 10), years, loaded.ayarlar.rulerSystem, tz, isPremium, astro.version]);
+      const hit = MOON_CACHE.get(key);
+      if (hit) { MOON_CACHE.delete(key); MOON_CACHE.set(key, hit); return hit; }
+      const L = astro.ilerletilmisAy;
+      const state = progressedState(natal, at, opts);
+      const cycle = moonCycle(natal, at);
+      const moon = progressedMoon(natal, at, opts);
+      const yontem = {
+        gezegen: 'Sekonder (ikincil) progresyon',
+        anahtar: '1 gün = 1 yıl (1 efemeris günü = 1 tropikal yıl, 365,242189 gün)',
+        fazAcisi: 'Faz açısı = (İlerletilmiş Ay boylamı − İlerletilmiş Güneş boylamı + 360) mod 360; 45°\'lik sekiz faz',
+        ev: state.eksenler ? state.eksenler.aciklama : 'İlerletilmiş evler hesaplanamadı (doğum saati ya da yeri yok).',
+        evSistemi: state.eksenler?.evSistemi ?? natal.houses?.used ?? null,
+        zodyak: 'Tropikal zodyak',
+        efemeris: `Swiss Ephemeris ${natal.engine.swissEphemeris}`,
+        efemerisYontemi: 'Swiss Ephemeris veri dosyaları (SEFLG_SWIEPH; sepl/semo/seas). Dosya yoksa hesap durur; Moshier yöntemine sessiz geçiş yapılmaz.',
+        zamanOlcegi: 'Doğum anı UTC → UT1 (artık saniyeler ve ΔT Swiss Ephemeris ile); ilerletme oranı UT1 ölçeğinde, gezegen konumları swe_calc_ut ile görünür konum.',
+        kokBulma: 'Faz, burç, ev ve açı anları örnekleme + ikiye bölme ile 0,5 saniye toleransla bulunur; ara hesaplarda yuvarlama yapılmaz.',
+        orb: '1° (bütün açı türleri için)',
+        acilar: 'Majör: kavuşum, sekstil, kare, üçgen, karşıt. Minör: yarım sekstil, yarım kare, bir buçuk kare (sesquiquadrate), quincunx (150°).',
+        fazModeli: 'Sekiz faz, her biri 45°: Yeni Ay 0°, Büyüyen Hilal 45°, İlk Dördün 90°, Büyüyen Şişkin Ay 135°, Dolunay 180°, Küçülen Şişkin Ay 225°, Son Dördün 270°, Balzamik Ay 315°.',
+        yonetici: loaded.ayarlar.rulerSystem === 'traditional' ? 'Klasik yöneticilik' : 'Modern yöneticilik',
+        saatHassasiyeti: L.bilgi.saatHassasiyeti,
+        saatDilimi: `Tarihler ${localStamp(at.toISOString(), tz).etiket.replace(/ \(.*\)$/, '')} ile gösterilir; hesap UTC'dedir. Ofset her olayın kendi tarihindeki gerçek ofsettir (yaz saati dahil).`,
+      };
+      const fazlar = (Object.keys(L.fazAd) as Array<keyof typeof L.fazAd>).map((f, i) => ({ faz: f, ad: L.fazAd[f], baslangic: i * 45, bitis: (i + 1) * 45, aciklama: L.ipFaz[f].ozet }));
+      const ip = { gunes: cycle.ilerletilmis.gunes, ay: { ...cycle.ilerletilmis.ay, natalEv: moon.natalEv, ipEv: moon.ipEv }, fazAcisi: cycle.ilerletilmis.fazAcisi, faz: cycle.ilerletilmis.faz, fazAd: L.fazAd[cycle.ilerletilmis.faz] };
+      const base = {
+        surum: 'ilerletilmis-ay-2', tarih: at.toISOString(), yas: state.yas, saatDilimi: tz, yaklasik: !natal.timeKnown,
+        yontem, fazlar, ilerletilmis: { ...ip, ozet: L.ipFaz[ip.faz].ozet, tema: L.ipFaz[ip.faz].tema }, acisalIlerleme: cycle.acisalIlerleme, uyarilar: state.uyarilar,
+      };
+      let out: unknown;
+      if (!isPremium) {
+        out = { ...base, kilitli: ['karsilastirma', 'faz-tarihleri', 'dongu', 'analiz', 'acilar', 'olaylar'] };
+      } else {
+        const approx = !natal.timeKnown;
+        const st = (iso: string) => ({ iso, ...localStamp(iso, tz) });
+        // Açıların gerçek 1° orb penceresi (kesinleşmeye en yakın an çevresinde; gerçek hareketten)
+        const aspects = moonAspects(natal, at, opts, state).map((a) => {
+          if (approx || !a.kesinlesme.length) return a;
+          const ex = [...a.kesinlesme].sort((x, y) => Math.abs(Date.parse(x) - at.getTime()) - Math.abs(Date.parse(y) - at.getTime()))[0]!;
+          const w = aspectOrbWindow(natal, 'moon', a.hedef, a.hedefHarita === 'natal' ? 'natal' : 'ip', a.angle, Date.parse(ex), opts, 1);
+          return { ...a, orbBas: w.bas === null ? null : new Date(w.bas).toISOString(), orbBitis: w.bitis === null ? null : new Date(w.bitis).toISOString() };
+        });
+        // Dispozitör: Ay burcunun yöneticisinin İP açıları
+        const ruler = rulerOf(cycle.ilerletilmis.ay.sign, loaded.ayarlar.rulerSystem);
+        const rulerAspects = ruler === 'moon' ? [] : progressionAspects(natal, at, opts).filter((x) => (x.grup === 'ip-natal' || x.grup === 'ip-ip') && (x.a === ruler || x.b === ruler)).sort((x, y) => x.orb - y.orb);
+        const upcoming = moonEvents(natal, at, new Date(at.getTime() + 3 * 365.2422 * 86_400_000), opts);
+        const range = years === 3 ? upcoming : moonEvents(natal, at, new Date(at.getTime() + years * 365.2422 * 86_400_000), opts);
+        const okuma = interpretProgressedMoon(astro, { natal, at, cycle, moon, state, aspects, rulerAspects, upcoming, rulerSystem: loaded.ayarlar.rulerSystem, timeZone: tz, orb: 1 });
+        const nf = cycle.natal.faz;
+        out = {
+          ...base,
+          natal: { ...cycle.natal, fazAd: L.fazAd[nf], ozet: L.natalFaz[nf].ozet },
+          kombinasyon: okuma.kombinasyon,
+          mevcutFaz: { ...cycle.mevcut, fazAd: L.fazAd[cycle.mevcut.faz], bas: st(cycle.mevcut.bas), bitis: st(cycle.mevcut.bitis) },
+          sonrakiFaz: { faz: cycle.sonraki.faz, fazAd: L.fazAd[cycle.sonraki.faz], bas: st(cycle.sonraki.bas) },
+          dongu: cycle.dongu.map((d) => ({ ...d, fazAd: L.fazAd[d.faz], tema: L.ipFaz[d.faz].tema, bas: st(d.bas), bitis: st(d.bitis) })),
+          donguBaslangic: st(cycle.donguBaslangic), sonrakiDonguBaslangic: st(cycle.sonrakiDonguBaslangic),
+          gecisler: {
+            oncekiBurc: moon.oncekiBurcGecisi ? st(moon.oncekiBurcGecisi) : null,
+            sonrakiBurc: moon.sonrakiBurcGecisi ? { ...st(moon.sonrakiBurcGecisi.tarih), burc: moon.sonrakiBurcGecisi.burc } : null,
+            oncekiNatalEv: moon.oncekiNatalEvGecisi ? st(moon.oncekiNatalEvGecisi) : null,
+            sonrakiNatalEv: moon.sonrakiNatalEvGecisi ? { ...st(moon.sonrakiNatalEvGecisi.tarih), ev: moon.sonrakiNatalEvGecisi.ev } : null,
+            oncekiIpEv: moon.oncekiIpEvGecisi ? st(moon.oncekiIpEvGecisi) : null,
+            sonrakiIpEv: moon.sonrakiIpEvGecisi ? { ...st(moon.sonrakiIpEvGecisi.tarih), ev: moon.sonrakiIpEvGecisi.ev } : null,
+          },
+          acilar: {
+            orb: 1, kontrolEdilen: { majör: ['Kavuşum', 'Sekstil', 'Kare', 'Üçgen', 'Karşıt'], minör: ['Yarım sekstil', 'Yarım kare', 'Bir buçuk kare (sesquiquadrate)', 'Quincunx (150°)'] },
+            liste: aspects.map((a) => {
+              const k = `${a.grup}:${a.hedef}:${a.type}`;
+              const w = a as { orbBas?: string | null; orbBitis?: string | null };
+              return { ...a, ad: L.aci[a.type as keyof typeof L.aci].ad, hedefAd: L.gezegen[a.hedef as keyof typeof L.gezegen]?.ad ?? a.hedef, kesinlesmeYerel: approx ? [] : a.kesinlesme.map(st), orbBasYerel: w.orbBas ? st(w.orbBas) : null, orbBitisYerel: w.orbBitis ? st(w.orbBitis) : null, yorum: okuma.aciYorumlari[k] ?? '', detay: okuma.aciDetaylari[k] ?? [] };
+            }),
+            bosMetin: aspects.length ? null : L.kalip.aciYok!.replace('{orb}', '1°'),
+          },
+          olaylar: { aralikYil: years, bas: at.toISOString(), bitis: new Date(at.getTime() + years * 365.2422 * 86_400_000).toISOString(), liste: describeEvents(astro, range, natal, tz) },
+          analiz: okuma,
+          kilitli: [],
+        };
+      }
+      MOON_CACHE.set(key, out);
+      if (MOON_CACHE.size > MOON_CACHE_MAX) MOON_CACHE.delete(MOON_CACHE.keys().next().value!);
+      return out;
     } catch (err) {
       if (err instanceof RangeError) return reply.status(422).send({ error: 'RANGE_INVALID', message: err.message });
       throw err;

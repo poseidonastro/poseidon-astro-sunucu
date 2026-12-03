@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 
-import { bodyPosition, initEphemeris } from '../ephemeris/swiss.ts';
+import { bodyPosition, initEphemeris, ut1OffsetMs } from '../ephemeris/swiss.ts';
 import { separation } from './aspects.ts';
 import { computeNatal, type NatalChart } from './natal.ts';
 import {
@@ -57,9 +57,14 @@ describe('İlerletilmiş Haritalar motoru', () => {
     const n = sirac();
     const prog = Date.UTC(2014, 0, 1, 13, 40);
     const real = toReal(n, prog);
-    assert.ok(Math.abs(real - (Date.parse(n.utc) + 0.5 * TROPICAL_YEAR_DAYS * 86_400_000)) < 1);
+    // Oran UT1'de: (gerçek − doğum) = (ilerletilmiş − doğum) × 365,242189, iki fark da UT1 ölçeğinde
+    // (UTC farkı aradaki artık saniyeler ve UT1−UTC değişimi kadar ayrışır)
+    const ut1 = (ms: number) => ms + ut1OffsetMs(ms);
+    const b = ut1(Date.parse(n.utc));
+    assert.ok(Math.abs(ut1(real) - (b + (ut1(prog) - b) * TROPICAL_YEAR_DAYS)) < 2);
+    assert.ok(Math.abs(real - (Date.parse(n.utc) + 0.5 * TROPICAL_YEAR_DAYS * 86_400_000)) < 2_000); // ≈ yarım yıl
     assert.ok(Math.abs(toProgressed(n, real) - prog) < 1);
-    assert.ok(Math.abs(ageYears(n, real) - 0.5) < 1e-12);
+    assert.ok(Math.abs(ageYears(n, real) - 0.5) < 1e-7); // gösterim yaşı UTC ms ile; UT1 eşlemesinden en çok birkaç sn ayrışır
     const s = progressedState(n, new Date(real), OPTS);
     assert.ok(dd(s.noktalar.find((p) => p.key === 'sun')!.longitude, JPL.sun1340) < 0.2 * ARC, 'İP Güneş');
     assert.ok(dd(s.noktalar.find((p) => p.key === 'moon')!.longitude, JPL.moon1340) < 0.2 * ARC, 'İP Ay');
@@ -67,6 +72,21 @@ describe('İlerletilmiş Haritalar motoru', () => {
     const m = progressedMoon(n, new Date(real), OPTS);
     assert.ok(Math.abs(m.uzanim - (JPL.moon1340 - JPL.sun1340)) < 1 * ARC);
     assert.equal(m.faz, 'yeni-ay');
+  });
+
+  it('artık saniye: doğum ile ilerletilmiş an arasına giren artık saniye olay saatini kaydırmaz (UT1 aritmetiği)', () => {
+    // Kurgusal doğum: 1998-12-31 artık saniyesinden 21 gün önce; 2023 başında ilerletilmiş an 1999'a düşer
+    const n = { utc: '1998-12-10T12:00:00.000Z' } as NatalChart;
+    const b = Date.parse(n.utc), real = Date.UTC(2023, 0, 1);
+    const prog = toProgressed(n, real);
+    const naive = b + (real - b) / TROPICAL_YEAR_DAYS; // eski Unix ms aritmetiği
+    assert.ok(new Date(prog).getUTCFullYear() === 1999);
+    // UTC'de ilerletilmiş an ~1 sn erken (artık saniye) olmalı; eski hesap bunu kaçırıyordu
+    assert.ok(Math.abs(prog - naive + 1000) < 60, `fark ${prog - naive} ms`);
+    // Eski hesap gerçek ölçekte ~6 dakikalık kaymaya karşılık gelir
+    assert.ok(Math.abs((toReal(n, naive) - real) / 1000 - 365) < 25);
+    // Gidiş-dönüş
+    assert.ok(Math.abs(toReal(n, prog) - real) < 400);
   });
 
   it('C · solar ark: gerçek (JPL İP Güneş − natal Güneş) ve Naibod (0,98564733°/yıl) ayrı; yönlendirilmiş noktalar natal + ark', () => {

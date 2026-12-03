@@ -1,7 +1,7 @@
 import { bodyPosition, housesFromMidheaven, obliquity, type Body, type HouseSystem } from '../ephemeris/swiss.ts';
 import { applyingOf, MAJOR_ASPECTS, MINOR_ASPECTS, separation, type AspectType } from './aspects.ts';
 import type { NatalChart, NodeType } from './natal.ts';
-import { PROGRESSION_ORB, TROPICAL_YEAR_DAYS } from './returns.ts';
+import { progressMs, PROGRESSION_ORB, TROPICAL_YEAR_DAYS } from './returns.ts';
 import { houseOf, zodiacOf, type Sign } from './zodiac.ts';
 
 /**
@@ -62,19 +62,33 @@ type PointKey = (typeof TABLE_POINTS)[number] | 'southNode' | 'lilith' | 'ascend
 const norm = (x: number) => ((x % 360) + 360) % 360;
 const signedDiff = (x: number) => ((((x % 360) + 540) % 360) - 180);
 const raOf = (lon: number, eps: number) => norm(Math.atan2(Math.sin(lon * R) * Math.cos(eps * R), Math.cos(lon * R)) / R);
+/** Enlemli cismin sağ açıklığı (Güneş'in ekliptik enlemi < 1″ ama RA arkında ihmal edilmez; nihai kalite §10, 03.12.2026). */
+const raOfBody = (lon: number, lat: number, eps: number) =>
+  norm(Math.atan2(Math.sin(lon * R) * Math.cos(eps * R) - Math.tan(lat * R) * Math.sin(eps * R), Math.cos(lon * R)) / R);
+const sunRa = (ms: number, eps: number) => { const p = bodyPosition(new Date(ms), 'sun'); return raOfBody(p.longitude, p.latitude, eps); };
 const lonOfRa = (ra: number, eps: number) => norm(Math.atan2(Math.sin(ra * R), Math.cos(ra * R) * Math.cos(eps * R)) / R);
 
 // ---------- Zaman dönüşümü ----------
+/**
+ * İkincil progresyon sürekli zaman ölçeğinde (UT1) yapılır: JD_p = JD_doğum + (JD_hedef − JD_doğum) / 365,242189.
+ * Doğrulanmış hata düzeltmesi (nihai kalite talimatı §3, §6; 03.12.2026): önceden aritmetik Unix zamanında (UTC, artık
+ * saniyesiz) yapılıyordu; doğum ile ilerletilmiş an arasına bir artık saniye girdiğinde ilerletilmiş an ~1 sn kayıyor,
+ * bu da olay saatlerini gerçek zamanda ~6 dakika kaydırıyordu (bağımsız betik: scripts/ay-dogrulama.ts). Girdi ve çıktı yine
+ * UTC ms'dir; yalnız aradaki oran işlemi UT1'de yapılır. Artık saniye anındaki ±1 sn belirsizlik gerçek ölçekte önemsizdir.
+ */
 /** Gerçek tarih (ms) → ilerletilmiş an (ms). */
 export function toProgressed(natal: NatalChart, realMs: number): number {
-  const b = Date.parse(natal.utc);
-  return b + (realMs - b) / TROPICAL_YEAR_DAYS;
+  return progressMs(Date.parse(natal.utc), realMs, 1 / TROPICAL_YEAR_DAYS);
 }
 /** İlerletilmiş an (ms) → gerçek tarih (ms). */
 export function toReal(natal: NatalChart, progressedMs: number): number {
-  const b = Date.parse(natal.utc);
-  return b + (progressedMs - b) * TROPICAL_YEAR_DAYS;
+  return progressMs(Date.parse(natal.utc), progressedMs, TROPICAL_YEAR_DAYS);
 }
+/**
+ * Olay kök bulma toleransı (gerçek zaman, ms). İkiye bölme aralığı bu değere inince orta nokta döner: sayısal hata ≤ 250 ms.
+ * Önceden 60 sn idi (hata ≤ 30 sn). İlerletilmiş an ms tamsayısına yuvarlandığı için (Date) gerçek ölçekteki taban ~0,37 sn'dir.
+ */
+export const ROOT_TOL_MS = 500;
 export const ageYears = (natal: NatalChart, realMs: number) => (realMs - Date.parse(natal.utc)) / DAY / TROPICAL_YEAR_DAYS;
 
 // ---------- Konumlar ----------
@@ -105,8 +119,10 @@ export function progressedHouses(
   let arc: number;
   if (method === 'naibod-ra') arc = NAIBOD_RATE * ((progMs - natalMs) / DAY);
   else {
-    const sunP = progSun ?? bodyPosition(new Date(progMs), 'sun').longitude;
-    arc = norm(raOf(sunP, epsP) - raOf(natalSun, epsN));
+    // Güneş'in gerçek sağ açıklığı (boylam + enlem). Enlem yok sayılırsa (β = 0) eksen olayları bağımsız referanstan
+    // 80 sn'ye kadar sapıyordu; boylam parametreleri imza uyumu için korunur.
+    void natalSun; void progSun;
+    arc = norm(sunRa(progMs, epsP) - sunRa(natalMs, epsN));
   }
   const mc = lonOfRa(norm(ramcN + arc), epsP);
   return housesFromMidheaven(mc, latitude, epsP, houseSystem);
@@ -304,7 +320,7 @@ function exactTimes(natal: NatalChart, a: Side, b: Side, angle: number, fromMs: 
       const v = f(tt);
       if (Number.isFinite(v) && Number.isFinite(pf) && Math.sign(v) !== Math.sign(pf) && Math.abs(v - pf) < 90) {
         let lo = pt, hi = tt, flo = pf;
-        while (hi - lo > 60_000) {
+        while (hi - lo > ROOT_TOL_MS) {
           const mid = (lo + hi) / 2;
           const fm = f(mid);
           if (Math.sign(fm) === Math.sign(flo)) { lo = mid; flo = fm; } else hi = mid;
@@ -316,6 +332,41 @@ function exactTimes(natal: NatalChart, a: Side, b: Side, angle: number, fromMs: 
     }
   }
   return out.sort((x, y) => x - y);
+}
+
+/**
+ * Bir İP noktasının (ör. Ay) natal ya da İP hedefle açısının orb penceresi: |açısal uzaklık − açı| ≤ orb olduğu ve kesinleşme anını
+ * içeren gerçek tarih aralığı. Gerçek hareketten bulunur (5 günlük adımla dışarı doğru tarama + ikiye bölme, ROOT_TOL_MS);
+ * sabit hız varsayımı yoktur. Doğumdan önceye taşan ya da hesaplanamayan uçta null (nihai kalite talimatı §16, 03.12.2026).
+ */
+export function aspectOrbWindow(
+  natal: NatalChart, mover: string, target: string, targetChart: 'natal' | 'ip', angle: number, exactMs: number,
+  opts: ProgressionOptions, orb = opts.orb ?? PROGRESSION_ORB,
+): { bas: number | null; bitis: number | null } {
+  const cache = new Map<string, number>();
+  const a: Side = { kind: 'ip', key: mover }, b: Side = { kind: targetChart, key: target };
+  const dev = (t: number) => {
+    const la = sideLon(natal, a, t, opts, cache), lb = sideLon(natal, b, t, opts, cache);
+    return la === null || lb === null ? NaN : Math.abs(Math.abs(signedDiff(la - lb)) - angle) - orb;
+  };
+  const birth = Date.parse(natal.utc);
+  const edge = (dir: 1 | -1): number | null => {
+    let inside = exactMs;
+    for (let i = 0; i < 2000; i++) {
+      const t = inside + dir * 5 * DAY;
+      if (dir < 0 && t < birth) return null;
+      const v = dev(t);
+      if (!Number.isFinite(v)) return null;
+      if (v > 0) {
+        let lo = inside, hi = t;
+        while (Math.abs(hi - lo) > ROOT_TOL_MS) { const mid = (lo + hi) / 2; if (dev(mid) <= 0) lo = mid; else hi = mid; }
+        return (lo + hi) / 2;
+      }
+      inside = t;
+    }
+    return null;
+  };
+  return { bas: edge(-1), bitis: edge(1) };
 }
 
 const moverKeys = (natal: NatalChart, opts: ProgressionOptions) => [...PLANETS.filter((k) => MOVERS.has(k)), ...(natal.angles && opts.birthLatitude !== null ? ['ascendant', 'midheaven'] : [])];
@@ -492,7 +543,7 @@ function firstCrossing(f: (t: number) => number, from: number, to: number, step:
     const v = f(t);
     if (Math.sign(v) !== Math.sign(pf) && Math.abs(v - pf) < 90) {
       let lo = Math.min(pt, t), hi = Math.max(pt, t), flo = f(lo);
-      while (hi - lo > 60_000) { const mid = (lo + hi) / 2; const fm = f(mid); if (Math.sign(fm) === Math.sign(flo)) { lo = mid; flo = fm; } else hi = mid; }
+      while (hi - lo > ROOT_TOL_MS) { const mid = (lo + hi) / 2; const fm = f(mid); if (Math.sign(fm) === Math.sign(flo)) { lo = mid; flo = fm; } else hi = mid; }
       return (lo + hi) / 2;
     }
     pt = t; pf = v;
@@ -595,7 +646,7 @@ function ipHouseChanges(natal: NatalChart, key: string, from: number, to: number
     if (h !== ph) {
       // Aralıkta tek geçiş varsayımıyla ilk değişim anı; sonra kalan kısım yeniden taranır
       let lo = pt, hi = tt;
-      while (hi - lo > 60_000) { const mid = (lo + hi) / 2; if (ipHouseAt(natal, key, mid, opts) === ph) lo = mid; else hi = mid; }
+      while (hi - lo > ROOT_TOL_MS) { const mid = (lo + hi) / 2; if (ipHouseAt(natal, key, mid, opts) === ph) lo = mid; else hi = mid; }
       const at = (lo + hi) / 2, ev = ipHouseAt(natal, key, hi, opts)!;
       out.push({ t: at, ev, yon: ev === (ph % 12) + 1 ? 'ileri' : 'geri' });
       pt = hi; ph = ev;
@@ -644,7 +695,7 @@ export function progressionTimeline(natal: NatalChart, from: Date, to: Date, opt
         const f0 = signedDiff(pl - bd.deg), f1 = signedDiff(l - bd.deg);
         if (Math.sign(f0) !== Math.sign(f1) && Math.abs(f1 - f0) < 90) {
           let lo = pt, hi = tt, flo = f0;
-          while (hi - lo > 60_000) { const mid = (lo + hi) / 2; const fm = signedDiff(lonAt(mid) - bd.deg); if (Math.sign(fm) === Math.sign(flo)) { lo = mid; flo = fm; } else hi = mid; }
+          while (hi - lo > ROOT_TOL_MS) { const mid = (lo + hi) / 2; const fm = signedDiff(lonAt(mid) - bd.deg); if (Math.sign(fm) === Math.sign(flo)) { lo = mid; flo = fm; } else hi = mid; }
           const at = (lo + hi) / 2;
           const forward = f1 > f0; // ileri yönde geçiş
           const approx = ipSelfApprox(natal, at);
@@ -673,7 +724,7 @@ export function progressionTimeline(natal: NatalChart, from: Date, to: Date, opt
       const v = signedDiff(elAt(tt) - target);
       if (Math.sign(v) !== Math.sign(pf) && Math.abs(v - pf) < 90) {
         let lo = pt, hi = tt, flo = pf;
-        while (hi - lo > 60_000) { const mid = (lo + hi) / 2; const fm = signedDiff(elAt(mid) - target); if (Math.sign(fm) === Math.sign(flo)) { lo = mid; flo = fm; } else hi = mid; }
+        while (hi - lo > ROOT_TOL_MS) { const mid = (lo + hi) / 2; const fm = signedDiff(elAt(mid) - target); if (Math.sign(fm) === Math.sign(flo)) { lo = mid; flo = fm; } else hi = mid; }
         const at = (lo + hi) / 2;
         ev.push({ tarih: iso(at), tur: 'faz', faz: PHASES[target / 45]!, ...ipSelfApprox(natal, at) });
       }
@@ -691,7 +742,7 @@ export function progressionTimeline(natal: NatalChart, from: Date, to: Date, opt
       const v = sp(tt);
       if (Math.sign(v) !== Math.sign(pv)) {
         let lo = pt, hi = tt, vlo = pv;
-        while (hi - lo > 60_000) { const mid = (lo + hi) / 2; const vm = sp(mid); if (Math.sign(vm) === Math.sign(vlo)) { lo = mid; vlo = vm; } else hi = mid; }
+        while (hi - lo > ROOT_TOL_MS) { const mid = (lo + hi) / 2; const vm = sp(mid); if (Math.sign(vm) === Math.sign(vlo)) { lo = mid; vlo = vm; } else hi = mid; }
         const at = (lo + hi) / 2;
         ev.push({ tarih: iso(at), tur: 'istasyon', nokta: k, yon: v < 0 ? 'geri' : 'ileri', ...ipSelfApprox(natal, at) });
       }

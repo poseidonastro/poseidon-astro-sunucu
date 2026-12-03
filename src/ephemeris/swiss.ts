@@ -126,6 +126,14 @@ export function julianDayUT(utc: Date): number {
   return r.data[1];
 }
 
+/**
+ * UT1 − UTC farkı (ms), Swiss Ephemeris'in utc_to_jd sonucundan (artık saniyeler + ΔT tablosu). Unix zamanı artık saniyeleri
+ * saymaz; sürekli bir zaman ölçeği gereken hesaplar (ikincil progresyon) bu farkla UT1'e çevrilir (nihai kalite talimatı §6, 03.12.2026).
+ */
+export function ut1OffsetMs(utcMs: number): number {
+  return (julianDayUT(new Date(utcMs)) - (utcMs / 86_400_000 + 2440587.5)) * 86_400_000;
+}
+
 const norm360 = (x: number) => ((x % 360) + 360) % 360;
 
 export function bodyPosition(utc: Date, body: Body): BodyPosition {

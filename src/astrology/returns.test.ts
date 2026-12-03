@@ -7,7 +7,7 @@ import { findOrCreateUser } from '../auth/users.ts';
 import { grantManual } from '../billing/entitlements.ts';
 import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
-import { bodyPosition, initEphemeris } from '../ephemeris/swiss.ts';
+import { bodyPosition, initEphemeris, ut1OffsetMs } from '../ephemeris/swiss.ts';
 import { separation } from './aspects.ts';
 import { computeNatal } from './natal.ts';
 import { natalSolarAspects, progressions, ReturnRangeError, solarReturn, TROPICAL_YEAR_DAYS } from './returns.ts';
@@ -164,7 +164,10 @@ describe('İkincil progresyon', () => {
     const p = progressions(n, new Date('2026-11-21T12:00:00Z'));
     const expected = (Date.parse('2026-11-21T12:00:00Z') - Date.parse(n.utc)) / 86_400_000 / TROPICAL_YEAR_DAYS;
     assert.ok(Math.abs(p.ageYears - expected) < 1e-12);
-    assert.ok(Math.abs(Date.parse(p.progressedUtc) - (Date.parse(n.utc) + expected * 86_400_000)) < 2);
+    // İlerletilmiş an UT1 ölçeğinde hesaplanır (artık saniye düzeltmesi): UT1 farkı = UT1 yaşı (gün)
+    const ut1 = (ms: number) => ms + ut1OffsetMs(ms);
+    const ut1Age = (ut1(Date.parse('2026-11-21T12:00:00Z')) - ut1(Date.parse(n.utc))) / TROPICAL_YEAR_DAYS;
+    assert.ok(Math.abs(ut1(Date.parse(p.progressedUtc)) - (ut1(Date.parse(n.utc)) + ut1Age)) < 2);
     assert.equal(p.bodies.find((b) => b.key === 'sun')!.sign, 'cancer'); // Güneş 21 Haziran'da Yengeç'e geçer
   });
 

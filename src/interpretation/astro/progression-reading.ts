@@ -1,3 +1,4 @@
+import { localStamp } from '../../astrology/progressed-moon-cycle.ts';
 import { rulerOf, type RulerSystem } from '../../astrology/dignities.ts';
 import type { NatalChart } from '../../astrology/natal.ts';
 import type { ProgAspect, ProgBody, ProgMoon, ProgressedState, TimelineEvent, YaklasikAralik } from '../../astrology/progression-engine.ts';
@@ -32,6 +33,8 @@ type Input = {
   readonly olaylar: readonly TimelineEvent[];
   /** Seçilen yöntemin SA noktaları (natal evleri; SA → natal açılarının evi için). */
   readonly sa?: { readonly noktalar: ReadonlyArray<{ readonly key: string; readonly natalEv: number | null }> };
+  /** Tarihlerin gösterileceği saat dilimi (IANA); verilmezse UTC günü. */
+  readonly timeZone?: string;
 };
 
 const TITLES: Record<ProgSectionId, string> = {
@@ -43,11 +46,12 @@ const SIGN_TR: Record<string, string> = {
   libra: 'Terazi', scorpio: 'Akrep', sagittarius: 'Yay', capricorn: 'Oğlak', aquarius: 'Kova', pisces: 'Balık',
 };
 const ASPECT_TR: Record<string, string> = { conjunction: 'kavuşum', sextile: 'altmışlık', square: 'kare', trine: 'üçgen', opposition: 'karşıt', semisquare: 'yarım kare', sesquiquadrate: 'bir buçuk kare', quincunx: 'yüz elli derece' };
-const PHASE_TR: Record<string, string> = { 'yeni-ay': 'Yeni Ay', hilal: 'Hilal', 'ilk-dordun': 'İlk Dördün', 'buyuyen-siskin': 'Büyüyen Şişkin', dolunay: 'Dolunay', 'kuculen-siskin': 'Küçülen Şişkin', 'son-dordun': 'Son Dördün', balzamik: 'Balzamik' };
+const PHASE_TR: Record<string, string> = { 'yeni-ay': 'Yeni Ay', hilal: 'Büyüyen Hilal', 'ilk-dordun': 'İlk Dördün', 'buyuyen-siskin': 'Büyüyen Şişkin Ay', dolunay: 'Dolunay', 'kuculen-siskin': 'Küçülen Şişkin Ay', 'son-dordun': 'Son Dördün', balzamik: 'Balzamik Ay' };
 /** Önem ağırlığı (ana tema sıralaması): ışıklar ve eksenler önde. */
 const W: Record<string, number> = { sun: 5, moon: 5, ascendant: 4.5, midheaven: 4.5, venus: 3.5, mars: 3.5, mercury: 3, jupiter: 2, saturn: 2.5, uranus: 1.5, neptune: 1.5, pluto: 1.5, chiron: 1, northNode: 1, southNode: 0.5 };
 const fmtOrb = (d: number) => { let g = Math.floor(d); let m = Math.round((d - g) * 60); if (m === 60) { g += 1; m = 0; } return `${g}°${String(m).padStart(2, '0')}′`; };
-const day = (iso: string) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}`;
+/** Yerel gün (K-AY2, 03.12.2026): saat dilimi verilirse olayın o dilimdeki tarihi; yoksa UTC günü (eski davranış). */
+const dayIn = (tz: string | undefined) => (iso: string) => { const t = tz ? localStamp(iso, tz).tarih : iso.slice(0, 10); return `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}`; };
 const DAY = 86_400_000;
 const MONTH_TR = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const monthTr = (ym: string) => `${MONTH_TR[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
@@ -55,6 +59,7 @@ const monthTr = (ym: string) => `${MONTH_TR[Number(ym.slice(5, 7)) - 1]} ${ym.sl
 export const rangeTr = (r: YaklasikAralik) => (r.bas === r.son ? monthTr(r.bas) : `${monthTr(r.bas)} – ${monthTr(r.son)}`);
 
 export function interpretProgressionPeriod(lib: AstroLibrary, natal: NatalChart, inp: Input, rulerSystem: RulerSystem = 'modern'): ProgReading {
+  const day = dayIn(inp.timeZone);
   const T = lib.progressionText;
   const K = T.kalip;
   const EV = lib.solarReturnText.ev as Record<string, string>;

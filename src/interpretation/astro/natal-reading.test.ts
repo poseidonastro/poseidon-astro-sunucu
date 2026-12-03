@@ -32,7 +32,11 @@ describe('Astroloji içerik kütüphanesi', () => {
         || /^ilerletilmis-yorum\.(gezegen|burcNitelik|kalip\.yaklasma)\./.test(where) || /^ilerletilmis-yorum\./.test(where) && /\{/.test(text)
         // Element ve Nitelikler (02.12.2026): ad, tema, öneri maddeleri, burç/gösterge/ev öbekleri ve taş adları cümle değildir.
         || /^element-nitelik\.(element\.\w+\.(ad|tema|dengeOneri|destekOneri)|nitelik\.\w+\.(ad|tema)|burc|gosterge|evTema|asalet|aci|kalip.(destekDurumYok|sentezPolariteEsit)|taslar\.\w+\[\d+\]\.(id|ad|uluslararasi))/.test(where)
-        || /^element-nitelik\.kalip\./.test(where) && /\{/.test(text);
+        || /^element-nitelik\.kalip\./.test(where) && /\{/.test(text)
+        // İlerletilmiş Ay Döngüleri (03.12.2026): faz/açı/gezegen adları, tema ve güç/gölge/ihtiyaç öbekleri, ev alanları ve yer tutuculu kalıplar cümle değildir.
+        || /^ilerletilmis-ay\.(fazAd|ipFaz\.[\w-]+\.(tema|guc|golge)|burc\.\w+\.(ihtiyac|guc|golge)|natalEv\.\d+\.(alan|firsat|zorluk)|aci\.\w+\.(ad|dogasi)|gezegen\.\w+\.(ad|tema))\b/.test(where)
+        || /^ilerletilmis-ay\.(fazAnahtar|fazIliskiKisa|evKisa|asaletKisa)\./.test(where)
+        || /^ilerletilmis-ay\./.test(where) && /\{/.test(text);
       if (!synName) {
         assert.ok(!seen.has(text), `${where} = ${seen.get(text)}`);
         seen.set(text, where);

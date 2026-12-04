@@ -9,30 +9,34 @@
 	reverse_proxy api:3000
 }
 
-# Kullanım Koşulları v3 (29.11.2026) gizlilik adresini https://www.poseidonastro.com/gizlilik olarak veriyor. Bu alan adının
-# DNS A kaydı 29.11.2026'da açıldı (www → bu sunucu). Yasal sayfalar www adresinden doğrudan sunulur, diğer her şey API alan
-# adına kalıcı yönlenir. Caddy sertifikayı kendiliğinden alır.
+# www.poseidonastro.com (04.12.2026, kullanıcı kararı): Poseidon Astro WEB SİTESİ. Telefon uygulamasının web derlemesi
+# (Expo web, mobile/scripts/web-yayin.sh ile ./web klasörüne yüklenir) kök adresten sunulur. Uygulama aynı kökenden
+# /v1/* API'sini kullanır (CORS gerekmez); sunucu Origin başlığına bakarak web'den yeni hesap açılmasını reddeder
+# (WEB_APP_ORIGINS). Yasal sayfalar (Kullanım Koşulları v3 gizlilik adresi, App Store destek adresi /destek, hesap silme,
+# K121 açık rıza sayfası) eskisi gibi API'den sunulur.
 www.poseidonastro.com {
 	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
-	# Yasal sayfalar ve hesap silme sayfası doğrudan (denetim 29.11.2026: tek kaynak www). Hesap silme sayfası aynı kökenden
-	# yalnız şu üç API çağrısını yapar (account-deletion-page.ts); POST/DELETE yönlendirmede bozulacağı için bunlar da vekillenir.
-	# K121: yakın profili açık rıza sayfası (/onay/<anahtar>; düz HTML formu aynı adrese POST eder) ve sayfaların ortak stili.
-	@yasal path /destek /gizlilik /kosullar /on-bilgilendirme /kaynak-kodu /hesap-silme /hesap-silme.css /onay/* /v1/auth/email/request /v1/auth/email/verify-existing /v1/me
-	# redir, reverse_proxy'den önce çalıştığı için handle blokları kullanılır.
-	handle @yasal {
-		reverse_proxy api:3000
-	}
-	# www kök adresi: destek ve tanıtım sayfası (01.12.2026; App Store pazarlama/destek adresi)
-	handle / {
-		rewrite * /destek
+	@api path /v1/* /destek /gizlilik /kosullar /on-bilgilendirme /kaynak-kodu /hesap-silme /hesap-silme.css /onay/*
+	handle @api {
 		reverse_proxy api:3000
 	}
 	handle {
-		redir https://{$DOMAIN}{uri} 301
+		root * /srv/web
+		# Derleme dosyaları içerik özetli adla gelir: uzun önbellek. index.html her açılışta yeniden okunur (yeni sürüm hemen görünür).
+		@hashed path /_expo/static/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@html path / /index.html
+		header @html Cache-Control "no-cache"
+		header X-Frame-Options DENY
+		# Tek sayfalık uygulama: bilinmeyen yol (ör. /astroloji) index.html'e düşer, yönlendirme tarayıcıda yapılır.
+		try_files {path} /index.html
+		file_server
 	}
 }
 

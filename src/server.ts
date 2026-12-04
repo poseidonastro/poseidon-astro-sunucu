@@ -38,6 +38,8 @@ const auth: AuthDeps | undefined =
         apple: createAppleVerifier({ audiences: splitList(config.APPLE_CLIENT_IDS) }),
         now: () => new Date(),
         usage: usageRecorder(config.USAGE_TRACKING, () => new Date()),
+        webOrigins: splitList(config.WEB_APP_ORIGINS),
+        adminEmails: splitList(config.ADMIN_EMAILS).map((e) => e.toLowerCase()),
         review: reviewLoginFromEnv(config.REVIEW_LOGIN_EMAIL, config.REVIEW_LOGIN_CODE),
         appleSiwa:
           config.APPLE_TEAM_ID && config.APPLE_SIWA_KEY_ID && config.APPLE_SIWA_PRIVATE_KEY_FILE

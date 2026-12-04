@@ -55,6 +55,10 @@ const EnvSchema = z.object({
     .string()
     .default('')
     .refine((v) => !v.split(',').some((o) => o.trim() === '*'), 'CORS_ORIGINS içinde * kullanılamaz'),
+  /** Web sitesi kökenleri (virgülle, ör. https://www.poseidonastro.com). Bu kökenlerden yeni hesap açılmaz (04.12.2026). */
+  WEB_APP_ORIGINS: z.string().default(''),
+  /** Yönetim paneline girebilecek hesapların e-posta adresleri (virgülle). Kişisel veri: yalnız sunucu ortamında. Boşsa panel kapalı. */
+  ADMIN_EMAILS: z.string().default(''),
   /** Yalnızca geliştirme: giriş kodlarının ayrıca yazılacağı dosya (uçtan uca test). Üretimde dev gönderici zaten çalışmaz. */
   DEV_EMAIL_OUTBOX: z.string().min(1).optional(),
   /** Resend API anahtarı (yalnızca gönderme yetkili). Verilirse giriş kodları Resend ile gönderilir; üretimde zorunlu. */

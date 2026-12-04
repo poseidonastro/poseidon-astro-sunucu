@@ -24,12 +24,12 @@ export type UserRef = { readonly userId: string; readonly publicId: string; read
  * Aynı kimlikle eşzamanlı ilk girişte (ör. iki cihaz) benzersizlik çakışması olursa işlem bir kez yeniden denenir;
  * ikinci denemede kimlik artık bulunur (Codex incelemesi bulgusu: aksi hâlde biri 500 alıyordu).
  */
-export async function findOrCreateUser(db: Db, identity: VerifiedIdentity): Promise<UserRef> {
+export async function findOrCreateUser(db: Db, identity: VerifiedIdentity, signupPlatform: 'ios' | 'android' | 'web' | null = null): Promise<UserRef> {
   try {
-    return await findOrCreateOnce(db, identity);
+    return await findOrCreateOnce(db, identity, signupPlatform);
   } catch (err) {
     if (!isUniqueViolation(err)) throw err;
-    return findOrCreateOnce(db, identity);
+    return findOrCreateOnce(db, identity, signupPlatform);
   }
 }
 
@@ -78,7 +78,7 @@ function isUniqueViolation(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === '23505';
 }
 
-async function findOrCreateOnce(db: Db, identity: VerifiedIdentity): Promise<UserRef> {
+async function findOrCreateOnce(db: Db, identity: VerifiedIdentity, signupPlatform: 'ios' | 'android' | 'web' | null): Promise<UserRef> {
   const email = identity.email ? normalizeEmail(identity.email) : null;
 
   return db.transaction(async (tx) => {
@@ -104,8 +104,9 @@ async function findOrCreateOnce(db: Db, identity: VerifiedIdentity): Promise<Use
 
     if (!user) {
       const created = await tx.query<{ user_id: string; public_id: string; email: string | null }>(
-        'insert into users (email) values ($1) returning id::text as user_id, public_id::text as public_id, email',
-        [email && identity.emailVerified ? email : null],
+        // Hesabın açıldığı platform yönetim panelindeki sayımlar içindir (0041).
+        'insert into users (email, signup_platform) values ($1, $2) returning id::text as user_id, public_id::text as public_id, email',
+        [email && identity.emailVerified ? email : null, signupPlatform],
       );
       const row = created.rows[0]!;
       user = { userId: row.user_id, publicId: row.public_id, email: row.email };

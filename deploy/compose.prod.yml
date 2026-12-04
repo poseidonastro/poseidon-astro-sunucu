@@ -77,6 +77,8 @@ services:
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Web sitesi (04.12.2026): uygulamanın web derlemesi; depoda yok, mobile/scripts/web-yayin.sh yükler.
+      - ./web:/srv/web:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [api]

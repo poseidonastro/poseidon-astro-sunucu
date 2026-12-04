@@ -14,6 +14,7 @@ import { createSession, resolveSession, revokeSession, type SessionUser } from '
 import { findExistingUserByEmail, findOrCreateUser, type UserRef } from './users.ts';
 import { normalizeEmail } from './crypto.ts';
 import type { ReviewLogin } from './review-login.ts';
+import { clientPlatform, recordLastPlatform, WEB_SIGNUP_MESSAGE } from './platform.ts';
 
 export type AuthDeps = {
   readonly db: Db;
@@ -31,6 +32,10 @@ export type AuthDeps = {
   readonly profileLimits?: { readonly free: number; readonly premium: number };
   /** Profil kullanım takibi (talimat 02.12.2026). Verilmezse kapalı. */
   readonly usage?: UsageRecorder;
+  /** Web sitesi kökenleri (ör. https://www.poseidonastro.com). Bu kökenlerden yeni hesap açılmaz (04.12.2026). */
+  readonly webOrigins?: readonly string[];
+  /** Yönetim paneline erişebilen hesapların e-posta adresleri (küçük harf). Boşsa panel kapalı. */
+  readonly adminEmails?: readonly string[];
 };
 
 const EmailBody = z.object({ email: z.email().max(254) });
@@ -69,6 +74,8 @@ export const ACCOUNT_AMBIGUOUS_MESSAGE =
   'Bu e-posta adresi birden fazla hesapla ilişkili. Yanlış hesabın silinmemesi için lütfen silmek istediğiniz hesapla uygulamaya ' +
   'giriş yapıp Profil → Hesap ve veriler → Hesabımı sil adımını kullanın.';
 
+const webSignupDisabled = (reply: FastifyReply) => reply.status(403).send({ error: 'WEB_SIGNUP_DISABLED', message: WEB_SIGNUP_MESSAGE });
+
 function sessionResponse(token: string, user: UserRef) {
   return { token, user: { id: user.publicId, email: user.email } };
 }
@@ -82,6 +89,8 @@ export async function requireUser(deps: AuthDeps, request: FastifyRequest, reply
     return null;
   }
   requestUsers.set(request, user);
+  // Yönetim panelindeki platform sayımları için son kullanılan platform (saatte en çok bir yazma)
+  await recordLastPlatform(deps.db, user.userId, clientPlatform(request, deps.webOrigins ?? []), deps.now());
   return user;
 }
 
@@ -142,7 +151,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     if (!(await checkEmailCode(request, reply, body.data.email, body.data.code, now))) return reply;
 
     const email = normalizeEmail(body.data.email);
-    const user = await findOrCreateUser(deps.db, { provider: 'email', subject: email, email, emailVerified: true });
+    const platform = clientPlatform(request, deps.webOrigins ?? []);
+    // Web sitesi (04.12.2026): yalnız uygulamada açılmış hesaba giriş; yeni hesap açılmaz.
+    if (platform === 'web') {
+      const match = await findExistingUserByEmail(deps.db, email);
+      if (match === 'not_found') return webSignupDisabled(reply);
+      if (match === 'ambiguous') return reply.status(409).send({ error: 'ACCOUNT_AMBIGUOUS', message: ACCOUNT_AMBIGUOUS_MESSAGE });
+      await recordLastPlatform(deps.db, match.userId, platform, now);
+      const token = await createSession(deps.db, match.userId, now, deps.sessionTtlDays);
+      return reply.status(200).send(sessionResponse(token, match));
+    }
+    const user = await findOrCreateUser(deps.db, { provider: 'email', subject: email, email, emailVerified: true }, platform);
+    await recordLastPlatform(deps.db, user.userId, platform, now);
     const token = await createSession(deps.db, user.userId, now, deps.sessionTtlDays);
     return reply.status(200).send(sessionResponse(token, user));
   });
@@ -180,9 +200,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
   app.post('/v1/auth/google', async (request, reply) => {
     const body = IdTokenBody.safeParse(request.body);
     if (!body.success) return invalidBody(reply);
+    // Web sitesinde Google/Apple ile giriş yok (yalnız e-posta koduyla, mevcut hesaba)
+    if (clientPlatform(request, deps.webOrigins ?? []) === 'web') return webSignupDisabled(reply);
     const identity = await verifyIdToken('google', body.data.idToken, request);
     if (!identity) return invalidToken(reply);
-    const user = await findOrCreateUser(deps.db, identity);
+    const platform = clientPlatform(request, deps.webOrigins ?? []);
+    const user = await findOrCreateUser(deps.db, identity, platform);
+    await recordLastPlatform(deps.db, user.userId, platform, deps.now());
     const token = await createSession(deps.db, user.userId, deps.now(), deps.sessionTtlDays);
     return reply.status(200).send(sessionResponse(token, user));
   });
@@ -196,6 +220,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
   app.post('/v1/auth/apple', async (request, reply) => {
     const body = AppleBody.safeParse(request.body);
     if (!body.success) return invalidBody(reply);
+    if (clientPlatform(request, deps.webOrigins ?? []) === 'web') return webSignupDisabled(reply);
     const identity = await verifyIdToken('apple', body.data.idToken, request);
     if (!identity) return invalidToken(reply);
     const now = deps.now();
@@ -203,7 +228,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
       request.log.info('Apple belgesi: tek kullanımlık değer geçersiz ya da kullanılmış');
       return invalidToken(reply);
     }
-    const user = await findOrCreateUser(deps.db, identity);
+    // "Apple ile giriş" yalnız iPhone uygulamasında var
+    const platform = clientPlatform(request, deps.webOrigins ?? []) ?? 'ios';
+    const user = await findOrCreateUser(deps.db, identity, platform);
+    await recordLastPlatform(deps.db, user.userId, platform, now);
     // Hesap silinince Apple yetkisini iptal edebilmek için yenileme belirteci alınır ve şifreli saklanır.
     // Başarısızlık girişi engellemez (her girişte yeniden denenir); günlüğe yazılır.
     if (body.data.authorizationCode && deps.appleSiwa) {
@@ -231,6 +259,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     // termsVersion: kullanıcının kabul ettiği Kullanım Koşulları sürümü (yoksa null); currentTermsVersion'dan farklıysa
     // uygulama engelleyici onay ekranını gösterir (avukat imzalı metin §2; POST /v1/me/kosullar-onayi).
     const [plan, termsVersion] = await Promise.all([currentPlan(deps.db, user.userId, deps.now()), acceptedTermsVersion(deps.db, user.userId)]);
-    return { id: user.publicId, email: user.email, ...plan, termsVersion, currentTermsVersion: TERMS_VERSION };
+    // yonetici: yalnız ADMIN_EMAILS'teki hesapta true; uygulama Hesap ekranında "Yönetim paneli" düğmesini gösterir (yetki sunucuda denetlenir).
+    const yonetici = !!user.email && (deps.adminEmails ?? []).includes(user.email.toLowerCase());
+    return { id: user.publicId, email: user.email, ...plan, termsVersion, currentTermsVersion: TERMS_VERSION, ...(yonetici ? { yonetici: true } : {}) };
   });
 }

@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 
 import { logSerializers } from './log-serializers.ts';
 import { registerAstrologyRoutes } from './astrology/routes.ts';
+import { registerAdminRoutes } from './admin/routes.ts';
 import { registerAuthRoutes, type AuthDeps } from './auth/routes.ts';
 import { registerBillingRoutes } from './billing/routes.ts';
 import type { StoreClients } from './billing/store-types.ts';
@@ -111,6 +112,7 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
 
   if (options.auth) {
     registerAuthRoutes(app, options.auth);
+    registerAdminRoutes(app, options.auth);
     registerProfileRoutes(app, options.auth, config.APP_TIME_ZONE);
     if (options.auth.usage) registerUsageHook(app, options.auth.db, options.auth.usage);
     registerPrivacyRoutes(app, options.auth);

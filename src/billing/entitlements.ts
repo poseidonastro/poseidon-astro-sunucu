@@ -13,6 +13,10 @@ let promoUntil: Date | null = null;
 export function setPremiumPromo(until: Date | null): void {
   promoUntil = until;
 }
+/** Yönetim paneli için: tanıtım döneminin bitişi (yoksa null). */
+export function premiumPromoUntil(): Date | null {
+  return promoUntil;
+}
 
 export async function currentPlan(db: Db, userId: string, now: Date): Promise<Plan> {
   const { rows } = await db.query<{ until: Date | string | null }>(

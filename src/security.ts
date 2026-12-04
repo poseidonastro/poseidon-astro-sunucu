@@ -35,7 +35,7 @@ export function registerSecurity(app: FastifyInstance, limits: RateLimitOptions 
     void app.register(cors, {
       origin: [...corsOrigins],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-      allowedHeaders: ['authorization', 'content-type'],
+      allowedHeaders: ['authorization', 'content-type', 'x-poseidon-platform'],
       credentials: false,
       maxAge: 600,
     });

@@ -88,8 +88,8 @@ describe('Referans açılım regresyonu (§23): Kariyer Rune Haçı, Dagaz · Is
     const b = texts(r, 'baskin');
     assert.match(b[0]!, /^Dagaz \(merkezdeki konu\): Açılımın merkezinde/u);
     // Denetim R2: gerekçe pozisyonun kendi adıyla; rol yalnız nötr açıklamayı seçer
-    assert.match(b[1]!, /^Hagalaz \(genel değerlendirme ve öneri\): Genel değerlendirme ve öneri pozisyonunda yer aldığı için atılabilecek adımın yönünü/u);
-    assert.match(b[2]!, /^Isa \(destekleyen etkiler\): Destekleyen etkiler pozisyonunda yer aldığı için açılımdaki destekleyici güçlerden birini/u);
+    assert.match(b[1]!, /^Hagalaz \(genel değerlendirme ve öneri\): Genel değerlendirme ve öneri konumunda yer aldığı için atılabilecek adımın yönünü/u);
+    assert.match(b[2]!, /^Isa \(destekleyen etkiler\): Destekleyen etkiler konumunda yer aldığı için açılımdaki destekleyici güçlerden birini/u);
     assert.ok(b.some((t) => /^Hagal aetti 3 runeyle/u.test(t)));
     assert.ok(b.some((t) => /aynı rune tekrarlanmıyor/u.test(t)));
   });

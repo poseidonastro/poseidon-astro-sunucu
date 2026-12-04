@@ -269,7 +269,7 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
   if (g) { p4.push(say('gerilim', { kartA: ad(g.a), kartB: ad(g.b), temaA: g.temaA, temaB: g.temaB })); p4.push(say('gerilim-yorum', { temaA: g.temaA, temaB: g.temaB })); }
   const yon = A.yon;
   let tersS: string | null = null;
-  if (yon && yon.ters.sayi >= 2 && yon.ters.yuzde >= 40) { tersS = say('ters-agirlik', { tersKartlar: K.map((c, i) => (c.ters ? ad(i) : null)).filter((x): x is string => !!x).slice(0, 2).join(' ve ') }); p4.push(tersS); }
+  if (yon && yon.ters.sayi >= 2 && yon.ters.yuzde >= 40) { tersS = say('ters-agirlik', { tersKartlar: K.map((c, i) => (c.ters ? ad(i) : null)).filter((x): x is string => !!x).reduce((acc, x, k, arr) => (k === 0 ? x : k === arr.length - 1 ? `${acc} ve ${x}` : `${acc}, ${x}`), '') }); p4.push(tersS); }
   const seenHard = new Set<string>();
   const hard = K.map((c, i) => ({ i, c })).filter(({ i, c }) => !!c.temaId && o.zorlayici.has(c.temaId) && !!c.tema && (!g || (i !== g.a && i !== g.b)))
     .filter(({ c }) => !seenHard.has(c.temaId!) && !!seenHard.add(c.temaId!));

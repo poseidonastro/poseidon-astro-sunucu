@@ -52,7 +52,14 @@ export const ALAN_KONU: Record<Area, readonly [string, string]> = {
   'evlilik-aile': ['evlilik ve aile konusunda', 'Evlilik ve aile konusunda'], kariyer: ['kariyerinizde', 'Kariyerinizde'],
   para: ['maddi konularda', 'Maddi konularda'], 'kisisel-gelisim': ['kişisel gelişiminizde', 'Kişisel gelişiminizde'],
 };
-const pct = (x: number) => `%${String(x).replace('.', ',')}`;
+const SAYI_YAZI = ['', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on', 'on bir', 'on iki'];
+/** Sayının iyelik biçimi ("ikisi", "üçü", "dördü"): oranlar yüzde yerine sözle verilir. */
+const IYELIK = ['', 'biri', 'ikisi', 'üçü', 'dördü', 'beşi', 'altısı', 'yedisi', 'sekizi', 'dokuzu', 'onu', 'on biri', 'on ikisi'];
+const DAGITMA = ['', 'birer', 'ikişer', 'üçer', 'dörder', 'beşer', 'altışar', 'yedişer', 'sekizer', 'dokuzar', 'onar', 'on birer', 'on ikişer'];
+const yazi = (x: number, t: readonly string[]) => t[x] ?? String(x);
+/** "beş kartın üçü", "kartların tamamı" (yüzde yazılmaz; okuyan için doğal oran). */
+export const oranYazi = (k: number, toplam: number, tekil: string, cogul: string) =>
+  (k >= toplam ? `${cogul} tamamı` : `${yazi(toplam, SAYI_YAZI)} ${tekil} ${yazi(k, IYELIK)}`);
 const joinTr = (xs: readonly string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ve ${xs.at(-1)}`);
 const lower = (s: string) => s.charAt(0).toLocaleLowerCase('tr-TR') + s.slice(1);
 
@@ -104,7 +111,13 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
   const name = (i: number) => (o.reversed[i] && !cards[i]!.tersOlmaz ? `ters ${cards[i]!.ad}` : cards[i]!.ad);
   const names = (is: readonly number[]) => joinTr(is.map(name));
   const tema = (i: number) => o.topTheme[i]?.ad ?? null;
-  const nitelik = (i: number, k = 2) => joinTr((o.reversed[i] && cards[i]!.anahtar.ters ? cards[i]!.anahtar.ters : cards[i]!.anahtar.duz).slice(0, k).map(lower));
+  // Temayla örtüşen nitelik atlanır ("içsel güç ve sabır temasıyla …; içsel güç ve sabır …" tekrarı olmasın)
+  const nitelik = (i: number, k = 2, haric = '') => {
+    const all = (o.reversed[i] && cards[i]!.anahtar.ters ? cards[i]!.anahtar.ters : cards[i]!.anahtar.duz).map(lower);
+    const h = haric.toLocaleLowerCase('tr-TR');
+    const keep = h ? all.filter((x) => !h.includes(x.toLocaleLowerCase('tr-TR')) && !x.toLocaleLowerCase('tr-TR').includes(h)) : all;
+    return joinTr((keep.length ? keep : all).slice(0, k));
+  };
   const once: BuiltSection[] = [];
   const sonra: BuiltSection[] = [];
   // Cümle başındaki "ters X" kart adı büyük harfle başlar ("Ters Kılıç Sekizlisi …")
@@ -117,7 +130,10 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     const parts: string[] = [];
     if (!o.rune && a.arkana) {
       const b = a.arkana.buyuk.yuzde, k = a.arkana.kucuk.yuzde;
-      parts.push(b >= 60 ? say(T.dagilim, 'arkana-buyuk', { buyuk: pct(b) }) : k >= 60 ? say(T.dagilim, 'arkana-kucuk', { kucuk: pct(k) }) : say(T.dagilim, 'arkana-dengeli'));
+      const kartOran = (x: number) => oranYazi(x, n, 'kartın', 'kartların');
+      parts.push(b >= 100 ? say(T.dagilim, 'arkana-buyuk-tam') : k >= 100 ? say(T.dagilim, 'arkana-kucuk-tam')
+        : b >= 60 ? say(T.dagilim, 'arkana-buyuk', { buyuk: kartOran(a.arkana.buyuk.sayi) })
+          : k >= 60 ? say(T.dagilim, 'arkana-kucuk', { kucuk: kartOran(a.arkana.kucuk.sayi) }) : say(T.dagilim, 'arkana-dengeli'));
       if (n >= 4) {
         if (!a.element) parts.push(say(T.dagilim, 'element-yok'));
         else {
@@ -125,10 +141,11 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
           const top = es[0]!;
           const seriOf = (e: string) => SERI_AD[Object.entries(SUIT_ELEMENT).find(([, v]) => v === e)![0]]!;
           const sec = es[1]!;
+          const minorTop = es.reduce((t, [, p]) => t + p.sayi, 0);
           parts.push(top[1].sayi >= 2 && top[1].sayi > sec[1].sayi
-            ? say(T.dagilim, 'element-baskin', { element: ELEMENT_AD[top[0] as keyof typeof ELEMENT_AD], seri: `${seriOf(top[0])}, ${pct(top[1].yuzde)}`, elementAlan: T.elementAlan[top[0]]! })
+            ? say(T.dagilim, 'element-baskin', { element: ELEMENT_AD[top[0] as keyof typeof ELEMENT_AD], seri: `${seriOf(top[0])}; ${oranYazi(top[1].sayi, minorTop, 'Küçük Arkana kartının', 'Küçük Arkana kartlarının')}`, elementAlan: T.elementAlan[top[0]]! })
             : top[1].sayi >= 2 && top[1].sayi === sec[1].sayi && (es[2]?.[1].sayi ?? 0) < sec[1].sayi
-              ? say(T.dagilim, 'element-iki', { e1: ELEMENT_AD[top[0] as keyof typeof ELEMENT_AD], e2: ELEMENT_AD[sec[0] as keyof typeof ELEMENT_AD], oran: `her biri ${pct(top[1].yuzde)}`, alan1: T.elementAlan[top[0]]!, alan2: T.elementAlan[sec[0]]! })
+              ? say(T.dagilim, 'element-iki', { e1: ELEMENT_AD[top[0] as keyof typeof ELEMENT_AD], e2: ELEMENT_AD[sec[0] as keyof typeof ELEMENT_AD], oran: `${yazi(top[1].sayi, DAGITMA)} kart`, alan1: T.elementAlan[top[0]]!, alan2: T.elementAlan[sec[0]]! })
               : say(T.dagilim, 'element-dengeli'));
           const missing = es.filter(([, p]) => p.sayi === 0).map(([e]) => ELEMENT_AD[e as keyof typeof ELEMENT_AD]);
           if (missing.length && missing.length < 4) parts.push(say(T.dagilim, 'element-eksik', { eksikler: joinTr(missing) }));
@@ -138,10 +155,10 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     if (o.rune && a.aett) {
       const es = (Object.entries(a.aett) as Array<[string, { sayi: number; yuzde: number }]>).sort((x, y) => y[1].sayi - x[1].sayi);
       parts.push(es[0]![1].sayi > es[1]![1].sayi
-        ? say(T.dagilim, 'aett-baskin', { aett: SERI_AD[es[0]![0]]!, oran: pct(es[0]![1].yuzde), aettAlan: T.aettAlan[es[0]![0]]! })
+        ? say(T.dagilim, 'aett-baskin', { aett: SERI_AD[es[0]![0]]!, oran: oranYazi(es[0]![1].sayi, n, 'runenin', 'runelerin'), aettAlan: T.aettAlan[es[0]![0]]! })
         : say(T.dagilim, 'aett-dengeli'));
     }
-    if (n >= 4 && a.yon) parts.push(a.yon.ters.sayi > 0 ? say(T.dagilim, 'yon-ters', { ters: pct(a.yon.ters.yuzde) }) : say(T.dagilim, 'yon-duz', { duz: pct(a.yon.duz.yuzde) }));
+    if (n >= 4 && a.yon) parts.push(a.yon.ters.sayi > 0 ? say(T.dagilim, 'yon-ters', { ters: oranYazi(a.yon.ters.sayi, a.yon.ters.sayi + a.yon.duz.sayi, base.nesnenin!, base.nesnelerin!) }) : say(T.dagilim, 'yon-duz'));
     if (n >= 4) parts.push(say(T.dagilim, o.rune ? 'yontem-rune' : 'yontem'));
     push(once, 'dagilim', parts.join(' '));
   }
@@ -206,8 +223,7 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
   // 5 · Baskın kartlar ve tekrarlayan semboller (§9): beş ve üzeri kartta, anlamlı tekrar varsa
   if (n >= 5) {
     const a = o.analysis;
-    const YAZI = ['', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on', 'on bir', 'on iki'];
-    for (const t of a.sayiTekrar.slice(0, 2)) push(sonra, 'baskin', say(T.baskin, 'sayi', { adetYazi: YAZI[t.kartlar.length]!, sayiAd: SAYI_AD[t.sayi]!, kartlar: names(t.kartlar), sayiAnlam: T.sayiAnlam[String(t.sayi)]! }));
+    for (const t of a.sayiTekrar.slice(0, 2)) push(sonra, 'baskin', say(T.baskin, 'sayi', { adetYazi: yazi(t.kartlar.length, SAYI_YAZI), sayiAd: SAYI_AD[t.sayi]!, kartlar: names(t.kartlar), sayiAnlam: T.sayiAnlam[String(t.sayi)]! }));
     for (const t of a.sarayTekrar.slice(0, 1)) push(sonra, 'baskin', say(T.baskin, 'rutbe', { rutbe: RUTBE_AD[t.rutbe]!, kartlar: names(t.kartlar), rutbeAnlam: T.rutbeAnlam[String(t.rutbe)]! }));
     if (!a.sarayTekrar.length && a.saray.length >= 2) push(sonra, 'baskin', say(T.baskin, 'saray', { adet: a.saray.length, kartlar: names(a.saray) }));
     const minorCount = o.rune ? n : n - a.buyukKartlar.length;
@@ -240,7 +256,7 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
       const t = o.topTheme[i];
       const rev = o.reversed[i] && !c.tersOlmaz;
       const ok = o.tersOkuma[i]?.[0];
-      const vars = { kart: c.ad, poz: o.posNames[i]!, tema: t?.ad ?? '-', nitelikler: nitelik(i) };
+      const vars = { kart: c.ad, poz: o.posNames[i]!, tema: t?.ad ?? '-', nitelikler: nitelik(i, 2, t?.ad ?? '') };
       if (rev) {
         if (ok && POSITIVE_READ.has(ok)) destek.push(say(T.destek, 'ters', { ...vars, okuma: T.tersOkumaAd[ok]! }));
         else dikkat.push(say(T.dikkat, 'ters', { ...vars, okuma: ok ? T.tersOkumaAd[ok]! : 'içe dönük bir süreç' }));

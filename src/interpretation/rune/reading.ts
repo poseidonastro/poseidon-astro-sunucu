@@ -383,7 +383,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const s = S[i]!;
     const d = depth(i);
     const ters = reversed[i] && !c.tersOlmaz;
-    const intro = ters ? `${posName(i)} pozisyonunda ters gelen ${c.ad}, ${s.rol[R[i]!]}` : `${posName(i)} pozisyonundaki ${c.ad}, ${s.rol[R[i]!]}`;
+    const intro = ters ? `${posName(i)} konumunda ters gelen ${c.ad}, ${s.rol[R[i]!]}` : `${posName(i)} konumundaki ${c.ad}, ${s.rol[R[i]!]}`;
     // Temel anlam: soru odağının metni (denge → sözlükteki denge metni), yoksa sorunun / açılımın alanı
     const side = o.lib.byId.get(c.id)!;
     const anlam = (ters ? side.anlam.ters : side.anlam.duz)!;
@@ -446,7 +446,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     parts.push(`Aett dağılımı bütün runeler üzerinden hesaplanır: ${joinTr(list)}.`);
     if (domAett) {
       const inA = [...cards.keys()].filter((i) => cards[i]!.takim === domAett);
-      parts.push(`${AETT_AD[domAett]} öne çıkıyor; modern sembolik yorumda bu aett ${o.aettAlan[domAett]} temalarıyla ilişkilendirilir. Bu açılımda onu ${joinTr(inA.map((i) => `${posMid(i)} pozisyonundaki ${nm(i)}`))} taşıyor.`);
+      parts.push(`${AETT_AD[domAett]} öne çıkıyor; modern sembolik yorumda bu aett ${o.aettAlan[domAett]} temalarıyla ilişkilendirilir. Bu açılımda onu ${joinTr(inA.map((i) => `${posMid(i)} konumundaki ${nm(i)}`))} taşıyor.`);
     } else parts.push('Hiçbir aett belirgin biçimde öne çıkmıyor; üç aettin temaları dengeli bir biçimde yer alıyor.');
     const y = o.analiz.runeYon!;
     parts.push(`Yön durumu ise aettlerden bağımsız hesaplanır: düz ${y.duz.sayi} rune (${pct(y.duz.yuzde)}), ters ${y.ters.sayi} rune (${pct(y.ters.yuzde)}), yön bağımsız ${y.bagimsiz.sayi} rune (${pct(y.bagimsiz.yuzde)}); toplam %100.`);
@@ -518,7 +518,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const reason = (i: number) => {
       const r = R[i]!;
       const acik = r === 'merkez' && merkezSay > 1 ? ROL_ACIKLAMA.merkezCok! : ROL_ACIKLAMA[r]!;
-      return `${posName(i)} pozisyonunda yer aldığı için ${acik}`;
+      return `${posName(i)} konumunda yer aldığı için ${acik}`;
     };
     const top = order.filter((i, k) => k < 2 || (k === 2 && R[i] === 'destek' && n >= 5)).slice(0, 3);
     for (const [k0, i] of top.entries()) {
@@ -669,16 +669,16 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     // Soru yoksa "sorunuz" yerine açılımın amacı anılır (denetim R4)
     const baglam = sorusuz ? 'açılımın amacı' : 'sorunuz';
     const yonNot = (i: number) => (cards[i]!.tersOlmaz
-      ? `${cards[i]!.ad} yön bağımsız bir rune olduğundan anlamını yönden değil, pozisyondan ve ${sorusuz ? 'açılımın amacından' : 'sorunuzdan'} alıyor.`
+      ? `${cards[i]!.ad} yön bağımsız bir rune olduğundan anlamını yönden değil, konumdan ve ${sorusuz ? 'açılımın amacından' : 'sorunuzdan'} alıyor.`
       : reversed[i] ? `${cards[i]!.ad} runesinin ters okunması, ${S[i]!.tema} temasının şimdilik daha içe dönük biçimde yaşandığını düşündürebilir; bunu bir uyarı değil, farkındalık daveti olarak okumak yararlı olabilir.`
-        : `${cards[i]!.ad} runesinin düz okunması tek başına olumlu bir sonuç anlamına gelmez; anlamını pozisyon ve ${baglam} belirler.`);
+        : `${cards[i]!.ad} runesinin düz okunması tek başına olumlu bir sonuç anlamına gelmez; anlamını konum ve ${baglam} belirler.`);
     let temel: string;
     if (single) {
       // Tek rune (kalite §12: 100–150 kelime): tema ve soruya yanıt, gölge yan, gündelik öneri; ardından temel mesaj
       P.push({ req: [`${cards[0]!.ad}, ${basMid} için ${S[0]!.tema} temasını öne çıkarıyor.`, `Bu soruda rune, ${S[0]!.guc} yönünde bir yaklaşımın yol gösterici olabileceğini düşündürüyor.`], opt: [o.K.sozluk.get(cards[0]!.id)!.modern, yonNot(0)] });
       P.push({ req: [`Gölge yönü ise ${riskN(0)} olabilir; bunu fark etmek, ${acc(takeFor(0))} kolaylaştırabilir.`], opt: [`${upperFirst(dims[dimOf(0)]!.ad)} konusu, ${cards[0]!.ad} için bu okumada üzerinde durmaya değer bir başlık.`] });
       // Öneri runenin kendi boyutundan; önceki cümleye nedensel bağlanmaz (denetim R5: "Bu yüzden" gerekçesiz kalıyordu)
-      P.push({ req: [`Gündelik hayatta ${takeFor(0)}, ${cards[0]!.ad} okumasının bu dönem için önerdiği yapıcı bir adım olabilir.`], opt: [`${upperFirst(posMid(0))} pozisyonunda ${cards[0]!.ad}, ${S[0]!.tema} temasını gündelik kararlarınıza taşımayı öneriyor.`, `${upperFirst(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${de(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${cards[0]!.ad} okumasında göz önünde tutulabilecek bir başlık.`] });
+      P.push({ req: [`Gündelik hayatta ${takeFor(0)}, ${cards[0]!.ad} okumasının bu dönem için önerdiği yapıcı bir adım olabilir.`], opt: [`${upperFirst(posMid(0))} konumunda ${cards[0]!.ad}, ${S[0]!.tema} temasını gündelik kararlarınıza taşımayı öneriyor.`, `${upperFirst(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${de(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${cards[0]!.ad} okumasında göz önünde tutulabilecek bir başlık.`] });
       temel = `${upperFirst(emir(0))}; ${riskN(0)} karşısında uyanık kalmak bu adımı daha dengeli kılabilir.`;
     } else {
       // Sentez sırası (kalite §11, §13): atmosfer ve soruya yanıt → fırsatlar ve kaynaklar → dikkat edilecek konu →
@@ -702,7 +702,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
         req: [
           sorusuz ? `Açılımın genel atmosferi ${S[m]!.tema} etrafında şekilleniyor; bu, ${o.def.ad} açılımının amacıyla doğrudan ilişkili.`
             : `Açılımın genel atmosferi, ${basMid} karşısında ${S[m]!.tema} etrafında şekilleniyor.`,
-          `${upperFirst(posMid(m))} pozisyonundaki ${nm(m)}, ${sorusuz ? 'bu açılımda' : 'bu soruya'} ${/m[ae]k$/u.test(S[m]!.guc) ? acc(S[m]!.guc) : `${S[m]!.guc} temasını`} öne çıkararak ${sorusuz ? 'yol gösteriyor; bu yön' : 'yanıt veriyor; bu yanıt'} özellikle ${dims[dimOf(m)]!.ad} söz konusu olduğunda belirginleşebilir.`,
+          `${upperFirst(posMid(m))} konumundaki ${nm(m)}, ${sorusuz ? 'bu açılımda' : 'bu soruya'} ${/m[ae]k$/u.test(S[m]!.guc) ? acc(S[m]!.guc) : `${S[m]!.guc} temasını`} öne çıkararak ${sorusuz ? 'yol gösteriyor; bu yön' : 'yanıt veriyor; bu yanıt'} özellikle ${dims[dimOf(m)]!.ad} söz konusu olduğunda belirginleşebilir.`,
         ],
         opt: [yonNot(m), o.K.sozluk.get(cards[m]!.id)!.modern,
           ...(domAett ? [`${AETT_AD[domAett]} öne çıktığı için ${o.aettAlan[domAett]} temaları da bu atmosferin bir parçası olarak okunabilir.`] : []),
@@ -716,10 +716,10 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
         const b = dimOf(i);
         const s = R[i] === 'gecmis'
           ? (k % 2 === 0
-            ? `${posName(i)} pozisyonundaki ${nm(i)}, bugüne taşıdığınız ${S[i]!.tema} deneyiminin bugünkü tabloyu biçimlendirdiğini düşündürüyor.`
+            ? `${posName(i)} konumundaki ${nm(i)}, bugüne taşıdığınız ${S[i]!.tema} deneyiminin bugünkü tabloyu biçimlendirdiğini düşündürüyor.`
             : `${capTers(nm(i))} ${de(cards[i]!.ad)} ${posMid(i)} konumundan, ${S[i]!.tema} temasının önceki deneyimlerden bugüne uzanan bir etki olabileceğini gösteriyor.`)
           : k === 0 ? `${capTers(nm(i))}, ${posMid(i)} konumundan ${S[i]!.tema} temasını bir imkân olarak öne çıkarıyor; ${takeFor(i)}, bu imkânı somutlaştırabilir.` // R5: runenin kendi boyutundan
-            : k === 1 ? `${posName(i)} pozisyonundaki ${nm(i)} ise ${S[i]!.guc} yönündeki gücünüzü hatırlatıyor; bunu ${dims[b]!.ad} konusunda değerlendirmek yararlı olabilir.`
+            : k === 1 ? `${posName(i)} konumundaki ${nm(i)} ise ${S[i]!.guc} yönündeki gücünüzü hatırlatıyor; bunu ${dims[b]!.ad} konusunda değerlendirmek yararlı olabilir.`
               : k === 2 ? `Elinizdeki kaynaklardan biri de ${nm(i)} runesinin getirdiği ${S[i]!.tema}.`
                 : k === 3 ? `${capTers(nm(i))}, ${posMid(i)} konumunda ${S[i]!.guc} yönünde bir imkân sunuyor.`
                   : `${capTers(nm(i))} ${de(cards[i]!.ad)} ${S[i]!.tema} temasıyla bu tabloyu zenginleştiriyor.`;
@@ -744,7 +744,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
         const yedek3 = `Bu açılımda ${nm(z)} runesinin işaret ettiği zorlayıcı yan, ${posMid(z)} konumunda kendini gösteriyor; onu fark etmek, sürecin geri kalanını daha hafif taşımanıza yardım edebilir.`;
         P.push({ req: p3, opt: opt3, yedek: yedek3 });
       } else {
-        P.push({ req: [`Açılımda zorlayan bir pozisyon ya da ters rune bulunmuyor; yine de ${nm(m)} için ${riskN(m)} üzerinde durulmaya değer bir gölge yön olabilir.`], opt: [] });
+        P.push({ req: [`Açılımda zorlayan bir konum ya da ters rune bulunmuyor; yine de ${nm(m)} için ${riskN(m)} üzerinde durulmaya değer bir gölge yön olabilir.`], opt: [] });
       }
       // P4: destekleyici ve zorlayıcı temaların dengelenmesi, runeler arası ilişkiler
       const p4: string[] = [], opt4: string[] = [];
@@ -783,9 +783,9 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
         // Öneriler o runenin kendi boyutundan (R5); "denemeyi deneyebilirsiniz" yinelemesi olmasın diye fiil kalıbı kullanılmaz (R8)
         P.push(R[s5] === 'sonuc'
           ? { req: [`${capTers(nm(s5))} ise sürecin olası gelişim yönünü temsil ediyor. Süreç ${S[s5]!.tema} yönünde ilerleyebilir; bu belirlenmiş bir sonuç değil, bugünkü tutumlarınızın işaret ettiği bir olasılık.`], opt: [
-            ...(s5b >= 0 ? [`${posName(s5b)} pozisyonundaki ${nm(s5b)}, bu yöne ${S[s5b]!.guc} yoluyla ulaşılabileceğini düşündürüyor.`] : []),
+            ...(s5b >= 0 ? [`${posName(s5b)} konumundaki ${nm(s5b)}, bu yöne ${S[s5b]!.guc} yoluyla ulaşılabileceğini düşündürüyor.`] : []),
             `${upperFirst(takeFor(s5))}, ${S[s5]!.tema} yönünü desteklemenin bir yolu olabilir.`] }
-          : { req: [`${posName(s5)} pozisyonundaki ${nm(s5)} ise yolun ${S[s5]!.tema} üzerinden açılabileceğini gösteriyor.`], opt: [`${upperFirst(takeFor(s5))}, ${nm(s5)} runesinin önerisini gündelik hayata taşımanın bir yolu olabilir.`] });
+          : { req: [`${posName(s5)} konumundaki ${nm(s5)} ise yolun ${S[s5]!.tema} üzerinden açılabileceğini gösteriyor.`], opt: [`${upperFirst(takeFor(s5))}, ${nm(s5)} runesinin önerisini gündelik hayata taşımanın bir yolu olabilir.`] });
       }
       // Anılmayan runeler bütünlük için seçmeli cümle olarak (kalite §5: hiçbir rune dışarıda kalmaz)
       for (const i of cards.keys()) if (!mentioned.has(i)) P[p4Ix]!.opt.push(`${capTers(nm(i))} ${de(cards[i]!.ad)} ${posMid(i)} konumunda ${S[i]!.tema} yönüyle tabloya ${pick(TABLO_SON)}`);

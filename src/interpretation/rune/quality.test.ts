@@ -58,8 +58,8 @@ describe('Rune yorum kalitesi §19 senaryoları', () => {
   it('aynı rune farklı pozisyonda farklı yorumlanır (§3: Uruz fırsatta güç, dikkat edilecek konuda zorlama)', () => {
     const f = texts(read('onumdeki-olasiliklar', Q.genel, d('perthro', 'uruz', 'ansuz', 'jera', 'laguz')), 'kart')[1]!;
     const z = texts(read('onumdeki-olasiliklar', Q.genel, d('perthro', 'ansuz', 'uruz', 'jera', 'laguz')), 'kart')[2]!;
-    assert.match(f, /^Fırsat pozisyonundaki Uruz/u);
-    assert.match(z, /^Dikkat edilecek konu pozisyonundaki Uruz/u);
+    assert.match(f, /^Fırsat konumundaki Uruz/u);
+    assert.match(z, /^Dikkat edilecek konu konumundaki Uruz/u);
     assert.notEqual(f.split('. ')[0], z.split('. ')[0]);
     // Zorlayan pozisyonda gölge yan potansiyelden önce anlatılır
     assert.ok(z.indexOf('inatla zorlamayı') < z.indexOf('dirençli enerjiyi'), z);
@@ -91,7 +91,7 @@ describe('Rune yorum kalitesi §19 senaryoları', () => {
 
   it('pozisyon bölümü işlevsel, etkileşim bölümü sembolik (§6): etkileşimde pozisyon adı yok, pozisyonda etkileşim ifadesi yok', () => {
     const r = read('onumdeki-olasiliklar', Q.genel, d('perthro', 'ansuz', 'uruz', 'jera', 'laguz'));
-    for (const t of texts(r, 'etkilesim')) assert.ok(!/pozisyonundaki/u.test(t), t);
+    for (const t of texts(r, 'etkilesim')) assert.ok(!/konumundaki/u.test(t), t);
     for (const t of texts(r, 'pozisyon')) assert.ok(!/ortak mesajı|sembolik ilişki:/u.test(t), t);
   });
 
@@ -155,7 +155,7 @@ describe('Denetim R1–R8 regresyonu', () => {
 
   it('R3: "geride bırakılabilecekler" hedefe giden yol olarak sunulmaz', () => {
     const r = read('dokuz-yasam-haritasi', 'Büyük bir değişime hazırlanırken nelere dikkat etmeliyim?', d('thurisaz:T', 'eihwaz', 'algiz', 'sowilo', 'isa', 'nauthiz', 'berkano:T', 'dagaz', 'mannaz'));
-    assert.doesNotMatch(ozet(r), /Geride bırakılabilecekler pozisyonundaki [^.]*ulaşılabileceğini/u);
+    assert.doesNotMatch(ozet(r), /Geride bırakılabilecekler konumundaki [^.]*ulaşılabileceğini/u);
     assert.equal(K.roller.pozisyonlar['birakilacak'], 'zorluk');
     assert.equal(K.roller.pozisyonlar['d-birakilacak'], 'zorluk');
   });

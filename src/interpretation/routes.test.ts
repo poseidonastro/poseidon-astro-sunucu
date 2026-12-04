@@ -283,7 +283,7 @@ describe('Rune uç noktaları', () => {
     assert.equal((await post('/v1/rune/acilim', { konu: 'genel', acilim: 'ask-hayatim' })).statusCode, 403, 'K107: ücretsizde yalnız günlük açılımlar');
     const ask = (await postP('/v1/rune/acilim', { konu: 'genel', acilim: 'ask-hayatim' })).json();
     assert.equal(ask.yorum.alan, 'ask', 'soru genel ise açılımın alanı');
-    assert.match(ask.yorum.bolumler.find((b: { tur: string }) => b.tur === 'kart').metin, /^Aşk hayatınızın bugünü pozisyonun(da|a|daki) /);
+    assert.match(ask.yorum.bolumler.find((b: { tur: string }) => b.tur === 'kart').metin, /^Aşk hayatınızın bugünü konumun(da|a|daki) /);
     assert.equal((await post('/v1/rune/acilim', { konu: 'genel', acilim: 'klasik-rune-haci' })).statusCode, 403);
   });
 

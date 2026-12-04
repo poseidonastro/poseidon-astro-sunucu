@@ -74,7 +74,7 @@ describe('Tarot yorum motoru', () => {
   it('ters kartlar: pozisyon girişi ters kalıptan gelir; dağılım ters sayısını doğru hesaplar', () => {
     const r = interpret(lib, q('Hayatımdaki bu dönemi nasıl değerlendirmeliyim?'), 'uc', [D('gunes', true), D('yildiz', true), D('dunya')]);
     const kart = r.bolumler.find((s) => s.tur === 'kart')!;
-    assert.match(kart.metin, /^(Geçmiş pozisyonunda Güneş ters geldi\.|Güneş geçmiş pozisyonunda ters duruyor\.) /);
+    assert.match(kart.metin, /^(Geçmiş konumunda Güneş ters geldi\.|Güneş Geçmiş konumunda ters duruyor\.) /);
     assert.equal(r.analiz.yon?.ters.sayi, 2);
     assert.ok(r.bolumler.some((s) => s.tur === 'dagilim'));
     assert.equal(r.kartlar[0]!.ters, true);

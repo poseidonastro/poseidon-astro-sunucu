@@ -77,10 +77,13 @@ describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
     assert.doesNotMatch(privacyPolicyHtml(CONTACT), /\{\{|class="q"|class="note"|Avukat|KARAR|Önerilen sürüm/);
   });
 
-  it('ön bilgilendirme formu on-bilgi-taslak-3: 1–9. maddeler; açık adres ve telefon ortamdan', () => {
+  it('ön bilgilendirme formu on-bilgi-taslak-4 (taslak-3 + başvuru bölümünün yeni adı): 1–9. maddeler; açık adres ve telefon ortamdan', () => {
     const approved = approvedPublic('on-bilgilendirme-onay-taslagi-2026-12-01.html');
     let body = replaceOnce(approved.body, '<span class="q">[doldurulacak]</span>', CONTACT.address);
     body = replaceOnce(body, '<span class="q">[doldurulacak]</span>', CONTACT.phone);
+    // taslak-4 (04.12.2026, avukat onayı): abonelik yönetimi revizyonunda düğme adları değişti; yalnız şu iki ifade güncellendi.
+    body = replaceOnce(body, 'uygulamadaki "Destek ve fesih başvurusu" düğmesiyle iletebilirsiniz', 'uygulamadaki Abonelik Yönetimi ekranının "Yasal Başvuru ve Destek" bölümünden iletebilirsiniz');
+    body = replaceOnce(body, 'uygulamadaki "İade talebinde bulun" bölümü', 'uygulamadaki Abonelik Yönetimi ekranının "Yasal Başvuru ve Destek" bölümü');
     const served = servedPublic(preContractHtml(CONTACT));
     assert.equal(visibleText(served.h1), visibleText(approved.h1));
     assert.equal(visibleText(served.body), visibleText(body));

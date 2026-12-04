@@ -84,15 +84,30 @@ function receivedEmail(no: string, key: string | null, subject: string) {
   };
 }
 
-function answeredEmail(no: string, subject: string, body: string, hasAccount: boolean) {
+/** Talep tamamlandığında söylenecek cümle (yanıtla birlikte ya da tek başına). Kapalı talebe yazılamaz; yeni talep açılır. */
+const CLOSED_LINE = 'Talebiniz tamamlandı olarak kapatıldı. Aynı konuda yeniden yardıma ihtiyacınız olursa Destek Merkezi\'nden yeni bir talep oluşturabilirsiniz.';
+
+function answeredEmail(no: string, subject: string, body: string, hasAccount: boolean, closed = false) {
   const how = hasAccount
-    ? 'Talebinizin tamamını hesabınızla giriş yaparak Destek Merkezi\'nde "Taleplerim" bölümünden görebilir ve yanıt yazabilirsiniz.'
-    : 'Talebinizin tamamını, talep alındığında gönderdiğimiz e-postadaki takip bağlantısıyla görebilir ve yanıt yazabilirsiniz.';
+    ? `Talebinizin tamamını hesabınızla giriş yaparak Destek Merkezi'nde "Taleplerim" bölümünden görebilir${closed ? 'siniz.' : ' ve yanıt yazabilirsiniz.'}`
+    : `Talebinizin tamamını, talep alındığında gönderdiğimiz e-postadaki takip bağlantısıyla görebilir${closed ? 'siniz.' : ' ve yanıt yazabilirsiniz.'}`;
+  const end = closed ? `${CLOSED_LINE}\n\n` : '';
   return {
-    subject: `Destek talebinize yanıt verildi (${no})`,
-    text: `Merhaba,\n\n"${subject}" konulu talebinize (${no}) yanıtımız:\n\n${body}\n\n${how}\n${SITE}/destek\n\nPoseidon Astro Destek`,
+    subject: closed ? `Destek talebiniz yanıtlandı ve tamamlandı (${no})` : `Destek talebinize yanıt verildi (${no})`,
+    text: `Merhaba,\n\n"${subject}" konulu talebinize (${no}) yanıtımız:\n\n${body}\n\n${end}${how}\n${SITE}/destek\n\nPoseidon Astro Destek`,
     html: `<p>Merhaba,</p><p>"${escapeHtml(subject)}" konulu talebinize (<strong>${no}</strong>) yanıtımız:</p>` +
-      `<blockquote style="white-space:pre-wrap">${escapeHtml(body)}</blockquote><p>${escapeHtml(how)}<br><a href="${SITE}/destek">${SITE}/destek</a></p><p>Poseidon Astro Destek</p>`,
+      `<blockquote style="white-space:pre-wrap">${escapeHtml(body)}</blockquote>${closed ? `<p>${escapeHtml(CLOSED_LINE)}</p>` : ''}` +
+      `<p>${escapeHtml(how)}<br><a href="${SITE}/destek">${SITE}/destek</a></p><p>Poseidon Astro Destek</p>`,
+  };
+}
+
+/** Yanıt yazılmadan "Tamamlandı" yapıldığında kullanıcıya giden kısa bilgi (talep habersiz kapanmasın). */
+function closedEmail(no: string, subject: string) {
+  return {
+    subject: `Destek talebiniz tamamlandı (${no})`,
+    text: `Merhaba,\n\n"${subject}" konulu talebiniz (${no}) tamamlandı olarak kapatıldı. Aynı konuda yeniden yardıma ihtiyacınız olursa Destek Merkezi'nden yeni bir talep oluşturabilirsiniz.\n${SITE}/destek\n\nPoseidon Astro Destek`,
+    html: `<p>Merhaba,</p><p>"${escapeHtml(subject)}" konulu talebiniz (<strong>${no}</strong>) tamamlandı olarak kapatıldı. Aynı konuda yeniden yardıma ihtiyacınız olursa Destek Merkezi'nden yeni bir talep oluşturabilirsiniz.</p>` +
+      `<p><a href="${SITE}/destek">${SITE}/destek</a></p><p>Poseidon Astro Destek</p>`,
   };
 }
 
@@ -229,7 +244,7 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
     if (!no.success || !body.success) return bad(reply, 'Yanıt metni gerekli.');
     const t = await adminReply(deps.db, no.data, body.data.mesaj, body.data.durum ?? 'yanitlandi', deps.now());
     if (!t) return reply.status(404).send({ error: 'NOT_FOUND', message: 'Talep bulunamadı.' });
-    await send(t.eposta, answeredEmail(t.talepNo, t.konu, body.data.mesaj, t.hesapli), request);
+    await send(t.eposta, answeredEmail(t.talepNo, t.konu, body.data.mesaj, t.hesapli, t.durum === 'tamamlandi'), request);
     return t;
   });
 
@@ -238,7 +253,11 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
     const no = noParam.safeParse((request.params as { no: string }).no);
     const body = AdminStatusBody.safeParse(request.body);
     if (!no.success || !body.success) return bad(reply);
+    const before = await adminGet(deps.db, no.data, deps.now());
     const t = await adminSetStatus(deps.db, no.data, body.data.durum, deps.now());
-    return t ?? reply.status(404).send({ error: 'NOT_FOUND', message: 'Talep bulunamadı.' });
+    if (!t) return reply.status(404).send({ error: 'NOT_FOUND', message: 'Talep bulunamadı.' });
+    // Yanıtsız kapatma: kullanıcıya kısa bilgi (zaten kapalıysa tekrar gönderilmez).
+    if (t.durum === 'tamamlandi' && before?.durum !== 'tamamlandi') await send(t.eposta, closedEmail(t.talepNo, t.konu), request);
+    return t;
   });
 }

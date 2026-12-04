@@ -178,13 +178,33 @@ describe('destek merkezi', () => {
     assert.equal(rep.json().durum, 'yanitlandi');
     assert.equal(notices[0]!.email, 'misafir@example.com');
     assert.match(notices[0]!.text, /Sorunu düzelttik/);
+    notices.length = 0;
     const done = await inject('POST', `/v1/yonetim/destek/${b.talepNo}/durum`, { durum: 'tamamlandi' }, admin);
     assert.equal(done.json().durum, 'tamamlandi');
-    const tr = (await inject('POST', '/v1/destek/takip', { talepNo: b.talepNo, anahtar: b.anahtar })).json();
+    // Yanıtsız kapatma: kullanıcıya kısa kapanış e-postası; zaten kapalıyken tekrar gönderilmez.
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0]!.email, 'misafir@example.com');
+    assert.match(notices[0]!.subject, /Destek talebiniz tamamlandı \(PA-/);
+    await inject('POST', `/v1/yonetim/destek/${b.talepNo}/durum`, { durum: 'tamamlandi' }, admin);
+    assert.equal(notices.length, 1);
+    const tr =(await inject('POST', '/v1/destek/takip', { talepNo: b.talepNo, anahtar: b.anahtar })).json();
     assert.equal(tr.mesajlar.length, 2);
     assert.equal(tr.mesajlar[1].yazar, 'destek');
     assert.equal((await inject('POST', '/v1/destek/yanit', { talepNo: b.talepNo, anahtar: b.anahtar, mesaj: 'teşekkürler' })).statusCode, 409);
     assert.equal((await inject('GET', '/v1/yonetim/destek/PA-2026-999999', undefined, admin)).statusCode, 404);
+  });
+
+  it('yönetim: "Yanıtla ve tamamla" tek e-posta gönderir (yanıt + kapanış), ayrıca kapanış e-postası gitmez', async () => {
+    const b = (await inject('POST', '/v1/destek/talepler', form({ konu: 'Yanıtla ve tamamla' }))).json();
+    const admin = { authorization: `Bearer ${await login('yonetici@example.com')}` };
+    notices.length = 0;
+    const r = await inject('POST', `/v1/yonetim/destek/${b.talepNo}/yanit`, { mesaj: 'Hesabınız düzeltildi.', durum: 'tamamlandi' }, admin);
+    assert.equal(r.json().durum, 'tamamlandi');
+    assert.ok(r.json().kapanis);
+    assert.equal(notices.length, 1);
+    assert.match(notices[0]!.subject, /yanıtlandı ve tamamlandı/);
+    assert.match(notices[0]!.text, /Hesabınız düzeltildi\.[\s\S]*tamamlandı olarak kapatıldı/);
+    assert.doesNotMatch(notices[0]!.text, /yanıt yazabilirsiniz/);
   });
 
   it('saklama: son hareketten 2 yıl sonra bakım işi talebi siler, daha yenisine dokunmaz', async () => {

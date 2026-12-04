@@ -15,9 +15,9 @@ import { LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from './legal-contact.ts';
  * Mobil karşılığı: mobile/src/legal/pre-contract.ts (sürüm ve metin ikisinde aynı olmalı; mobil testi bunu denetler).
  * Kullanıcının okuduğu sürüm satın almadan önce "pre_contract" onayı olarak kaydedilir (0034).
  */
-export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-3';
+export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-4';
 /** Sürümün avukat onay tarihi (sayfada sürümle birlikte gösterilir). */
-export const PRE_CONTRACT_DATE = '01.12.2026';
+export const PRE_CONTRACT_DATE = '04.12.2026';
 
 /** Paketler (mağaza ürünleri; backend/src/billing/store-types.ts). Satın alma e-postasındaki paket satırı için. */
 export const PLAN_LABELS: Readonly<Record<string, { readonly title: string; readonly period: string; readonly every: string }>> = {
@@ -106,7 +106,7 @@ export function preContractSections(contact: LegalContact): LegalSection[] {
         { p: '**5.1 Süre.** Premium, siz sona erdirene kadar süren ve her ödeme döneminde (aylık, 6 aylık veya yıllık) kendiliğinden yenilenen bir aboneliktir.' },
         { p: 'Aboneliği sona erdirmenin iki yolu vardır:' },
         { p: '**5.2 Otomatik yenilemeyi kapatma (mağazadan iptal).** Mağazanın abonelik ayarlarından yapılır; uygulamadaki "Aboneliğimi yönet" düğmesi bu sayfayı açar. Bu durumda bir sonraki dönem için ücret alınmaz. Ödediğiniz dönemin sonuna kadar Premium açık kalır ve dönem bitince sona erer. Bu yolda, içinde bulunduğunuz dönem için ödediğiniz ücret iade edilmez ve sonraki bir döneme aktarılmaz.' },
-        { p: '**5.3 Yasal fesih (dönem bitmeden sona erdirme).** Aboneliği içinde bulunduğunuz dönemin bitmesini beklemeden sona erdirmek isterseniz fesih talebinizi destek@poseidonastro.com adresine ya da uygulamadaki "Destek ve fesih başvurusu" düğmesiyle iletebilirsiniz. Talebiniz en geç 7 gün içinde işleme alınır. Fesihten sonraki süre için ücret alınmaz; fesih tarihinden sonrasına ait ödediğiniz bir bedel varsa 7. maddeye göre iade edilir.' },
+        { p: '**5.3 Yasal fesih (dönem bitmeden sona erdirme).** Aboneliği içinde bulunduğunuz dönemin bitmesini beklemeden sona erdirmek isterseniz fesih talebinizi destek@poseidonastro.com adresine ya da uygulamadaki Abonelik Yönetimi ekranının "Yasal Başvuru ve Destek" bölümünden iletebilirsiniz. Talebiniz en geç 7 gün içinde işleme alınır. Fesihten sonraki süre için ücret alınmaz; fesih tarihinden sonrasına ait ödediğiniz bir bedel varsa 7. maddeye göre iade edilir.' },
         { p: "**5.4** Uygulamayı silmek, hesaptan çıkmak veya hesabınızı silmek mağaza aboneliğini kendiliğinden iptal etmez; aboneliği 5.2 veya 5.3'teki yollardan biriyle sona erdirmeniz gerekir." },
       ],
     },
@@ -130,7 +130,7 @@ export function preContractSections(contact: LegalContact): LegalSection[] {
           ul: [
             '**App Store:** https://reportaproblem.apple.com/ — iadeyi Apple değerlendirir ve yapar.',
             '**Google Play:** https://support.google.com/googleplay/workflow/9813244 — iade talebi Google Play üzerinden yapılır.',
-            '**Mağazada çözülemeyen yasal iade** (ör. fesih sonrası kullanılmayan dönemin bedeli): uygulamadaki "İade talebinde bulun" bölümü veya destek@poseidonastro.com. İadesi gereken bedel en geç 15 gün içinde iade edilir.',
+            '**Mağazada çözülemeyen yasal iade** (ör. fesih sonrası kullanılmayan dönemin bedeli): uygulamadaki Abonelik Yönetimi ekranının "Yasal Başvuru ve Destek" bölümü veya destek@poseidonastro.com. İadesi gereken bedel en geç 15 gün içinde iade edilir.',
             'İade yapıldığında iade edilen döneme ait Premium erişimi sona erer.',
           ],
         },

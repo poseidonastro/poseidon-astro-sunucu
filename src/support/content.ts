@@ -20,7 +20,7 @@ export const SUBSCRIPTION_TEXTS = {
   yasal:
     'Cayma, yasal fesih, kullanılmayan abonelik süresine ilişkin iade, ayıplı hizmet ve diğer tüketici haklarınız kapsamındaki başvurularınızı destek ekibimize iletebilirsiniz. Mağaza üzerinden yapılan iade başvuruları, yürürlükteki mevzuattan doğan tüketici haklarınızı ortadan kaldırmaz.',
   belgeKoprusu:
-    'Ön Bilgilendirme Formu\'nda "Destek ve fesih başvurusu" ve "İade talebinde bulun" olarak anılan başvuru yolları bu bölümdedir. Başvurunuz için mağazanın iade talebini reddetmiş olması gerekmez.',
+    'Ön Bilgilendirme Formu 5.3 ve 7. maddelerde anılan fesih ve iade başvuruları bu bölümden yapılır. Başvurunuz için mağazanın iade talebini reddetmiş olması gerekmez.',
 } as const;
 export const APPLE_REFUND_URL = 'https://reportaproblem.apple.com/';
 export const GOOGLE_REFUND_URL = 'https://support.google.com/googleplay/workflow/9813244';

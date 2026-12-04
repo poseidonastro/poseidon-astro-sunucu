@@ -48,6 +48,8 @@ export function appleSubscription(
     needsAck: false,
     test: tx.environment === Environment.SANDBOX || tx.environment === 'Sandbox',
     trial: String(tx.offerDiscountType) === OfferDiscountType.FREE_TRIAL,
+    // AutoRenewStatus: 1 = açık, 0 = kapalı; yenileme bilgisi gelmezse bilinmiyor
+    autoRenew: renewal && renewal.autoRenewStatus !== undefined ? Number(renewal.autoRenewStatus) === 1 : null,
   };
 }
 

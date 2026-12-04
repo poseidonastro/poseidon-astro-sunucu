@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { escapeHtml } from '../web/terms-page.ts';
-import { APP_STORE_URL, CATEGORY_CARDS, FAQ_GROUPS, HELP_TOPICS, SUPPORT_EMAIL, type IconName } from './content.ts';
-import { CATEGORIES, FORM_CATEGORIES, PLATFORMS } from './tickets.ts';
+import { APP_STORE_URL, APPLE_REFUND_URL, CATEGORY_CARDS, FAQ_GROUPS, GOOGLE_REFUND_URL, HELP_TOPICS, SUBSCRIPTION_TEXTS, SUPPORT_EMAIL, type IconName } from './content.ts';
+import { CATEGORIES, GENERAL_CATEGORIES, LEGAL_CATEGORIES, PLATFORMS } from './tickets.ts';
 
 /**
  * Poseidon Astro Destek Merkezi sayfası (GET /destek; talimat 04.12.2026). App Store "Destek URL'si" de bu adrestir.
@@ -106,7 +106,9 @@ export function supportHtml(year: number): string {
         <p>${escapeHtml(c.text)}</p>
         <span class="go">${c.id === 'oneri' ? 'Görüşünüzü iletin' : 'Yardım konularını gör'} →</span>
       </a>`).join('').replace('href="#sss-talep"', 'href="#talep"');
-  const catOptions = FORM_CATEGORIES.map((k) => `<option value="${k}">${escapeHtml(CATEGORIES[k])}</option>`).join('');
+  const opt = (k: keyof typeof CATEGORIES) => `<option value="${k}">${escapeHtml(CATEGORIES[k])}</option>`;
+  const catOptions = `<optgroup label="Genel destek">${GENERAL_CATEGORIES.map(opt).join('')}</optgroup>`
+    + `<optgroup label="Yasal başvurular (tüketici hakları)">${LEGAL_CATEGORIES.map(opt).join('')}</optgroup>`;
   const platOptions = (Object.keys(PLATFORMS) as Array<keyof typeof PLATFORMS>).map((k) => `<option value="${k}">${PLATFORMS[k]}</option>`).join('');
 
   return `<!doctype html>
@@ -255,29 +257,41 @@ ${faqHtml()}
       </div>
     </section>
 
-    <!-- 6. Abonelik -->
+    <!-- 6. Abonelik (abonelik yönetimi revizyonu 04.12.2026 §13: genel sayfada kişisel abonelik bilgisi gösterilmez) -->
     <section class="blk" id="abonelik" aria-labelledby="h-abonelik">
       <div class="blk-head"><h2 id="h-abonelik">Premium Abonelik Yönetimi</h2></div>
-      <p class="lead">Premium aboneliğinizi satın aldığınız platform üzerinden yönetebilir, mevcut abonelik durumunuzu görüntüleyebilir ve ilgili iptal veya iade işlemlerini gerçekleştirebilirsiniz.</p>
+      <p class="lead">Premium aboneliğinizi satın aldığınız platform üzerinden yönetebilir, iade işlemleri ve yasal başvurularınız için aşağıdaki yolları kullanabilirsiniz.</p>
       <div class="card">
+        <h3 class="card-h">Aboneliğimi Yönet</h3>
         <div id="magaza-gruplari">
           <div class="store-group" data-magaza="app_store">
             <h3>APP STORE (iPhone, iPad)</h3>
-            <div class="links">
-              ${ext('https://apps.apple.com/account/subscriptions', 'App Store Abonelik Yönetimi', 'Apple aboneliklerinizi görüntüleyin veya iptal edin', 'store')}
-              ${ext('https://reportaproblem.apple.com/', 'App Store İade Talebi', 'Apple\'ın resmi sorun bildirme ve iade sayfası', 'doc')}
-            </div>
+            <div class="links">${ext('https://apps.apple.com/account/subscriptions', 'App Store Abonelik Yönetimi', 'Apple aboneliklerinizi görüntüleyin veya iptal edin', 'store')}</div>
           </div>
           <div class="store-group" data-magaza="google_play">
             <h3>GOOGLE PLAY (Android)</h3>
-            <div class="links">
-              ${ext('https://play.google.com/store/account/subscriptions', 'Google Play Abonelik Yönetimi', 'Google Play aboneliklerinizi görüntüleyin veya iptal edin', 'store')}
-              ${ext('https://support.google.com/googleplay/workflow/9813244?hl=tr', 'Google Play İade İşlemleri', 'Google\'ın resmi iade talebi sayfası', 'doc')}
-            </div>
+            <div class="links">${ext('https://play.google.com/store/account/subscriptions', 'Google Play Abonelik Yönetimi', 'Google Play aboneliklerinizi görüntüleyin veya iptal edin', 'store')}</div>
           </div>
         </div>
-        <div class="links">${int('#talep', 'Destek Ekibiyle İletişim', 'Mağaza üzerinden çözülemeyen fesih ve iade talepleri için', 'chat')}</div>
-        <p class="note">Uygulamayı silmek veya hesabınızı kapatmak, mağaza üzerinden başlatılmış aboneliğinizi tek başına iptal etmeyebilir. Abonelik durumunuzu satın aldığınız platform üzerinden kontrol ediniz.</p>
+        <div class="links">${int('/abonelik', 'Abonelik Bilgilerim', 'Giriş yaptıysanız üyelik türü, paket, yenileme tarihi ve platform', 'user')}</div>
+        <p class="note">${escapeHtml(SUBSCRIPTION_TEXTS.silmeUyarisi)}</p>
+      </div>
+
+      <div class="card" id="iade-islemleri">
+        <h3 class="card-h">İade İşlemleri</h3>
+        <p>${escapeHtml(SUBSCRIPTION_TEXTS.iade)}</p>
+        <div class="links">
+          ${ext(APPLE_REFUND_URL, 'App Store İade Talebi', 'Apple’ın resmi sorun bildirme ve iade sayfası', 'doc')}
+          ${ext(GOOGLE_REFUND_URL, 'Google Play İade Talebi', 'Google’ın resmi iade talebi sayfası', 'doc')}
+        </div>
+      </div>
+
+      <div class="card" id="yasal-basvuru">
+        <h3 class="card-h">Yasal Başvuru ve Destek</h3>
+        <p>${escapeHtml(SUBSCRIPTION_TEXTS.yasal)}</p>
+        <p class="meta">${escapeHtml(SUBSCRIPTION_TEXTS.belgeKoprusu)} Premium şartı aranmaz; başvuru Premium üyeliğinizi kapatmaz.</p>
+        <p class="actions"><a class="btn btn-line" href="#talep" data-kategori="tuketici-diger" data-yasal="1">Yasal Başvuru Oluştur</a>
+          <a class="mail-link" href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></p>
         <p class="meta">Premium yalnız App Store ve Google Play üzerinden satın alınır; web sitesinde satış yapılmaz. İptal, cayma, fesih ve iade koşulları: <a href="/kosullar">Kullanım Koşulları</a> 8–9. maddeler ve <a href="/on-bilgilendirme">Ön Bilgilendirme Formu</a> 5–7. maddeler.</p>
       </div>
     </section>

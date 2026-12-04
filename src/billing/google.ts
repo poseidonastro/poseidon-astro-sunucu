@@ -39,6 +39,8 @@ export function googleSubscription(v2: androidpublisher_v3.Schema$SubscriptionPu
     needsAck: entitled && v2.acknowledgementState === 'ACKNOWLEDGEMENT_STATE_PENDING',
     test: !!v2.testPurchase,
     trial: !!item.offerPhase?.freeTrial,
+    // Ön ödemeli planda autoRenewingPlan yoktur: bilinmiyor
+    autoRenew: typeof item.autoRenewingPlan?.autoRenewEnabled === 'boolean' ? item.autoRenewingPlan.autoRenewEnabled : null,
   };
 }
 

@@ -118,15 +118,15 @@ async function apply(tx: Db, sub: StoreSubscription, now: Date, sessionUser?: Se
   const paidAfterRefund = `($12::timestamptz is not null and $12::timestamptz >= entitlements.refund_locked_from and $12::timestamptz < excluded.expires_at)`;
   const newPeriod = `(${L} is not null and (excluded.expires_at > ${L} or ${paidAfterRefund}))`;
   const written = await tx.query<{ revoked_at: Date | string | null; starts_at: Date | string; expires_at: Date | string }>(
-    `insert into entitlements (user_id, source, product, store_ref, starts_at, expires_at, revoked_at, is_test, superseded, is_trial)
-     values ($1, $2, $3, $4, $5, $6, case when $10::boolean then coalesce($7::timestamptz, $9::timestamptz) else $7::timestamptz end, $8, $10::boolean, $11)
+    `insert into entitlements (user_id, source, product, store_ref, starts_at, expires_at, revoked_at, is_test, superseded, is_trial, auto_renew)
+     values ($1, $2, $3, $4, $5, $6, case when $10::boolean then coalesce($7::timestamptz, $9::timestamptz) else $7::timestamptz end, $8, $10::boolean, $11, $13)
      on conflict (source, store_ref) where store_ref is not null
      do update set product = excluded.product,
                    starts_at = case when ${newPeriod}
                                     then greatest(excluded.starts_at, case when ${paidAfterRefund} then $12::timestamptz else ${L} end)
                                     else excluded.starts_at end,
                    expires_at = excluded.expires_at,
-                   is_test = excluded.is_test, is_trial = excluded.is_trial,
+                   is_test = excluded.is_test, is_trial = excluded.is_trial, auto_renew = excluded.auto_renew,
                    superseded = entitlements.superseded or excluded.superseded,
                    revoked_at = case when entitlements.superseded or excluded.superseded
                                        or (entitlements.support_revoked and ${L} is null)
@@ -135,7 +135,7 @@ async function apply(tx: Db, sub: StoreSubscription, now: Date, sessionUser?: Se
                                      else excluded.revoked_at end
        where entitlements.user_id = excluded.user_id
      returning revoked_at, starts_at, expires_at`,
-    [owner.userId, sub.source, sub.product, sub.storeRef, sub.startsAt, expiresAt, sub.revokedAt, sub.test, now, isSuperseded, sub.trial, sub.periodStart],
+    [owner.userId, sub.source, sub.product, sub.storeRef, sub.startsAt, expiresAt, sub.revokedAt, sub.test, now, isSuperseded, sub.trial, sub.periodStart, sub.autoRenew ?? null],
   );
   const row = written.rows[0];
   if (!row) return { ok: false, reason: 'UNBOUND' };

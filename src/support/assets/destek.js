@@ -6,7 +6,10 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var STATUS = { alindi: 'Alındı', inceleniyor: 'İnceleniyor', yanitlandi: 'Yanıtlandı', tamamlandi: 'Tamamlandı' };
   var CATEGORY = { hesap: 'Hesap ve profil işlemleri', premium: 'Premium ve abonelik', 'odeme-iade': 'Ödeme ve iade', hesaplama: 'Astrolojik hesaplama sorunu',
-    rektifikasyon: 'Rektifikasyon', teknik: 'Teknik sorun', gizlilik: 'Gizlilik ve KVKK', oneri: 'Öneri ve geri bildirim', diger: 'Diğer' };
+    rektifikasyon: 'Rektifikasyon', teknik: 'Teknik sorun', gizlilik: 'Gizlilik ve KVKK', oneri: 'Öneri ve geri bildirim', diger: 'Diğer',
+    'abonelik-odeme': 'Abonelik ve ödeme sorunları', 'magaza-iade': 'Mağaza tarafından yönlendirilen iade talepleri', cayma: 'Cayma hakkı başvurusu',
+    fesih: 'Yasal fesih başvurusu', 'kalan-sure-iade': 'Kullanılmayan abonelik süresine ilişkin iade', 'ayipli-hizmet': 'Ayıplı hizmet bildirimi',
+    'tuketici-diger': 'Diğer tüketici hakları' };
   var PLATFORM = { web: 'Web sitesi', ios: 'iOS', android: 'Android' };
   var openedAt = Date.now();
 
@@ -111,7 +114,8 @@
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { var n = k === 'yeni' ? 'takip' : 'yeni'; selectTab(n); tabs[n].focus(); e.preventDefault(); }
     });
   });
-  $$('.cat[data-kategori]').forEach(function (a) {
+  // Kategori önseçimi: kategori kartları ve "Yasal Başvuru Oluştur" düğmesi (kullanıcı formda değiştirebilir)
+  $$('a[data-kategori]').forEach(function (a) {
     a.addEventListener('click', function () { selectTab('yeni'); var s = $('#f-kategori'); if (s) s.value = a.getAttribute('data-kategori'); });
   });
 

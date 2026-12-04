@@ -7,6 +7,7 @@ import { DEV_LEGAL_CONTACT, type LegalContact } from '../privacy/legal-contact.t
 import { currentPlan } from './entitlements.ts';
 import { createRefundRequest, listRefundRequests, REFUND_DUE_DAYS, REFUND_REASONS, refundCandidates } from './refunds.ts';
 import { StoreVerificationError, type StoreClients, type StoreSource, type StoreSubscription } from './store-types.ts';
+import { subscriptionStatus } from './subscription-status.ts';
 import { syncStoreSubscription, type SyncResult } from './subscriptions.ts';
 
 const VerifyBody = z.discriminatedUnion('platform', [
@@ -103,6 +104,14 @@ export function registerBillingRoutes(app: FastifyInstance, deps: AuthDeps, stor
     await acknowledgeIfNeeded(result, request); // uygulama da işlemi bitirirken onaylar; burada başarısızlık yanıtı değiştirmez
     await contractCopy(result, request);
     return reply.status(200).send({ status: result.entitled ? 'delivered' : 'not_entitled', plan: await currentPlan(db, user.userId, now) });
+  });
+
+  // Abonelik yönetimi ekranı (revizyon 04.12.2026 §3–§4): doğrulanmış abonelik bilgisi ve satın alma platformu.
+  // Web'de "Üyelik Durumumu Yenile" de yalnız bunu yeniden sorgular (§5); mağaza işlemi başlatmaz.
+  app.get('/v1/billing/abonelik', async (request, reply) => {
+    const user = await requireUser(deps, request, reply);
+    if (!user) return reply;
+    return subscriptionStatus(db, user.userId, deps.now());
   });
 
   // H-06: kullanılmayan süre iadesi talebi. Kullanıcı onaylar: talep kabul edilince Premium hemen sona erer.

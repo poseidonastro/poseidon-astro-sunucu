@@ -8,6 +8,23 @@ export type FaqGroup = { readonly id: string; readonly title: string; readonly i
 export type IconName = 'user' | 'crown' | 'orbit' | 'tool' | 'shield' | 'chat' | 'support' | 'mail' | 'doc' | 'trash' | 'download' | 'store' | 'search' | 'home' | 'arrow' | 'copy';
 
 export const SUPPORT_EMAIL = 'destek@poseidonastro.com';
+/**
+ * Abonelik yönetimi revizyonu (04.12.2026 §4, §6, §7, §16): uygulama ile aynı metinler. Kopyası mobile/src/legal/abonelik-metinleri.ts;
+ * support.test.ts ikisinin aynı olduğunu denetler. Talimattaki sözcüklerle aynıdır; değiştirilmez.
+ */
+export const SUBSCRIPTION_TEXTS = {
+  silmeUyarisi:
+    'Uygulamayı silmek veya Poseidon Astro hesabınızı kapatmak, uygulama mağazası üzerinden başlatılmış aboneliğinizi tek başına iptal etmeyebilir. Aboneliğinizi satın aldığınız platform üzerinden yönetebilirsiniz.',
+  iade:
+    'App Store veya Google Play üzerinden gerçekleştirdiğiniz satın alma işlemlerine ilişkin standart iade taleplerinizi ilgili uygulama mağazasının resmi iade sistemi üzerinden oluşturabilirsiniz. İade talepleri, ilgili uygulama mağazasının koşulları ve yürürlükteki tüketici mevzuatı kapsamında değerlendirilir.',
+  yasal:
+    'Cayma, yasal fesih, kullanılmayan abonelik süresine ilişkin iade, ayıplı hizmet ve diğer tüketici haklarınız kapsamındaki başvurularınızı destek ekibimize iletebilirsiniz. Mağaza üzerinden yapılan iade başvuruları, yürürlükteki mevzuattan doğan tüketici haklarınızı ortadan kaldırmaz.',
+  belgeKoprusu:
+    'Ön Bilgilendirme Formu\'nda "Destek ve fesih başvurusu" ve "İade talebinde bulun" olarak anılan başvuru yolları bu bölümdedir. Başvurunuz için mağazanın iade talebini reddetmiş olması gerekmez.',
+} as const;
+export const APPLE_REFUND_URL = 'https://reportaproblem.apple.com/';
+export const GOOGLE_REFUND_URL = 'https://support.google.com/googleplay/workflow/9813244';
+
 export const APP_STORE_URL = 'https://apps.apple.com/tr/app/id6841538522'; // eas.json ascAppId; mağaza sayfası 200 (04.12.2026)
 
 export const CATEGORY_CARDS: ReadonlyArray<{ readonly id: string; readonly title: string; readonly text: string; readonly icon: IconName }> = [
@@ -93,9 +110,10 @@ export const FAQ_GROUPS: readonly FaqGroup[] = [
         'Uygulamada **Premium** ya da **Abonelik yönetimi** ekranındaki **Satın almaları geri yükle** düğmesini kullanın. Cihazda, satın alma yaptığınız App Store ya da Google Play hesabının açık olması gerekir. Geri yükleme yalnız telefon uygulamasında yapılır.',
       ] },
       { id: 'iade', q: 'İade talebinde nasıl bulunabilirim?', keys: 'iade para geri cayma fesih', a: [
-        // abonelik.tsx:87-104, refunds.ts, pre-contract §5-7
-        'Mağaza ödemeleri için iade talebi mağazaya yapılır: App Store için [reportaproblem.apple.com](https://reportaproblem.apple.com), Google Play için [Google Play iade sayfası](https://support.google.com/googleplay/workflow/9813244?hl=tr).',
-        'Mağaza üzerinden çözülemeyen fesih ve iade hakları [Kullanım Koşulları](/kosullar) 8–9. maddeler ile [Ön Bilgilendirme Formu](/on-bilgilendirme) 5–7. maddelerde düzenlenmiştir. Bu haklar için uygulamadaki Abonelik yönetimi ekranından ya da bu sayfadan **Ödeme ve iade** kategorisinde destek talebi oluşturarak başvurabilirsiniz.',
+        // abonelik.tsx (İade İşlemleri, Yasal Başvuru ve Destek), basvuru.tsx, pre-contract §5-7
+        // Abonelik yönetimi revizyonu 04.12.2026 §6–§8
+        'App Store veya Google Play üzerinden yaptığınız satın almalar için standart iade talebini mağazanın resmi iade sisteminden oluşturabilirsiniz: App Store için [reportaproblem.apple.com](https://reportaproblem.apple.com), Google Play için [Google Play iade sayfası](https://support.google.com/googleplay/workflow/9813244).',
+        'Cayma, yasal fesih, kullanılmayan abonelik süresine ilişkin iade, ayıplı hizmet ve diğer tüketici haklarınız için [Yasal Başvuru ve Destek](#yasal-basvuru) bölümünden ya da uygulamadaki **Abonelik Yönetimi → Yasal Başvuru ve Destek** ekranından başvurabilirsiniz. Mağazanın iadeyi reddetmiş olması gerekmez; Premium şartı aranmaz ve başvuru Premium üyeliğinizi kapatmaz. Koşullar: [Kullanım Koşulları](/kosullar) 8–9. maddeler ve [Ön Bilgilendirme Formu](/on-bilgilendirme) 5–7. maddeler.',
       ] },
       { id: 'uygulama-silme-abonelik', q: 'Uygulamayı silersem aboneliğim iptal olur mu?', keys: 'uygulama sil kaldır abonelik', a: [
         // pre-contract §5.4, abonelik.tsx:67
@@ -231,6 +249,8 @@ export const HELP_TOPICS: ReadonlyArray<{ readonly title: string; readonly text:
   { title: 'Ay takvimi ve gezegen saatleri', text: 'Ay evreleri ve gezegen saatleri Güncel Astroloji bölümündedir.', href: '/modul/ay-takvimi', group: 'Astroloji modülleri' },
   { title: 'Astroloji sözlüğü', text: 'Astroloji terimlerinin açıklamaları.', href: '/modul/sozluk', group: 'Astroloji modülleri' },
   { title: 'Premium abonelik yönetimi', text: 'App Store ve Google Play abonelik yönetimi, iptal ve iade bağlantıları.', href: '#abonelik', group: 'Premium ve abonelik' },
+  { title: 'İade işlemleri', text: 'App Store ve Google Play iade talebi, mağaza iadesi, para iadesi.', href: '#iade-islemleri', group: 'Premium ve abonelik' },
+  { title: 'Yasal başvuru ve destek', text: 'Cayma hakkı, yasal fesih, kullanılmayan abonelik süresi iadesi, ayıplı hizmet, tüketici hakları başvurusu.', href: '#yasal-basvuru', group: 'Premium ve abonelik' },
   { title: 'Hesap ve kişisel veriler', text: 'Profil yönetimi, veri kopyası, KVKK başvurusu ve hesap silme.', href: '#hesap-veri', group: 'Hesap işlemleri' },
   { title: 'Yasal bilgilendirmeler', text: 'Gizlilik politikası, KVKK aydınlatma metni, kullanım koşulları, ön bilgilendirme formu.', href: '#yasal', group: 'Gizlilik ve kişisel veri' },
   { title: 'Destek talebi oluştur', text: 'Teknik sorun, ödeme, hesap ve öneriler için destek ekibine yazın.', href: '#talep', group: 'Teknik destek' },

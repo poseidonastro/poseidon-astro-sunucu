@@ -5,6 +5,7 @@ import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { resolveSession } from '../auth/sessions.ts';
 import { normalizeEmail } from '../auth/crypto.ts';
 import { escapeHtml } from '../web/terms-page.ts';
+import { purchaseSnapshot } from '../billing/subscription-status.ts';
 import {
   ACCESS_KEY_RE, addUserMessage, adminGet, adminList, adminReply, adminSetStatus, CATEGORIES, createTicket, DuplicateTicketError, PLATFORMS,
   FORM_CATEGORIES, STATUSES, TICKET_NO_RE, TicketClosedError, ticketByKey, ticketsForUser, TooManyMessagesError, TooManyTicketsError, type Status,
@@ -118,10 +119,13 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
     const user = await optionalUser(deps, request);
     const email = user?.email ? normalizeEmail(user.email) : b.eposta ? normalizeEmail(b.eposta) : null;
     if (!email) return bad(reply, 'Lütfen e-posta adresinizi yazın.');
+    // Başvuru anındaki satın alma platformu ve paket (yönetim için). Yalnız okunur: talep Premium'u etkilemez (revizyon §12).
+    const snap = user ? await purchaseSnapshot(deps.db, user.userId, now) : null;
     try {
       const { ticketNo, accessKey } = await createTicket(deps.db, {
         userId: user?.userId ?? null, email, category: b.kategori, platform: b.platform,
         appVersion: b.surum ? b.surum : null, subject: b.konu, message: b.mesaj,
+        storeSource: snap?.source ?? null, storeProduct: snap?.product ?? null,
       }, now);
       // Bildirimler kayıt tamamlandıktan sonra; başarısız olursa kayıt kaybolmaz.
       await send(email, receivedEmail(ticketNo, user ? null : accessKey, b.konu), request);
@@ -150,13 +154,10 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
   app.get('/v1/destek/taleplerim', async (request, reply) => {
     const user = await requireUser(deps, request, reply);
     if (!user) return reply;
-    const store = await deps.db.query<{ source: string }>(
-      `select source from entitlements where user_id = $1 and source in ('app_store', 'google_play') and revoked_at is null
-        order by expires_at desc nulls last limit 1`,
-      [user.userId],
-    );
+    const snap = await purchaseSnapshot(deps.db, user.userId, deps.now());
+    const aboneMagaza = snap.source === 'app_store' || snap.source === 'google_play' ? snap.source : null;
     reply.header('cache-control', 'no-store');
-    return { eposta: user.email, aboneMagaza: store.rows[0]?.source ?? null, talepler: await ticketsForUser(deps.db, user.userId) };
+    return { eposta: user.email, aboneMagaza, talepler: await ticketsForUser(deps.db, user.userId) };
   });
 
   // Giriş yapmadan takip: numara + anahtar (anahtar adreste değil gövdede; sunucu loglarına düşmez).
@@ -211,13 +212,13 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
   app.get('/v1/yonetim/destek', async (request, reply) => {
     if (!(await admin(request, reply))) return reply;
     const s = statusParam.safeParse((request.query as { durum?: string }).durum || undefined);
-    return { talepler: await adminList(deps.db, s.success ? (s.data ?? null) : null) };
+    return { talepler: await adminList(deps.db, s.success ? (s.data ?? null) : null, deps.now()) };
   });
 
   app.get('/v1/yonetim/destek/:no', async (request, reply) => {
     if (!(await admin(request, reply))) return reply;
     const no = noParam.safeParse((request.params as { no: string }).no);
-    const t = no.success ? await adminGet(deps.db, no.data) : null;
+    const t = no.success ? await adminGet(deps.db, no.data, deps.now()) : null;
     return t ?? reply.status(404).send({ error: 'NOT_FOUND', message: 'Talep bulunamadı.' });
   });
 

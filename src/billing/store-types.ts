@@ -44,6 +44,11 @@ export type StoreSubscription = {
    * Deneme dönemi ödenmiş dönem değildir: kullanılmayan süre iadesine uygun sayılmaz (denetim #16).
    */
   readonly trial: boolean;
+  /**
+   * Otomatik yenileme açık mı (abonelik yönetimi revizyonu 04.12.2026): Apple renewalInfo.autoRenewStatus,
+   * Google lineItems[].autoRenewingPlan.autoRenewEnabled. Mağaza bildirmezse null/undefined (ekranda tahmin edilmez).
+   */
+  readonly autoRenew?: boolean | null;
 };
 
 export type StoreErrorKind = 'INVALID' | 'NOT_FOUND' | 'UNAVAILABLE' | 'PENDING';

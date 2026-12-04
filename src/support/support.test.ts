@@ -214,7 +214,7 @@ describe('destek merkezi', () => {
     assert.match(h, /Google Play – Çok Yakında/);
     assert.doesNotMatch(h, /play\.google\.com\/store\/apps\/details/);
     assert.doesNotMatch(h, /App Store sürümü yakında/);
-    assert.match(h, /Uygulamayı silmek veya hesabınızı kapatmak, mağaza üzerinden başlatılmış aboneliğinizi tek başına iptal etmeyebilir/);
+    assert.match(h, /Uygulamayı silmek veya Poseidon Astro hesabınızı kapatmak, uygulama mağazası üzerinden başlatılmış aboneliğinizi tek başına iptal etmeyebilir/); // revizyon 04.12.2026 §4
     assert.match(h, /Güvenliğiniz için lütfen şifrenizi, ödeme kartı bilgilerinizi veya gereksiz kişisel bilgilerinizi paylaşmayınız\./);
     assert.match(h, /© 2026 Poseidon Astro\. Tüm hakları saklıdır\./);
     assert.doesNotMatch(h, /ders notu|instagram|tiktok|youtube/i);

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { DEV_LEGAL_CONTACT, LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from '../privacy/legal-contact.ts';
 import { sectionsHtml, type LegalSection } from './legal-blocks.ts';
+import { versionLabel } from '../privacy/version-label.ts';
 
 /**
  * Gizlilik Politikası ve KVKK Aydınlatma Metni (GET /gizlilik; Google Play "gizlilik politikası adresi").
@@ -178,7 +179,7 @@ export function privacyPolicyHtml(contact: LegalContact = DEV_LEGAL_CONTACT): st
 <body>
 <main>
   <h1>${TITLE}</h1>
-  <p>Sürüm: ${PRIVACY_POLICY_VERSION} · ${PRIVACY_POLICY_DATE}</p>
+  <p>Sürüm: ${versionLabel(PRIVACY_POLICY_VERSION)} · ${PRIVACY_POLICY_DATE}</p>
 ${sectionsHtml(privacyPolicySections(contact))}
 </main>
 </body>

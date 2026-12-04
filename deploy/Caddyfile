@@ -6,7 +6,16 @@
 		-Server
 	}
 	# Erişim günlüğü yazılmaz (IP ve adresler); API kendi günlüğünü sorgu kısmı olmadan tutar.
-	reverse_proxy api:3000
+	# /destek ve yasal sayfalar bu adresten açılınca yazı tipleri (/fonts, CSP font-src 'self') aynı kökenden gelsin:
+	# web derlemesindeki dosyalar sunulur (denetçi bulgusu 8, 05.12.2026; önceden 404).
+	handle /fonts/* {
+		root * /srv/web
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	handle {
+		reverse_proxy api:3000
+	}
 }
 
 # www.poseidonastro.com (04.12.2026, kullanıcı kararı): Poseidon Astro WEB SİTESİ. Telefon uygulamasının web derlemesi

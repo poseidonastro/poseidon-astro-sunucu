@@ -116,6 +116,8 @@ describe('web sitesi girişi, platform kaydı ve yönetim özeti', () => {
     await login('eski@example.com');
     const uid = async (e: string) => (await db.query<{ id: string }>('select id::text as id from users where email = $1', [e])).rows[0]!.id;
     const day = 86_400_000;
+    // Kayıt anı test saatine sabitlenir: veritabanı now() gerçek saattir; İstanbul'da gece yarısından sonra "bugün" kayıyordu (05.12.2026)
+    await db.query('update users set created_at = $1', [clock]);
     // Google Play: aylık abone (ödenmiş, etkin); App Store: denemede; test satın alması sayılmaz
     await db.query(
       `insert into entitlements (user_id, source, product, store_ref, starts_at, expires_at, is_test, is_trial) values

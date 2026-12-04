@@ -8,6 +8,7 @@ import { analyzeSpread, type Analysis } from './analysis.ts';
 import { loadMethodology, methodologyOf, type MethodologyFile } from './methodology.ts';
 import { buildSections, CHALLENGE, loadSectionTemplates, type SectionTemplates, type SectionTur } from './sections.ts';
 import { tarotSummary } from './summary.ts';
+import { questionLink } from './question-link.ts';
 import { astrologySection, cardSourceText, developmentSection, guidanceSection, loadSourceTemplates, supportNotes, type SourceTemplates } from './source-layer.ts';
 import { loadRuneKnowledge, type RuneKnowledge } from '../rune/knowledge.ts';
 import { buildRuneReading, type RuneBuilt } from '../rune/reading.ts';
@@ -256,7 +257,8 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   };
 
   // 1) Çerçeve (K20-A: kehanet ve başkasının zihni soruları yeniden çerçevelenir)
-  const frame = analysis.reframe === 'zihin' ? T.cerceve.zihin : analysis.reframe === 'kehanet' ? T.cerceve.kehanet : analysis.type === 'karar' ? T.cerceve.karar : T.cerceve.diger;
+  // Zamanlama sorusu ("ne zaman"): tarih ya da süre verilmez, bunu çerçeve söyler (tarot soru düzeltmesi, 05.12.2026)
+  const frame = analysis.reframe === 'zihin' ? T.cerceve.zihin : analysis.zamanSorusu ? T.cerceve.zaman : analysis.reframe === 'kehanet' ? T.cerceve.kehanet : analysis.type === 'karar' ? T.cerceve.karar : T.cerceve.diger;
   sections.push({ tur: 'cerceve', metin: pick(frame) });
 
   /**
@@ -421,7 +423,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     topTheme: cards.map((_, i) => topThemeOf(i)), themesOf: S.map((x) => x.temalar), themeName, opposite: (id) => lib.themes[id]?.karsit,
     ranked: ranked.map(([id, sc]) => ({ id, kartlar: [...sc.kartlar].sort((a, b) => a - b) })),
     gerilim: best ? { a: best.a, b: best.b, ta: best.ta, tb: best.tb } : null,
-    pairTexts: pairHits.slice(0, 2).map((p) => p.metin), area, konu2: second && second !== area ? second : null, analysis: analiz, meth, pick: pickCycle,
+    pairTexts: pairHits.slice(0, 2).map((p) => p.metin), area, konu2: second && second !== area ? second : null, etiket: analysis.konuEtiketi ?? null, analysis: analiz, meth, pick: pickCycle,
     tersOkuma: cards.map((c, i) => (drawn[i]!.ters ? lib.depth?.get(c.id)?.ters?.okuma ?? [] : [])),
   });
   sections.splice(1, 0, ...built.once);
@@ -459,7 +461,16 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
       if (x.tur !== 'kart') continue;
       const i = cards.findIndex((c) => c.id === x.kart);
       const add = cardSourceText(ctx, i, x.metin);
-      if (add) sections[k] = { ...x, metin: `${x.metin} ${add}` };
+      if (!add) continue;
+      // Kitap metni cümle cümle, kart yorumu üst sınırını (§8) aşmadan eklenir; önceden tek kartta 260+ sözcüğe çıkabiliyordu
+      // (tarot soru düzeltmesi ölçümü, 05.12.2026). Kartın ana anlamı ilk cümlelerdedir.
+      let metin = x.metin;
+      for (const sn of add.split(/(?<=[.!?])\s+/)) {
+        // İlk sığmayan cümlede durulur: arkadaki cümleler ("Kartta ayrıca…") öncekine dayanır, atlanırsa bağlam kopar
+        if (wc(metin) + wc(sn) > HI) break;
+        metin = `${metin} ${sn}`;
+      }
+      sections[k] = { ...x, metin };
     }
     for (const kind2 of ['destek', 'dikkat'] as const) {
       const at = sections.findIndex((x) => x.tur === kind2);
@@ -510,6 +521,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
       rune: kind === 'rune',
       alan: area,
       konu2: second && second !== area ? second : null,
+      etiket: analysis.konuEtiketi ?? null,
       kartlar: cards.map((c, i) => {
         const t = topThemeOf(i);
         return {
@@ -526,6 +538,8 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
       sozluk: { sayiAnlam: ST.sayiAnlam, rutbeAnlam: ST.rutbeAnlam, elementAlan: ST.elementAlan, aettAlan: ST.aettAlan },
       zorlayici: CHALLENGE,
       seed: [spread, area, analysis.type, ...drawn.map((d) => `${d.id}:${d.ters ? 1 : 0}`)],
+      // Genel Özet soruya bağlanan cümleyle açılır (tarot soru düzeltmesi, 05.12.2026); rune özeti soruyu kendi kurgusunda anar
+      soruBaglanti: questionLink(analysis, asked === 'genel' && def.alan ? def.alan : asked, second, 'kart', createHash('sha256').update(seed).update('soru-baglanti').digest()),
     })
     : null;
 

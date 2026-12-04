@@ -142,7 +142,7 @@ export function astrologySection(ctx: LayerCtx): string | null {
       if (missing.length === 1) out.push(ctx.fill(ctx.T.astroloji.elementEksik, { elementler: elList, temalar: S[missing[0]!].tema }));
       else if (missing.length > 1 && missing.length < 4) out.push(ctx.fill(ctx.T.astroloji.elementEksikCok, { elementler: elList }));
     }
-    out.push(ctx.fill(ctx.T.astroloji.zaman, { seri: serName(top), zaman: S[top].zaman }));
+    // Serinin sembolik zamanlaması (haftalar, aylar, yıllar) yazılmaz: yorumda süre ve zaman ifadesi yok (tarot soru düzeltmesi, 05.12.2026)
   }
   if (major.length) out.push(ctx.fill(ctx.T.astroloji.buyukArkana, { sayi: major.length }));
   return out.join(' ');
@@ -150,7 +150,10 @@ export function astrologySection(ctx: LayerCtx): string | null {
 const SER_AD: Record<Seri, string> = { asalar: 'Asa', tilsimlar: 'Tılsım', kupalar: 'Kupa', kiliclar: 'Kılıç' };
 const serName = (s: Seri) => SER_AD[s];
 
-/** Olası Gelişim Süreci: gelecek/sonuç konumlarındaki kartların sembolik yönü ve kartın kendi zaman göstergesi. */
+/**
+ * Olası Gelişim Süreci: gelecek/sonuç konumlarındaki kartların sembolik yönü. Kartın kaynaktaki zaman göstergesi (ay, gün,
+ * tarih aralığı) yazılmaz: kullanıcı talimatı "tarih verilmeyecek" (tarot soru düzeltmesi, 05.12.2026).
+ */
 export function developmentSection(ctx: LayerCtx): string | null {
   if (!ctx.futurePositions.length) return null;
   const out = [ctx.pick(ctx.T.gelisim.giris)];
@@ -158,8 +161,6 @@ export function developmentSection(ctx: LayerCtx): string | null {
     const c = ctx.cards[i]!;
     const kw = ctx.keywords[i] ?? [];
     if (kw.length >= 2) out.push(ctx.fill(ctx.T.gelisim.kart, { poz: ctx.positionNames[i]!, kart: c.ad, nit1: kw[0]!, nit2: kw[1]! }));
-    const z = ctx.src.cards.get(c.id)?.zaman;
-    if (z) out.push(ctx.fill(ctx.T.astroloji.zamanKart, { kart: c.ad, metin: z }));
   }
   return out.length > 1 ? out.join(' ') : null;
 }

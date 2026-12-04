@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 
 import { TERMS_VERSION } from '../privacy/terms.ts';
+import { versionLabel } from '../privacy/version-label.ts';
 
 /**
  * Kullanım Koşulları ve Abonelik Sözleşmesi web sayfası (GET /kosullar; avukat imzalı metin 29.11.2026).
@@ -98,7 +99,7 @@ export function termsPageHtml(markdown: string): string {
 <body>
 <main>
   <h1>Poseidon Astro · ${TITLE}</h1>
-  <p>Sürüm: ${escapeHtml(TERMS_VERSION)}</p>
+  <p>Sürüm: ${escapeHtml(versionLabel(TERMS_VERSION))}</p>
 ${termsToHtml(markdown)}
 </main>
 </body>

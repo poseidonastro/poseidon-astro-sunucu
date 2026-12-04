@@ -20,7 +20,7 @@ const ACI_YALIN: Record<string, string> = { conjunction: 'kavuşum', opposition:
 const ACI_ADI: Record<string, string> = { conjunction: 'kavuşumu', opposition: 'karşıtlığı', square: 'karesi', trine: 'üçgeni', sextile: 'altmışlığı' };
 /** Ay evresi adları (mobil MOON_PHASE_NAMES ile aynı) ve prog-faz tema anahtarları. */
 const PHASE_TR: Record<string, string> = {
-  new: 'Yeniay', waxingCrescent: 'Büyüyen hilal', firstQuarter: 'İlk dördün', waxingGibbous: 'Büyüyen şişkin ay',
+  new: 'Yeni Ay', waxingCrescent: 'Büyüyen hilal', firstQuarter: 'İlk dördün', waxingGibbous: 'Büyüyen şişkin ay',
   full: 'Dolunay', waningGibbous: 'Küçülen şişkin ay', lastQuarter: 'Son dördün', waningCrescent: 'Küçülen hilal',
 };
 const PHASE_FAZ: Record<string, string> = {

@@ -174,7 +174,7 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     assert.equal(page.statusCode, 200);
     assert.match(page.headers['content-type'] as string, /text\/html/);
     assert.match(page.headers['content-security-policy'] as string, /default-src 'none'/);
-    assert.ok(page.body.includes(`Sürüm: ${PRE_CONTRACT_VERSION}`));
+    assert.ok(page.body.includes("Sürüm: 4 · 04.12.2026")); // ekranda kayıt kimliği değil sürüm numarası (gezinti bulgusu 3)
     assert.doesNotMatch(page.body, /avukat|doldurulacak|KARAR/i); // iç notlar yayımlanmaz
     assert.ok(page.body.includes('<th>Açık adres</th><td>Deneme Mah. &lt;Test&gt; Sk. No:9 Test/İL</td>'));
     assert.ok(page.body.includes('<th>Telefon</th><td>0 (111) 222 33 44</td>'));

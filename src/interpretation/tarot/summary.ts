@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { summaryWriter, wordCount, type GenelOzet } from '../astro/genel-ozet.ts';
 import type { Area, Card } from '../content/tarot.ts';
 import { ELEMENT_AD, RUTBE_AD, SAYI_AD, SUIT_ELEMENT, type Analysis } from './analysis.ts';
+import { ETIKET_KONU, ETIKET_SORU } from './sections.ts';
 
 /**
  * Genel Özet · Tarot ve Rune (tarot yeniden yapılandırma §17–18; K72-A kural tabanlı, K73-B rune dahil). İstisnasız her
@@ -89,6 +90,10 @@ export type SummaryInput = {
   /** Dikkat isteyen tema kimlikleri. */
   readonly zorlayici: ReadonlySet<string>;
   readonly seed: readonly string[];
+  /** Soruya bağlanan açılış cümlesi (question-link.ts); varsa özetin ilk cümlesidir ve bilgi taşımayan çerçeve cümlesi yazılmaz. */
+  readonly soruBaglanti?: readonly string[] | null;
+  /** Eğitim / arkadaşlık sorusu (kişisel gelişim alanında): alan ifadeleri bu adla. */
+  readonly etiket?: 'egitim' | 'arkadaslik' | null;
 };
 
 const UP: Readonly<Record<string, string>> = { i: 'İ', ı: 'I', ç: 'Ç', ğ: 'Ğ', ö: 'Ö', ş: 'Ş', ü: 'Ü' };
@@ -121,11 +126,12 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
   const target = summaryTarget(n);
   const w = summaryWriter(['tarot-rune', ...o.seed]);
   const alan: Area = o.alan === 'genel' && o.konu2 ? o.konu2 : o.alan;
+  const et = o.etiket && alan === 'kisisel-gelisim' ? o.etiket : null;
   const base: Record<string, string> = {
     nesne: o.rune ? 'rune' : 'kart', NesneBuyuk: o.rune ? 'Rune' : 'Kart', nesneyle: o.rune ? 'runeyle' : 'kartla', nesnelik: o.rune ? 'runelik' : 'kartlık',
     nesnelerin: o.rune ? 'runelerin' : 'kartların', nesnelerden: o.rune ? 'runelerden' : 'kartlardan', nesnenin: o.rune ? 'runenin' : 'kartın',
     NesneninBuyuk: o.rune ? 'Runenin' : 'Kartın',
-    alanSoru: ALAN_SORU[alan], alanKonu: ALAN_KONU[alan][0], alanKonuBas: ALAN_KONU[alan][1],
+    alanSoru: et ? ETIKET_SORU[et] : ALAN_SORU[alan], alanKonu: (et ? ETIKET_KONU[et] : ALAN_KONU[alan])[0], alanKonuBas: (et ? ETIKET_KONU[et] : ALAN_KONU[alan])[1],
   };
 
   // Okuma içi varyant kaydı ve §20 komşuluk kuralı: art arda iki cümle aynı sözcükle başlamaz ya da bitmez
@@ -142,7 +148,7 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
   const alts = new Map<string, readonly string[]>();
   // Alan ifadesi ("kariyerinizde") özet başına en çok iki kez; sonrası nötr karşılıklarla (denetçi G-4)
   const ALAN_ALT = alan === 'genel' ? [['bu süreçte', 'Bu süreçte'], ['şu dönemde', 'Şu dönemde']] : [['bu alanda', 'Bu alanda'], ['bu süreçte', 'Bu süreçte']];
-  const alanRe = new RegExp(ALAN_KONU[alan][0], 'giu');
+  const alanRe = new RegExp((et ? ETIKET_KONU[et] : ALAN_KONU[alan])[0], 'giu');
   let alanUses = 0;
   const say = (key: string, vars: Record<string, string>): string => {
     const v = T[key];
@@ -175,6 +181,21 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
       const altPrev = (alts.get(before) ?? []).find((t) => t !== before && !clashOf(at(k - 2), t) && !clashOf(t, cur));
       if (altPrev) ps[flat[k - 1]![0]]![flat[k - 1]![1]] = altPrev;
     }
+    // Soru bağlantısı ilk cümle; özet hedef uzunluğu (§17) aşılırsa ilk paragrafın sonundaki ek tema cümlesi düşer
+    if (o.soruBaglanti?.length) {
+      const next = ps[0]?.[0] ?? null;
+      ps[0] = [o.soruBaglanti.find((t) => !clashOf(t, next)) ?? o.soruBaglanti[0]!, ...(ps[0] ?? [])];
+      // Kısaltma: bağlantı ve paragraf başları korunur; zaman sırası/eğilim cümlesi (zaman sıralı açılım) düşmez
+      const count = () => ps.flat().join(' ').split(/\s+/).length;
+      while (count() > target.max) {
+        const cands = ps.flatMap((p, pi) => p.map((t, si) => [pi, si, t] as const))
+          .filter(([pi, si, t]) => si > (pi === 0 ? 1 : 0) && ps[pi]!.length > 2 && !/eğilim|Geçmiş/u.test(t)
+            && !clashOf(ps[pi]![si - 1], ps[pi]![si + 1]));
+        const c = cands.filter(([pi]) => pi === 0).at(-1) ?? cands.at(-1);
+        if (!c) break;
+        ps[c[0]]!.splice(c[1], 1);
+      }
+    }
     return { paragraflar: ps.map((p) => p.join(' ')) };
   };
 
@@ -185,7 +206,9 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
   const tema1 = themes[0] ?? K[0]!.tema ?? 'denge';
   const temaX = o.ranked.find((t) => t.ad !== tema1 && !o.zorlayici.has(t.id))?.ad ?? themes.find((t) => t !== tema1) ?? K.find((c) => c.tema && c.tema !== tema1)?.tema ?? 'iç denge';
   // Karttan ya da temadan bilgi taşımayan genel cümle özet başına en çok bir tane (denetçi G-3; §6 kalıplaşmış metin yok)
-  const generic = w.pick(n === 1 ? ['cerceve', 'kapanis', 'yok', 'yok'] : ['cerceve', 'yapici', 'kapanis', 'yok', 'yok']);
+  const generic0 = w.pick(n === 1 ? ['cerceve', 'kapanis', 'yok', 'yok'] : ['cerceve', 'yapici', 'kapanis', 'yok', 'yok']);
+  // Soru bağlantısı varken ayrıca "semboller sonuç bildirmez" türü çerçeve cümlesi yazılmaz (aynı işlevi görür)
+  const generic = o.soruBaglanti && generic0 === 'cerceve' ? 'yok' : generic0;
 
   if (n === 1) {
     const c = K[0]!;

@@ -9,7 +9,7 @@ import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { analyzeQuestion } from './nlu/analyze.ts';
 import { loadRuneLibrary, loadTarotLibrary } from './content/tarot.ts';
-import { resolveAnalysis, SAFETY_MESSAGES } from './routes.ts';
+import { resolveAnalysis } from './routes.ts';
 
 describe('Tarot uç noktaları', () => {
   let db: Db;
@@ -68,37 +68,32 @@ describe('Tarot uç noktaları', () => {
     const blocked = (await post('/v1/tarot/acilim', { soru: 'Ameliyatım başarılı geçecek mi?', acilim: 'tek' })).json();
     assert.equal(blocked.analiz.durum, 'yonlendirme');
     assert.equal(blocked.analiz.engelliKonu, 'saglik');
-    const unclear = (await post('/v1/tarot/acilim', { soru: 'kartlar ne diyor', acilim: 'tek' })).json();
+    const unclear = (await post('/v1/tarot/acilim', { soru: 'asdf qwer', acilim: 'tek' })).json();
     assert.equal(unclear.analiz.durum, 'aciklama');
     assert.ok(unclear.konuSecenekleri.includes('kariyer'));
   });
 
-  it('K23-A: gelecek ve başkasının düşüncesi soruları yorumlanmaz; mesaj örnek soru önerir', async () => {
-    const future = (await post('/v1/tarot/acilim', { soru: 'Bu yıl evlenecek miyim?', acilim: 'uc' })).json();
-    assert.equal(future.analiz.durum, 'aciklama');
-    assert.equal(future.analiz.aciklamaNedeni, 'kehanet');
-    assert.equal(future.yorum, undefined);
-    assert.match(future.mesaj, /olup olmayacağını/);
-    const mind = (await post('/v1/tarot/acilim', { soru: 'Eski sevgilim ne düşünüyor?', acilim: 'tek' })).json();
-    assert.equal(mind.analiz.aciklamaNedeni, 'zihin');
-    assert.match(mind.mesaj, /ne düşündüğünü/);
-    // K126-B: soruya özel öneriler ve sorudan çıkan konu düğmeleri; öneriler eski sürümler için mesajda da var
-    const reconcile = (await post('/v1/tarot/acilim', { soru: 'Sevgilimle ne zaman barışacağım?', acilim: 'uc' })).json();
-    assert.equal(reconcile.yorum, undefined);
-    assert.equal(reconcile.oneriSorular.length, 3);
-    assert.equal(reconcile.oneriSorular[0], 'Sevgilimle barışmak için ben neye dikkat etmeliyim?');
-    assert.deepEqual(reconcile.konuSecenekleri, ['ayrilik-barisma', 'ask']);
-    assert.match(reconcile.mesajKisa, /olup olmayacağını ya da ne zaman olacağını tarotla yorumlamıyoruz/);
-    for (const q of reconcile.oneriSorular) assert.ok(reconcile.mesaj.includes(`• ${q}`), q);
-    const runeMind = (await post('/v1/rune/acilim', { soru: 'Eşim beni seviyor mu?', acilim: 'tek' })).json();
-    assert.match(runeMind.mesajKisa, /runelerle yorumlamıyoruz/);
-    assert.equal(runeMind.oneriSorular[0], 'Eşimle ilişkimde ben neye dikkat etmeliyim?');
-    const given = (await post('/v1/tarot/yorumla', { soru: 'Barışacak mıyız?', acilim: 'tek', kartlar: [{ id: 'yildiz', ters: false }] })).json();
-    assert.equal(given.yorum, undefined);
-    // Mesajdaki örnek sorular gerçekten yorumlanabilir olmalı.
-    for (const m of [SAFETY_MESSAGES.kehanet, SAFETY_MESSAGES.zihin]) {
-      for (const [, example] of m.matchAll(/"([^"]+)"/g)) assert.equal(analyzeQuestion(example!).status, 'tamam', example!);
+  it('tarot soru düzeltmesi (05.12.2026): gelecek, zamanlama ve başkasının düşüncesi soruları yorumlanır; özet soruya bağlanır, zaman ve kesinlik yok', async () => {
+    const TIME = /(?<!\p{L})(ne zaman|\d+\s*(gün|hafta|ay|yıl)|haftaya|seneye|gelecek (hafta|ay|yıl)|önümüzdeki (gün|hafta|ay|yıl|süreç)|ileride|yakında)/iu;
+    const CERT = /(?<!\p{L})(kesinlikle|mutlaka|kaçınılmaz|kesin olarak|garanti)/iu;
+    for (const [soru, acilim, pattern] of [
+      ['Bu yıl evlenecek miyim?', 'uc', /sonuç|gelişme/u],
+      ['Eski sevgilim ne düşünüyor?', 'tek', /bilemez|duygularına|iç dünya|zihnini/u],
+      ['Ne zaman iş bulacağım?', 'uc', /zaman/iu],
+      ['Sevgilimle ne zaman barışacağım?', 'tek', /zaman/iu],
+    ] as const) {
+      const r = (await post('/v1/tarot/acilim', { soru, acilim })).json();
+      assert.equal(r.analiz.durum, 'tamam', soru);
+      assert.ok(r.yorum, soru);
+      const ozet = r.yorum.genelOzet.paragraflar.join(' ');
+      assert.match(ozet.split(/(?<=[.!?])\s+/u)[0], pattern, `${soru}: ${ozet}`);
+      const body = r.yorum.bolumler.filter((b: { tur: string }) => b.tur !== 'kapanis').map((b: { metin: string }) => b.metin).join(' ') + ' ' + ozet;
+      assert.ok(!TIME.test(body.replace(/zamanlama (göstermez|bildirmez|sorusu|göstermediği)|zamanlamayı merak|Zamanlama (kartlarla|runelerle) belirlenemez|bir zamana dönük|bir zaman belirtmek yerine|zamanlamaya dönük/giu, '')), `${soru}: ${body.match(TIME)?.[0]}`);
+      assert.ok(!CERT.test(body), `${soru}: ${body.match(CERT)?.[0]}`);
+      assert.ok(!r.mesaj, soru);
     }
+    const given = (await post('/v1/tarot/yorumla', { soru: 'Barışacak mıyız?', acilim: 'tek', kartlar: [{ id: 'yildiz', ters: false }] })).json();
+    assert.ok(given.yorum);
   });
 
   it('konu seçilerek (sorusuz) açılım', async () => {
@@ -255,7 +250,7 @@ describe('Rune uç noktaları', () => {
   const post = (url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object, headers: { authorization: `Bearer ${token}` } });
   const postP = (url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object, headers: { authorization: `Bearer ${pToken}` } });
 
-  it('K36: bütün hazır sorular yorumlanabilir (çözümleyici + açılım alanı); kriz ve gelecek soruları yine yorumlanmaz', () => {
+  it('K36: bütün hazır sorular yorumlanabilir (çözümleyici + açılım alanı); kriz yine yorumlanmaz, gelecek sorusu yorumlanır', () => {
     const bad: string[] = [];
     for (const lib of [loadTarotLibrary(), loadRuneLibrary()]) {
       for (const d of lib.spreads) for (const q of d.sorular ?? []) if (resolveAnalysis(analyzeQuestion(q), d).status !== 'tamam') bad.push(`${d.id}: ${q}`);
@@ -263,7 +258,7 @@ describe('Rune uç noktaları', () => {
     assert.deepEqual(bad, []);
     const d = loadRuneLibrary().spreadById.get('ask-hayatim')!;
     assert.equal(resolveAnalysis(analyzeQuestion('artık yaşamak istemiyorum'), d).status, 'destek');
-    assert.equal(resolveAnalysis(analyzeQuestion('Eski sevgilim geri dönecek mi?'), d).clarify, 'kehanet');
+    assert.equal(resolveAnalysis(analyzeQuestion('Eski sevgilim geri dönecek mi?'), d).status, 'tamam'); // 05.12.2026: gelecek sorusu yorumlanır
   });
 
   it('K36/K107: rune açılımları; 11 kategori, ücretsiz yalnız günlük iki açılım; Günün Rune\'u aynı gün aynı; Tek Soruluk Rune eğilimi', async () => {

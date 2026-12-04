@@ -199,8 +199,10 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   const odak = odaklar[0] ? K.soru.odaklar[odaklar[0]] : null;
   const sorusuz = !!o.analysis.soruYok;
   // Sorunun kendi konusu önce gelir (ikinci konusu da sorunundur); soru genelse açılımın alanı
-  const alanFrame = K.soru.alanlar[o.askedArea !== 'genel' ? o.askedArea : (o.second ?? o.area)]!;
-  const askedFrame = K.soru.alanlar[o.askedArea]!;
+  // Eğitim ve arkadaşlık soruları kişisel gelişim alanında okunur, kendi adlarıyla anılır (denetçi bulgusu 2)
+  const frameOf = (a: Area) => K.soru.alanlar[a === 'kisisel-gelisim' && o.analysis.konuEtiketi ? o.analysis.konuEtiketi : a]!;
+  const alanFrame = frameOf(o.askedArea !== 'genel' ? o.askedArea : (o.second ?? o.area));
+  const askedFrame = frameOf(o.askedArea);
   // Soru odağı varsa odak, yoksa sorunun konusu; soru genel ise açılımın alanı
   const boyutlar: readonly string[] = [...new Set([...(odak?.boyutlar ?? []), ...(odak ? [] : alanFrame.boyutlar)])];
   const bas = sorusuz ? `${o.def.ad} açılımının amacı` : odak
@@ -383,7 +385,11 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const s = S[i]!;
     const d = depth(i);
     const ters = reversed[i] && !c.tersOlmaz;
-    const intro = ters ? `${posName(i)} konumunda ters gelen ${c.ad}, ${s.rol[R[i]!]}` : `${posName(i)} konumundaki ${c.ad}, ${s.rol[R[i]!]}`;
+    // Öneri rolünün bir kısmı öznesiz tavsiye cümlesidir ("… not etmek yararlı olabilir"): rune adı özne yapılmaz (denetçi bulgusu 4)
+    const rol = s.rol[R[i]!]!;
+    const advice = /yararlı olabilir$/u.test(rol.split(/[;.]/u)[0]!.trim());
+    const head = ters ? `${posName(i)} konumunda ters gelen ${c.ad}` : `${posName(i)} konumundaki ${c.ad}`;
+    const intro = advice ? `${head} ile birlikte düşünüldüğünde, ${rol}` : `${head}, ${rol}`;
     // Temel anlam: soru odağının metni (denge → sözlükteki denge metni), yoksa sorunun / açılımın alanı
     const side = o.lib.byId.get(c.id)!;
     const anlam = (ters ? side.anlam.ters : side.anlam.duz)!;
@@ -452,7 +458,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     parts.push(`Yön durumu ise aettlerden bağımsız hesaplanır: düz ${y.duz.sayi} rune (${pct(y.duz.yuzde)}), ters ${y.ters.sayi} rune (${pct(y.ters.yuzde)}), yön bağımsız ${y.bagimsiz.sayi} rune (${pct(y.bagimsiz.yuzde)}); toplam %100.`);
     if (y.uygun && y.bagimsiz.sayi > 0) parts.push(`Yalnız yön değişimine uygun ${y.uygun.taban} rune üzerinden bakıldığında düz ${pct(y.uygun.duz.yuzde)}, ters ${pct(y.uygun.ters.yuzde)}; bu ikinci hesap yön bağımsız runeleri içermez.`);
     else if (!y.uygun) parts.push('Açılımdaki runelerin hiçbiri yön değişimine uygun olmadığından düz/ters oranı hesaplanmaz.');
-    if (y.bagimsiz.sayi > 0) parts.push('Biçimi 180 derece döndürüldüğünde değişmeyen yön bağımsız runelere ters anlam yüklenmez; zorlayıcı bir anlam taşıyacaklarsa bunu pozisyondan alırlar.');
+    if (y.bagimsiz.sayi > 0) parts.push('Biçimi 180 derece döndürüldüğünde değişmeyen yön bağımsız runelere ters anlam yüklenmez; zorlayıcı bir anlam taşıyorlarsa bunu pozisyondan alırlar.');
     parts.push('Yüzdeler olumlu ya da olumsuz sonuç, gerçekleşme ihtimali veya başarı oranı değildir; ters rune okuması modern bir yorum yaklaşımıdır.');
     push(once, 'dagilim', parts.join(' '));
   }

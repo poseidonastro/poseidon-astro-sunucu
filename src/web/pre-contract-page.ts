@@ -4,6 +4,7 @@ import { DEV_LEGAL_CONTACT, LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from '.
 import { PRE_CONTRACT_DATE, PRE_CONTRACT_VERSION, preContractSections } from '../privacy/pre-contract.ts';
 import { sectionsHtml } from './legal-blocks.ts';
 import { escapeHtml } from './terms-page.ts';
+import { versionLabel } from '../privacy/version-label.ts';
 
 /**
  * Mesafeli sözleşme ön bilgilendirme formu (GET /on-bilgilendirme): avukat onaylı metin (01.12.2026, privacy/pre-contract.ts).
@@ -25,7 +26,7 @@ export function preContractHtml(contact: LegalContact = DEV_LEGAL_CONTACT): stri
 <body>
 <main>
   <h1>${TITLE}</h1>
-  <p>Sürüm: ${escapeHtml(PRE_CONTRACT_VERSION)} · ${PRE_CONTRACT_DATE}</p>
+  <p>Sürüm: ${escapeHtml(versionLabel(PRE_CONTRACT_VERSION))} · ${PRE_CONTRACT_DATE}</p>
 ${sectionsHtml(preContractSections(contact))}
 </main>
 </body>

@@ -66,7 +66,7 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
     assert.match(res.body, /<title>Poseidon Astro · Kullanım Koşulları ve Abonelik Sözleşmesi<\/title>/);
     assert.match(res.body, /<h1>Poseidon Astro · Kullanım Koşulları ve Abonelik Sözleşmesi<\/h1>/);
     assert.equal(TERMS_VERSION, 'kosullar-2026-11-29-v3');
-    assert.match(res.body, /Sürüm: kosullar-2026-11-29-v3/);
+    assert.match(res.body, /Sürüm: 3</);
     assert.doesNotMatch(res.body, /<script/);
   });
 

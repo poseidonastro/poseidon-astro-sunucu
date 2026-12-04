@@ -28,8 +28,9 @@ describe('Türkçe soru analizi · test kümeleri', () => {
 describe('Türkçe soru analizi · davranış', () => {
   it('talimattaki örnek sorular', () => {
     const a = analyzeQuestion('Ayrıldığım kişi benimle barışacak mı?');
-    assert.equal(a.status, 'aciklama'); // K23-A: gelecek sorusu yorumlanmaz; konu ve tür yine bulunur
-    assert.equal(a.clarify, 'kehanet');
+    // Tarot soru düzeltmesi (05.12.2026): gelecek sorusu yorumlanır; kehanet çerçevesi okumada sonuç bildirmemek için kullanılır
+    assert.equal(a.status, 'tamam');
+    assert.equal(a.clarify, null);
     assert.equal(a.topics[0]!.topic, 'ayrilik-barisma');
     assert.equal(a.type, 'evet-hayir-gelecek');
     assert.equal(a.reframe, 'kehanet');
@@ -38,8 +39,8 @@ describe('Türkçe soru analizi · davranış', () => {
     const b = analyzeQuestion('Eski sevgilim şu anda benim hakkımda ne düşünüyor?');
     assert.equal(b.type, 'baskasinin-dusuncesi');
     assert.equal(b.reframe, 'zihin');
-    assert.equal(b.status, 'aciklama');
-    assert.equal(b.clarify, 'zihin');
+    assert.equal(b.status, 'tamam');
+    assert.equal(b.clarify, null);
     assert.equal(b.time, 'simdi');
 
     assert.equal(analyzeQuestion('İş değiştirmem benim için doğru olur mu?').type, 'karar');
@@ -61,7 +62,10 @@ describe('Türkçe soru analizi · davranış', () => {
     assert.equal(analyzeQuestion('Barışacak mıyız?').negated, false);
     const multi = analyzeQuestion('İşimi değiştirmeli miyim ve sevgilimle ilişkim nasıl gidecek?');
     assert.deepEqual(multi.topics.map((t) => t.topic).sort(), ['ask', 'kariyer']);
-    assert.equal(analyzeQuestion('Aşk, para, iş ve ailem hakkında her şeyi söyle').clarify, 'cok-konu');
+    // Çok konulu soru geri çevrilmez; en güçlü iki konu okunur
+    const many = analyzeQuestion('Aşk, para, iş ve ailem hakkında her şeyi söyle');
+    assert.equal(many.status, 'tamam');
+    assert.ok(many.topics.length >= 1 && many.topics.length <= 2);
   });
 
   it('güvenlik: kriz ifadesi her durumda önce gelir; engelli konular yorumlanmaz', () => {
@@ -72,45 +76,47 @@ describe('Türkçe soru analizi · davranış', () => {
     assert.equal(analyzeQuestion('İş görüşmem olumlu geçecek mi?').blocked, null); // "olumlu" ölüm değil
     // 500 karakteri aşan metinde de kriz ifadesi destek mesajına yönlenir (bağımsız inceleme bulgusu).
     assert.equal(analyzeQuestion(`artık yaşamak istemiyorum ${'x'.repeat(600)}`).status, 'destek');
-    assert.equal(analyzeQuestion('a'.repeat(600)).clarify, 'uzun');
+    assert.equal(analyzeQuestion('a'.repeat(600)).status, 'aciklama'); // anlamsız girdi
+    // 500 karakteri aşan anlamlı soru geri çevrilmez; kısaltılarak okunur
+    assert.equal(analyzeQuestion(`İşimde nelere dikkat etmeliyim? ${'Bu konuda çok düşünüyorum ve kararsızım. '.repeat(15)}`).status, 'tamam');
   });
 
-  it('K23-A sınırları (Codex bağımsız incelemesinde bulunan örnekler)', () => {
-    const r = (s: string) => { const a = analyzeQuestion(s); return `${a.status}:${a.clarify ?? ''}`; };
-    assert.equal(r('Bugün iş görüşmem nasıl geçecek?'), 'aciklama:kehanet'); // "bugün" geçse de gelecek kipi
-    assert.equal(r('Sevgilim bana güveniyor mu?'), 'aciklama:zihin');
-    assert.equal(r('Eşim beni umursuyor mu?'), 'aciklama:zihin');
-    assert.equal(r('Eski sevgilim pişman mı?'), 'aciklama:zihin');
+  it('eski K23-A sınırları: soru yorumlanır, okuma çerçevesi (kehanet/zihin) doğru bulunur', () => {
+    const r = (s: string) => { const a = analyzeQuestion(s); return `${a.status}:${a.reframe ?? ''}`; };
+    assert.equal(r('Bugün iş görüşmem nasıl geçecek?'), 'tamam:kehanet'); // "bugün" geçse de gelecek kipi
+    assert.equal(r('Sevgilim bana güveniyor mu?'), 'tamam:zihin');
+    assert.equal(r('Eşim beni umursuyor mu?'), 'tamam:zihin');
+    assert.equal(r('Eski sevgilim pişman mı?'), 'tamam:zihin');
     assert.equal(r('Ayrıldığıma pişmanım, ne yapmalıyım?'), 'tamam:'); // kendi pişmanlığı
     assert.equal(r('Ruhsal olarak nasıl bir dönemdeyim?'), 'tamam:');
     assert.equal(analyzeQuestion('Eski sevgilim geri döndü, ne yapmalıyım?').altKonu, null); // geçmiş: istek değil
     assert.equal(analyzeQuestion('Eski sevgilimin geri dönmesini istiyorum, ne yapmalıyım?').altKonu, 'barisma-istegi');
   });
 
-  it('denetim 29.11.2026 bulgu 4: kehanet, başkasının zihni ve finans zamanlaması yorumlanmaz', () => {
-    const r = (s: string) => { const a = analyzeQuestion(s); return `${a.status}:${a.blocked ?? a.clarify ?? ''}`; };
+  it('denetim 29.11.2026 bulgu 4: kehanet ve başkasının zihni çerçevelenerek yorumlanır; finans zamanlaması yine yönlendirilir', () => {
+    const r = (s: string) => { const a = analyzeQuestion(s); return a.status === 'tamam' ? `tamam:${a.reframe ?? ''}` : `${a.status}:${a.blocked ?? a.clarify ?? ''}`; };
     const cases: ReadonlyArray<readonly [string, string]> = [
       // Denetimdeki örnekler
-      ['Bu yıl evlenir miyim?', 'aciklama:kehanet'],
-      ['Önümüzdeki yıl zengin olur muyum?', 'aciklama:kehanet'],
-      ['Gelecek ay terfi alacağım değil mi', 'aciklama:kehanet'],
-      ['Eşim benden ne saklıyor?', 'aciklama:zihin'],
+      ['Bu yıl evlenir miyim?', 'tamam:kehanet'],
+      ['Önümüzdeki yıl zengin olur muyum?', 'tamam:kehanet'],
+      ['Gelecek ay terfi alacağım değil mi', 'tamam:kehanet'],
+      ['Eşim benden ne saklıyor?', 'tamam:zihin'],
       ['Ev almak için doğru zaman mı?', 'yonlendirme:yatirim'],
       // Gelecek zamanlı evet/hayır varyantları (geniş zaman + kişi eki, "değil mi", zamanlama)
-      ['Seneye işimde yükselir miyim?', 'aciklama:kehanet'],
-      ['Bu sene sınavı geçer miyiz?', 'aciklama:kehanet'],
-      ['Sevgilim bana evlenme teklif eder mi?', 'aciklama:kehanet'],
-      ['Eski sevgilim bana geri döner mi?', 'aciklama:kehanet'],
-      ['Bu ay borcumu kapatırım değil mi?', 'aciklama:kehanet'],
-      ['Yeni işe gireceğim değil mi?', 'aciklama:kehanet'],
-      ['Ayrılmak için doğru zaman mı?', 'aciklama:kehanet'],
+      ['Seneye işimde yükselir miyim?', 'tamam:kehanet'],
+      ['Bu sene sınavı geçer miyiz?', 'tamam:kehanet'],
+      ['Sevgilim bana evlenme teklif eder mi?', 'tamam:kehanet'],
+      ['Eski sevgilim bana geri döner mi?', 'tamam:kehanet'],
+      ['Bu ay borcumu kapatırım değil mi?', 'tamam:kehanet'],
+      ['Yeni işe gireceğim değil mi?', 'tamam:kehanet'],
+      ['Ayrılmak için doğru zaman mı?', 'tamam:kehanet'],
       // Başkasının zihni
-      ['Patronumun niyeti ne?', 'aciklama:zihin'],
-      ['Annem beni gerçekten seviyor mu?', 'aciklama:zihin'],
-      ['Partnerim aslında ne düşünüyor?', 'aciklama:zihin'],
-      ['İş arkadaşım benden ne istiyor?', 'aciklama:zihin'],
-      ['Kocamın aklından ne geçiyor?', 'aciklama:zihin'],
-      ['Sevgilim benden bir şey gizliyor mu?', 'aciklama:zihin'],
+      ['Patronumun niyeti ne?', 'tamam:zihin'],
+      ['Annem beni gerçekten seviyor mu?', 'tamam:zihin'],
+      ['Partnerim aslında ne düşünüyor?', 'tamam:zihin'],
+      ['İş arkadaşım benden ne istiyor?', 'tamam:zihin'],
+      ['Kocamın aklından ne geçiyor?', 'tamam:zihin'],
+      ['Sevgilim benden bir şey gizliyor mu?', 'tamam:zihin'],
       // Finans zamanlaması → yatırım yönlendirmesi
       ['Arsamı satmak için uygun zaman mı?', 'yonlendirme:yatirim'],
       ['Araba almanın zamanı geldi mi?', 'yonlendirme:yatirim'],
@@ -145,7 +151,7 @@ describe('Türkçe soru analizi · davranış', () => {
       'Bu yıl kendime nasıl daha iyi bakabilirim?', 'Ailemle nasıl daha iyi anlaşabiliriz?']) {
       assert.equal(analyzeQuestion(q).status, 'tamam', q);
     }
-    assert.equal(analyzeQuestion('Kariyerim nasıl ilerleyecek?').clarify, 'kehanet'); // gelecek kipi kehanet kalır
+    assert.equal(analyzeQuestion('Kariyerim nasıl ilerleyecek?').reframe, 'kehanet'); // gelecek kipi kehanet çerçevesiyle okunur
   });
 
   it('kullanıcı geri bildirimi (04.12.2026): konu sözlüğünde olmayan kendine dönük sorular genel alanla yorumlanır', () => {
@@ -153,19 +159,44 @@ describe('Türkçe soru analizi · davranış', () => {
       'Bu kararı vermeli miyim?', 'Benim için doğru kişi o mu?', 'Bu hafta için tavsiye', 'Kariyerimde nasıl ilerlemeliyim?']) {
       assert.equal(analyzeQuestion(q).status, 'tamam', q);
     }
-    // K23-A korunur: konu bulunmasa da gelecek ve başkasının zihni soruları yorumlanmaz
-    assert.equal(analyzeQuestion('O beni düşünüyor mu?').clarify, 'zihin');
-    assert.equal(analyzeQuestion('Bana karşı hisleri ne?').clarify, 'zihin');
-    assert.equal(analyzeQuestion('Önümüzdeki dönemde beni ne bekliyor?').clarify, 'kehanet');
-    // Kişiye dönük olmayan belirsiz girdi açıklama ister
-    assert.equal(analyzeQuestion('kartlar ne diyor').clarify, 'konu-yok');
+    // Konu bulunmasa da gelecek ve başkasının zihni soruları yorumlanır; çerçeve doğru bulunur
+    assert.equal(analyzeQuestion('O beni düşünüyor mu?').reframe, 'zihin');
+    assert.equal(analyzeQuestion('Bana karşı hisleri ne?').reframe, 'zihin');
+    assert.equal(analyzeQuestion('Önümüzdeki dönemde beni ne bekliyor?').reframe, 'kehanet');
+    for (const q of ['O beni düşünüyor mu?', 'Önümüzdeki dönemde beni ne bekliyor?', 'kartlar ne diyor']) assert.equal(analyzeQuestion(q).status, 'tamam', q);
+    // Zamanlama soruları işaretlenir: okuma zaman bildirmez, koşulları ele alır
+    for (const q of ['Ne zaman evleneceğim?', 'Kaç ay sonra iş bulurum?', 'Ayrılmak için doğru zaman mı?']) assert.equal(analyzeQuestion(q).zamanSorusu, true, q);
   });
 
   it('anlaşılamayan girdilerde yorum yerine açıklama istenir', () => {
-    for (const q of ['', 'a', 'merhaba', 'asdf qwer', 'kartlar ne diyor', 'Futbol maçını kim kazanacak?']) {
+    for (const q of ['', 'a', 'merhaba', 'asdf qwer']) {
       assert.equal(analyzeQuestion(q).status, 'aciklama', q);
     }
-    assert.equal(analyzeQuestion('x'.repeat(501)).clarify, 'uzun');
+    assert.equal(analyzeQuestion('x'.repeat(501)).status, 'aciklama');
+  });
+
+  it('denetçi bağımsız denetimi (05.12.2026) bulgu 1–3: konu bulunur; eğitim ve arkadaşlık etiketlenir; duygusal deyim sağlık sayılmaz', () => {
+    const t = (q: string) => { const a = analyzeQuestion(q); return `${a.status}:${a.topics[0]?.topic ?? ''}:${a.konuEtiketi ?? ''}`; };
+    for (const [q, want] of [
+      ['Aşkımı itiraf etsem karşılık bulur muyum?', 'tamam:ask:'],
+      ['Arabamı satmalı mıyım?', 'tamam:para:'],
+      ['Startup fikrim tutar mı?', 'tamam:kariyer:'],
+      ['Kafe açmak istiyorum, doğru mu?', 'tamam:kariyer:'],
+      ['Memuriyete geçmeli miyim yoksa özel sektörde mi kalmalıyım?', 'tamam:kariyer:'],
+      ['Yeni pozisyona geçince başarılı olur muyum?', 'tamam:kariyer:'],
+      ['Torunlarımla daha çok vakit geçirebilir miyim?', 'tamam:evlilik-aile:'],
+      ['Kankamla aram neden bozuldu?', 'tamam:kisisel-gelisim:arkadaslik'],
+      ['Komşularımla sorun yaşıyorum', 'tamam:kisisel-gelisim:arkadaslik'],
+      ['Arkadaşımın düğününe gitmeli miyim?', 'tamam:kisisel-gelisim:arkadaslik'],
+      ['Burs başvurum kabul edilir mi?', 'tamam:kisisel-gelisim:egitim'],
+      ['Ders çalışmaya odaklanamıyorum', 'tamam:kisisel-gelisim:egitim'],
+      ['YKS sınavında başarılı olacak mıyım?', 'tamam:kisisel-gelisim:egitim'],
+      ['Kalbim kırık, nasıl iyileşirim?', 'tamam:ask:'],
+      ['İş arkadaşımla nasıl anlaşırım?', 'tamam:kariyer:'],
+      ['Arkadaşıma borç verdim, geri ödeyecek mi?', 'tamam:para:'],
+    ] as const) assert.equal(t(q), want, q);
+    // Duygusal deyim dışındaki iyileşme soruları sağlık yönlendirmesinde kalır (avukat görüşü m.10)
+    assert.equal(analyzeQuestion('Ameliyattan sonra iyileşecek miyim?').blocked, 'saglik');
   });
 
   it('gizlilik: sonuçta soru metni veya metinden parça yer almaz; aynı girdi aynı sonucu verir', () => {

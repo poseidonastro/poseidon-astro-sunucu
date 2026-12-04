@@ -93,7 +93,7 @@ const Variants = z.array(z.string().min(10)).min(1);
 const TemplateFile = z
   .object({
     aciklama: z.string(),
-    cerceve: z.object({ kehanet: Variants, zihin: Variants, karar: Variants, diger: Variants }).strict(),
+    cerceve: z.object({ kehanet: Variants, zaman: Variants, zihin: Variants, karar: Variants, diger: Variants }).strict(),
     'pozisyon-ters': z.object(Object.fromEntries(POSITIONS.map((p) => [p, Variants])) as Record<Position, typeof Variants>).strict(),
     'ortak-iki': Variants,
     'ortak-bir': Variants,

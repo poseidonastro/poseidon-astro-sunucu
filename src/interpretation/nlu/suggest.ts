@@ -12,7 +12,7 @@ type Subject = QuestionAnalysis['subject'];
 
 /** Kişiye göre "…ile" biçimi (zihin soruları ve ilişki önerileri için). */
 const WITH: Record<Subject, string> = {
-  partner: 'Sevgilimle', 'eski-partner': 'Eski sevgilimle', es: 'Eşimle', aile: 'Ailemle', 'is-ortami': 'İş arkadaşlarımla', kendisi: 'Bu kişiyle',
+  partner: 'Sevgilimle', 'eski-partner': 'Eski sevgilimle', es: 'Eşimle', aile: 'Ailemle', 'is-ortami': 'İş arkadaşlarımla', arkadas: 'Arkadaşımla', kendisi: 'Bu kişiyle',
 };
 
 const BY_TOPIC: Record<Topic, (s: Subject) => readonly string[]> = {

@@ -611,8 +611,11 @@ export function skyReading(s: SkyPacket, explain: (e: SkyPacket['events'][number
   if (ordered.length) {
     const say = (e: Ev) => {
       const first = e.anlam.split(/(?<=[.!?])\s+/u)[0]!.replace(/^Bu (uyumlu |zorlayıcı )?(açı|geçiş|durum),?\s*/u, '');
-      const label = e.tur === 'evre' ? `${e.ad.split(' · ')[1]?.split(' ')[0] ?? ''} burcunda ${e.ad.split(' · ')[0]}` : e.tur === 'aci' ? `${e.gezegenler[0]} ile ${e.gezegenler[1]} arasındaki ${e.ad.split(' · ')[1]!.toLocaleLowerCase('tr')} açısı` : e.ad.replace(/ · .*$/u, '');
-      return `${dilim(e.at)} ${label} ${e.tur === 'evre' ? 'gerçekleşiyor' : e.tur === 'aci' ? 'kesinleşiyor' : 'yaşanıyor'}${first && first.length > 25 && e.tur !== 'evre' ? `; ${first.charAt(0).toLocaleLowerCase('tr')}${first.slice(1).replace(/\.$/u, '')}` : ''}`;
+      const label = e.tur === 'evre' ? `${e.ad.split(' · ')[1]?.split(' ')[0] ?? ''} burcunda ${e.ad.split(' · ')[0]}` : e.tur === 'aci' ? `${e.gezegenler[0]} ile ${e.gezegenler[1]} arasındaki ${e.ad.split(' · ')[1]!.toLocaleLowerCase('tr')} açısı` : e.ad.replace(/ · .*$/u, '').replace(/ burcuna geçiyor \(Retro\)$/u, ' burcuna retro hareketle geçiyor');
+      // Geçiş ve duruş adları zaten fiil içerir ("… burcuna geçiyor", "… retro harekete başlıyor"): ikinci fiil eklenmez
+      // (denetçi gezinti bulgusu 2: "geçiyor yaşanıyor").
+      const verb = e.tur === 'evre' ? ' gerçekleşiyor' : e.tur === 'aci' ? ' kesinleşiyor' : /(yor|ıyor|iyor|uyor|üyor)$/u.test(label) ? '' : ' yaşanıyor';
+      return `${dilim(e.at)} ${label}${verb}${first && first.length > 25 && e.tur !== 'evre' ? `; ${first.charAt(0).toLocaleLowerCase('tr')}${first.slice(1).replace(/\.$/u, '')}` : ''}`;
     };
     const lines = ordered.slice(0, 3).map(say);
     paras.push(`Gün içindeki önemli olaylara zaman sırasıyla bakıldığında ${lines.join('. Ardından ')}.`);

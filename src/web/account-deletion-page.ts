@@ -82,7 +82,7 @@ main{max-width:640px;margin:0 auto;padding:24px 16px 48px}h1{font-family:Georgia
 h2{font-family:Georgia,serif;color:var(--gold);font-size:18px;margin-top:24px}section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px 16px 16px;margin:16px 0}
 label{display:block;color:var(--mist);font-size:14px;margin:8px 0 4px}input{width:100%;min-height:44px;font-size:16px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:#0e1a30;color:var(--ink)}
 button{margin-top:12px;min-height:44px;padding:8px 16px;font-size:16px;border-radius:8px;border:0;background:var(--gold);color:#0b1426;font-weight:600;cursor:pointer}
-a{color:var(--gold)}.tablo{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{color:var(--gold);font-weight:600}button:disabled{opacity:.6;cursor:default}button.tehlike{background:#c0504d;color:#fff}#durum{min-height:24px}.hata{color:var(--err)}.tamam{color:var(--ok)}`;
+a{color:var(--gold);overflow-wrap:anywhere}main{overflow-wrap:break-word}.tablo{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{color:var(--gold);font-weight:600}button:disabled{opacity:.6;cursor:default}button.tehlike{background:#c0504d;color:#fff}#durum{min-height:24px}.hata{color:var(--err)}.tamam{color:var(--ok)}`;
 
 const JS = `(function(){
   'use strict';

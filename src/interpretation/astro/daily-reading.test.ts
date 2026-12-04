@@ -166,4 +166,19 @@ describe('Günlük Astroloji · yorum katmanı ve doğruluk denetimi', () => {
       assert.ok(!/%/.test(t), date);
     }
   });
+
+  it('Genel Özet: geçiş ve duruş adlarına ikinci fiil eklenmez ("geçiyor yaşanıyor" yok; denetçi gezinti bulgusu 2)', () => {
+    let gecis = 0;
+    for (let d = 0; d < 90; d++) {
+      const date = new Date(Date.UTC(2026, 10, 1) + d * 86_400_000).toISOString().slice(0, 10);
+      const s = skyPacket(date, TZ);
+      const g = skyReading(s, (e) => explainEvent(c, e), c.burcTema, { today: false });
+      if (!g.genelOzet) continue;
+      const t = g.genelOzet.paragraflar.join(' ');
+      assert.doesNotMatch(t, /(yor|yor \(Retro\)) (yaşanıyor|gerçekleşiyor|kesinleşiyor)/u, `${date}: ${t}`);
+      assert.doesNotMatch(t, /\(Retro\)/u, date);
+      if (/burcuna (retro hareketle )?geçiyor/u.test(t)) gecis++;
+    }
+    assert.ok(gecis > 3, `örneklemde burç geçişi az: ${gecis}`);
+  });
 });

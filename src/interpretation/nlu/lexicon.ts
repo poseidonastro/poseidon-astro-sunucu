@@ -49,12 +49,20 @@ export const NEUTRAL: readonly RegExp[] = [/\bbu is\b(?! (yer|hayat|ten|te|e)\b)
 
 export const TOPIC_RULES: readonly Rule<Topic>[] = [
   // Çok sözcüklü (önce)
+  // Denetçi bağımsız denetimi (05.12.2026, bulgu 2): eğitim ve arkadaşlık soruları kişisel gelişim alanında okunur; özette kendi adlarıyla anılır (EGITIM, ARKADASLIK)
+  r('\\bis arkadas\\w*|\\bcalisma arkadas\\w*', 'kariyer', 1.6),
+  r('\\b(yks|lgs|ales|dgs|yds|tus)\\b|\\bsinav\\w*|\\buniversite\\w*|\\bbolum(u|unu|e)?\\b|\\bokul\\w*|\\btez(i|im|imi|imin|imde)?\\b|\\bders\\w*|\\bogretmen\\w*|\\bhoca\\w*|\\bburs\\w*|\\behliyet\\w*|\\byabanci dil\\w*|\\bingilizce\\w*|\\bkurs\\w*|\\bogrenci\\w*|\\bmezun\\w*|\\byuksek lisans\\w*|\\bdoktora\\w*|\\bodev\\w*', 'kisisel-gelisim', 1.6),
+  r('\\b(erkek|kiz) arkadas\\w*', 'ask', 1.3),
+  r('\\barkadas\\w*|\\bdost(um|umla|lar\\w*|luk\\w*|uma|umun|umu)?\\b|\\bkanka\\w*|\\bkomsu\\w*|\\bsosyal (cevre|hayat|ortam|medya)\\w*|\\bcevrem\\w*|\\bgrup\\w*|\\btopluluk\\w*', 'kisisel-gelisim', 1.7),
+  r('\\bgolge\\w*|\\byaratici\\w*|\\bsezgi\\w*|\\bofke\\w*|\\bruya\\w*|\\bruyam\\w*|\\bkafam (cok )?karis\\w*|\\bic ses\\w*|\\benerjim\\w*|\\bsesimi\\w*|\\bkendimi ifade\\w*|\\bduygularim\\w*', 'kisisel-gelisim', 1.2),
   r('\\beski (sevgili|es|kocam|karim|nisanli|erkek arkadas|kiz arkadas|partner|flort)\\w*|\\bex(im|in|imle|imin|ime|imi)?\\b', 'ayrilik-barisma', 1.8),
   r('\\bis hayat\\w*|\\bcalisma hayat\\w*|\\biste (kal|calis|devam|mutlu|ilerle|yuksel)\\w*|\\b(basladigim|calistigim|girdigim) iste\\b', 'kariyer', 1.6),
   r('\\bask hayat\\w*|\\bduygusal hayat\\w*|\\bozel hayat\\w*', 'ask', 1.3),
   r('\\baile hayat\\w*|\\bevlilik hayat\\w*', 'evlilik-aile', 1.5),
   r('\\btartistik\\w*|\\bkavga (ettik|ediyoruz)\\w*|\\bkonusmuyor\\w*', 'ayrilik-barisma', 0.8),
   r('\\bkiz ?kardes\\w*|\\berkek ?kardes\\w*', 'evlilik-aile', 1.4),
+  // Tarot soru düzeltmesi (05.12.2026): yeni tanışılan kişi ve "doğru kişi" soruları aşk konusudur
+  r('\\btanistigim (kisi|biri)\\w*|\\bdogru kisi\\w*|\\bhayatimin aski\\w*|\\bbag kur\\w*', 'ask', 1.0),
   r('\\btinder\\w*|\\bbumble\\w*|\\bbulus(sak|sam|ma|acag)\\w*|\\brandevu\\w*|\\byeni (bir )?(biri|birisi)\\w*|\\bsev(ebil|ebilecek)\\w*', 'ask', 1.0),
   r('\\bsigara\\w*|\\balkol\\w*|\\bspor\\w*|\\bmeditasyon\\w*|\\byoga\\w*|\\bdongu\\w*|\\bbaskalari\\w*|\\bistekleri\\w*|\\bhayir diyemi\\w*|\\binsanlara\\w*|\\baliskanlig\\w*|\\bkendi istek\\w*', 'kisisel-gelisim', 1.0),
   r('\\bdikkat et\\w* gereken\\w*|\\bbu (yil|sene|ay|hafta|yaz|kis) nasil\\w*|\\bbu (yil|sene) benim\\w*', 'genel', 0.9),
@@ -62,12 +70,13 @@ export const TOPIC_RULES: readonly Rule<Topic>[] = [
   r('\\bgeri don\\w*|\\bgeri gel\\w*|\\bbir araya gel\\w*|\\byeniden (bir )?sans\\w*|\\bilk adim\\w*', 'ayrilik-barisma', 1.4),
   r('\\bruh es\\w*|\\berkek arkadas\\w*|\\bkiz arkadas\\w*|\\bevlenme teklif\\w*', 'ask', 1.3),
   r('\\bis arkadas\\w*|\\bcalisma arkadas\\w*|\\bis yeri\\w*|\\bisyeri\\w*|\\bis gorusme\\w*|\\bisten (cikar|atil)\\w*|\\bkendi isim\\w*|\\byeni (bir )?is\\w*', 'kariyer', 1.6),
-  r('\\bev al\\w*|\\bev sahibi\\w*|\\baraba al\\w*|\\barac al\\w*|\\bek gelir\\w*|\\bgelir (kaynag|artis|elde)\\w*|\\bborc ver\\w*', 'para', 1.4),
+  r('\\bborc ver\\w*|\\bborc(umu|unu|larimi)? (ode|al|iste)\\w*', 'para', 2.0),
+  r('\\bev al\\w*|\\bev sahibi\\w*|\\baraba\\w*|\\barac(im|imi|imizi)\\b|\\botomobil\\w*|\\bek gelir\\w*|\\bgelir (kaynag|artis|elde)\\w*|\\bborc ver\\w*', 'para', 1.4),
   r('\\bneyi degistir\\w*|\\bkendimi gelistir\\w*|\\bhayat amac\\w*|\\bkendime (zaman|vakit)\\w*', 'kisisel-gelisim', 1.3),
   r('\\b(bana|benim icin) (bir )?mesaj\\w*|\\bnasil bir yil\\w*|\\b(bana|benim icin) nasil gec\\w*|\\bbeni neler bekli\\w*|\\bneler bekli\\w*|\\byakin gelecek\\w*|\\bgenel olarak\\b|\\bnelere dikkat\\w*', 'genel', 0.9),
   // Aşk
   r('\\bsevgili\\w*', 'ask', 1.3),
-  r('\\bask(im|in|i|imiz|la|ta|tan|a|ta)?\\b|\\basik\\w*|\\bflort\\w*|\\bhoslan\\w*|\\bplatonik\\w*|\\bsevdigim\\w*|\\bpartner\\w*', 'ask', 1.2),
+  r('\\bask(im|in|i|imiz|imi|imla|ima|imdan|la|ta|tan|a)?\\b|\\bitiraf\\w*|\\bkalb\\w* kir\\w*|\\bkalp kirik\\w*|\\bkirik kalp\\w*|\\basik\\w*|\\bflort\\w*|\\bhoslan\\w*|\\bplatonik\\w*|\\bsevdigim\\w*|\\bpartner\\w*', 'ask', 1.2),
   r('\\biliski\\w*', 'ask', 0.9),
   r('\\bsev(iyor|mi|di|me|ecek|er|dig|gi|sin)\\w*|\\baldat\\w*|\\bbana yaz\\w*', 'ask', 0.9),
   r('\\bkiskan\\w*|\\btanis\\w*|\\byalniz\\w*|\\bduygular\\w*|\\byuz ver\\w*|\\byazan\\b|\\bmesaj\\w*', 'ask', 0.6),
@@ -77,11 +86,11 @@ export const TOPIC_RULES: readonly Rule<Topic>[] = [
   r('\\bpisman\\w*|\\bozlu\\w*|\\bozlem\\w*|\\bbitir\\w*|\\bbitti\\b', 'ayrilik-barisma', 0.6),
   // Evlilik / aile
   r('\\bes(im|imle|imin|ime|imi|imden|imiz\\w*|in|le)?\\b|\\bkoca(m|mla|min|ma|mi|mdan|si|siyla)?\\b|\\bevli\\w*|\\bevlen\\w*|\\bnisan\\w*|\\bdugun\\w*|\\baile\\w*', 'evlilik-aile', 1.5),
-  r('\\banne\\w*|\\bbaba\\w*|\\bkardes\\w*|\\boglum\\w*|\\bkizim\\w*|\\bcocug\\w*|\\bcocuk\\w*|\\bkayinvalide\\w*|\\bkaynana\\w*|\\bkayinpeder\\w*|\\bgelin(im\\w*)?\\b|\\bdamat\\w*|\\bkarim(la|in|a|i|dan)?\\b', 'evlilik-aile', 1.2),
+  r('\\banne\\w*|\\bbaba\\w*|\\bkardes\\w*|\\boglum\\w*|\\bkizim\\w*|\\bcocug\\w*|\\bcocuk\\w*|\\bkayinvalide\\w*|\\bkaynana\\w*|\\bkayinpeder\\w*|\\bgelin(im\\w*)?\\b|\\bdamat\\w*|\\bkarim(la|in|a|i|dan)?\\b|\\btorun\\w*|\\bdede\\w*|\\bnine\\w*|\\banneanne\\w*|\\bbabaanne\\w*|\\bteyze\\w*|\\bhala(m|mla|mi|ma|min)\\b|\\bamca\\w*|\\bdayi(m|mla|mi|ma|min)\\b|\\byegen\\w*', 'evlilik-aile', 1.2),
   // Kariyer
-  r('\\bis(im|imi|imde|imden|ime|imle|in|i|e|ten|ler|leri|lerim\\w*|siz\\w*)?\\b|\\bkariyer\\w*|\\bterfi\\w*|\\bistifa\\w*|\\bmulakat\\w*|\\bmesle(k|g)\\w*|\\bkpss\\w*|\\byks\\w*|\\bales\\b|\\bdgs\\b', 'kariyer', 1.5),
-  r('\\bpatron\\w*|\\bmudur\\w*|\\bsirket\\w*|\\bstaj\\w*|\\bsinav\\w*|\\buniversite\\w*|\\bbolum(u|unu|e)?\\b|\\bokul\\w*|\\btez(i|im|imi|imin|imde)?\\b|\\bkovul\\w*|\\bkadro\\w*|\\bmusteri\\w*|\\bdukkan\\w*|\\bisletme\\w*|\\bgirisim\\w*', 'kariyer', 1.3),
-  r('\\bproje\\w*|\\bortak\\w*|\\bders\\w*|\\byurt ?disi\\w*|\\byuksel\\w*', 'kariyer', 0.8),
+  r('\\bis(im|imi|imde|imden|ime|imle|in|i|e|ten|ler|leri|lerim\\w*|siz\\w*)?\\b|\\bkariyer\\w*|\\bterfi\\w*|\\bistifa\\w*|\\bmulakat\\w*|\\bmesle(k|g)\\w*|\\bkpss\\w*|\\bmemur\\w*|\\b(ozel|kamu) sektor\\w*|\\bpozisyon\\w*|\\bstartup\\w*|\\bis fikr\\w*|\\b(kafe|cafe|restoran|magaza|butik|atolye)\\w*', 'kariyer', 1.5),
+  r('\\bpatron\\w*|\\bmudur\\w*|\\bsirket\\w*|\\bstaj\\w*|\\bkovul\\w*|\\bkadro\\w*|\\bmusteri\\w*|\\bdukkan\\w*|\\bisletme\\w*|\\bgirisim\\w*', 'kariyer', 1.3),
+  r('\\bproje\\w*|\\bortak\\w*|\\byurt ?disi\\w*|\\byuksel\\w*', 'kariyer', 0.8),
   r('\\bcalis(tig|iyor|mak|ma|acag|aca|irken)\\w*', 'kariyer', 0.6),
   // Para
   r('\\bpara\\w*|\\bmaas\\w*|\\bborc\\w*|\\bmaddi\\w*|\\bmaddiyat\\w*|\\bkredi\\w*|\\bkazanc\\w*|\\bbirikim\\w*|\\bbutce\\w*|\\bzengin\\w*', 'para', 1.5),
@@ -90,7 +99,7 @@ export const TOPIC_RULES: readonly Rule<Topic>[] = [
   r('\\bicsel\\w*|\\bneye ihtiyac\\w*|\\bnelere ihtiyac\\w*|\\bihtiyacim\\w*', 'kisisel-gelisim', 1.0),
   r('\\bozguven\\w*|\\bmotivasyon\\w*|\\baliskanlik\\w*|\\bhuzur\\w*|\\bruhsal\\w*|\\bmanevi\\w*|\\bkendim(i|e|le|den|in)?\\b|\\bamac\\w*|\\bgelisim\\w*', 'kisisel-gelisim', 1.2),
   r('\\bkontrol (etme|ihtiyac|altina)\\w*|\\bkontrolcu\\w*', 'kisisel-gelisim', 1.0),
-  r('\\bkork\\w*|\\berte(le)\\w*|\\bodaklan\\w*|\\barkadas\\w*|\\btasin\\w*|\\byeni (bir )?sehir\\w*|\\bsikis\\w*|\\bbunal\\w*|\\bmutsuz\\w*|\\bkaygi\\w*|\\bstres\\w*', 'kisisel-gelisim', 1.0),
+  r('\\bkork\\w*|\\berte(le)\\w*|\\bodaklan\\w*|\\btasin\\w*|\\byeni (bir )?sehir\\w*|\\bsikis\\w*|\\bbunal\\w*|\\bmutsuz\\w*|\\bkaygi\\w*|\\bstres\\w*', 'kisisel-gelisim', 1.0),
   // Genel
   r('\\bhayat\\w*|\\bsans\\w*|\\bgelecegim\\w*', 'genel', 0.8),
 ];
@@ -133,12 +142,14 @@ export const TYPE_RULES: ReadonlyArray<{ readonly type: QuestionType; readonly r
 ];
 
 /** Kişi: soru kimin hakkında. */
-export const SUBJECT_RULES: ReadonlyArray<{ readonly subject: 'eski-partner' | 'partner' | 'es' | 'aile' | 'is-ortami'; readonly re: RegExp }> = [
+export const SUBJECT_RULES: ReadonlyArray<{ readonly subject: 'eski-partner' | 'partner' | 'es' | 'aile' | 'is-ortami' | 'arkadas'; readonly re: RegExp }> = [
   { subject: 'eski-partner', re: /\beski (sevgili|es|kocam|karim|nisanli|erkek arkadas|kiz arkadas|partner)\w*|\bayrildigim\w*|\bex(im|in)?\b|\bbeni terk\w*/ },
   { subject: 'es', re: /\bes(im|imle|imin|ime|imi|imden)\b|\bkoca(m|mla|min)\b|\bkarim(la|in)?\b|\bnisanli\w*/ },
   { subject: 'partner', re: /\bsevgili\w*|\berkek arkadas\w*|\bkiz arkadas\w*|\bpartner\w*|\bhoslandigim\w*|\bsevdigim\w*|\bflort\w*/ },
   { subject: 'aile', re: /\banne\w*|\bbaba\w*|\bkardes\w*|\boglum\w*|\bkizim\w*|\bcocug\w*|\bailem\w*|\bkayinvalide\w*/ },
   { subject: 'is-ortami', re: /\bpatron\w*|\bmudur\w*|\bis arkadas\w*|\bcalisma arkadas\w*/ },
+  // Tarot soru düzeltmesi (05.12.2026): arkadaşlık ve yakın çevre soruları özette kişiyle anılır
+  { subject: 'arkadas', re: /\barkadas\w*|\bdost(um|lar\w*|luk\w*|lugu\w*|uma|umla)?\b|\bkanka\w*|\bkomsu\w*|\bsosyal (cevre|hayat|ortam)\w*|\bcevrem\w*/ },
 ];
 
 export const TIME_RULES: ReadonlyArray<{ readonly time: 'gecmis' | 'simdi' | 'yakin-gelecek' | 'gelecek'; readonly re: RegExp }> = [
@@ -165,3 +176,9 @@ export const VOCAB: readonly string[] = [
   'evlenmek', 'cocuklarim', 'annemle', 'babamla', 'kardesimle', 'patronum', 'mudurum', 'sirketim', 'parasal', 'maddi', 'kredimi',
   'hayatimda', 'hayatim', 'gelecegim', 'huzurlu', 'mutluluk', 'terfi', 'zamani', 'ilerleyecek', 'duzelecek', 'degisecek',
 ];
+
+/** Kişisel gelişim alanında okunan alt konu etiketleri (denetçi bulgusu 2): özette "eğitim hayatınız", "arkadaşlıklarınız" diye anılır. */
+export const EGITIM = /\b(yks|lgs|ales|dgs|yds|tus)\b|\bsinav\w*|\buniversite\w*|\bokul\w*|\btez(i|im|imi|imin|imde)?\b|\bders\w*|\bogretmen\w*|\bhoca\w*|\bburs\w*|\behliyet\w*|\byabanci dil\w*|\bingilizce\w*|\bkurs\w*|\bogrenci\w*|\bmezun\w*|\byuksek lisans\w*|\bdoktora\w*|\bodev\w*/;
+export const ARKADASLIK = /(?<!\b(is|calisma|erkek|kiz) )\barkadas\w*|\bdost(um|umla|lar\w*|luk\w*|uma|umun|umu)?\b|\bkanka\w*|\bkomsu\w*|\bsosyal (cevre|hayat|ortam|medya)\w*|\bcevrem\w*|\bgrup\w*|\btopluluk\w*/;
+/** Duygusal deyimler sağlık engeline düşmez (denetçi bulgusu 3: "Kalbim kırık, nasıl iyileşirim?"); engel denetiminden önce metinden çıkarılır. */
+export const EMOTIONAL_IDIOM = /\bkalb\w* kir\w*|\bkalp kirik\w*|\bkirik kalp\w*|\bkalbim agri\w*/;

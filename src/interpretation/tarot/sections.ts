@@ -52,6 +52,11 @@ export const ALAN_KONU: Record<Area, readonly [string, string]> = {
   'evlilik-aile': ['evlilik ve aile konusunda', 'Evlilik ve aile konusunda'], kariyer: ['kariyerinizde', 'Kariyerinizde'],
   para: ['maddi konularda', 'Maddi konularda'], 'kisisel-gelisim': ['kişisel gelişiminizde', 'Kişisel gelişiminizde'],
 };
+/** Kişisel gelişim alanında okunan alt konuların adı (denetçi bulgusu 2): "eğitim hayatınızda", "arkadaşlıklarınızda". */
+export const ETIKET_KONU: Record<'egitim' | 'arkadaslik', readonly [string, string]> = {
+  egitim: ['eğitim hayatınızda', 'Eğitim hayatınızda'], arkadaslik: ['arkadaşlıklarınızda', 'Arkadaşlıklarınızda'],
+};
+export const ETIKET_SORU: Record<'egitim' | 'arkadaslik', string> = { egitim: 'Eğitim sorunuz', arkadaslik: 'Arkadaşlık sorunuz' };
 const SAYI_YAZI = ['', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on', 'on bir', 'on iki'];
 /** Sayının iyelik biçimi ("ikisi", "üçü", "dördü"): oranlar yüzde yerine sözle verilir. */
 const IYELIK = ['', 'biri', 'ikisi', 'üçü', 'dördü', 'beşi', 'altısı', 'yedisi', 'sekizi', 'dokuzu', 'onu', 'on biri', 'on ikisi'];
@@ -85,6 +90,8 @@ export type SectionInput = {
   readonly area: Area;
   /** Sorunun ikinci konusu: ana konu "genel" ise bölümler bu alana göre yazılır (Genel Özet ile aynı kural). */
   readonly konu2: Area | null;
+  /** Alan kişisel gelişimse ve soru eğitim/arkadaşlık ise alan ifadesi bu adla yazılır. */
+  readonly etiket?: 'egitim' | 'arkadaslik' | null;
   readonly analysis: Analysis;
   readonly meth: Methodology;
   readonly pick: (v: readonly string[]) => string;
@@ -101,7 +108,8 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     return String(v);
   });
   const say = (group: Record<string, readonly string[]>, key: string, vars: Record<string, string | number> = {}) => fill(pick(group[key]!), { ...base, ...vars });
-  const [alanKonu, alanKonuBas] = ALAN_KONU[o.area === 'genel' && o.konu2 ? o.konu2 : o.area];
+  const sArea = o.area === 'genel' && o.konu2 ? o.konu2 : o.area;
+  const [alanKonu, alanKonuBas] = o.etiket && sArea === 'kisisel-gelisim' ? ETIKET_KONU[o.etiket] : ALAN_KONU[sArea];
   const base: Record<string, string> = {
     nesne: o.rune ? 'rune' : 'kart', nesneler: o.rune ? 'runeler' : 'kartlar', Nesneler: o.rune ? 'Runeler' : 'Kartlar',
     nesnelerinde: o.rune ? 'runelerinde' : 'kartlarında', nesnesinde: o.rune ? 'runesinde' : 'kartında',
@@ -177,6 +185,8 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
   }
 
   // 3 · Karşıt evlerin etkileşimi (§12): altı eksenin tamamı
+  // Aynı ilişki cümlesi iki eksende yinelenmez (tarot soru ölçümü, 05.12.2026: uzunluk düzeltmesi döngüyü tüketip tekrar üretiyordu)
+  const usedRel = new Set<string>();
   for (const e of o.meth.eksenler ?? []) {
     const r = relate(e.ia, e.ib);
     const evA = o.meth.evler![e.a]!, evB = o.meth.evler![e.b]!;
@@ -189,7 +199,10 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     ];
     // Eksen metni en çok 80 sözcük (§12): uzun ev başlıkları ve ters cümlesiyle aşılırsa ilişki cümlesi kısa çeşitle değiştirilir
     const words = (xs: ReadonlyArray<string | null>) => xs.filter(Boolean).join(' ').split(/\s+/).length;
-    for (let k = 0; k < 3 && words(parts) > 80; k++) parts[2] = say(T.karsitEv, r);
+    const fresh = T.karsitEv[r]!.map((v) => fill(v, base)).filter((v) => !usedRel.has(v));
+    if (usedRel.has(parts[2]!) && fresh.length) parts[2] = fresh[0]!;
+    if (words(parts) > 80 && fresh.length) parts[2] = [...fresh].sort((x, y) => x.length - y.length)[0]!;
+    usedRel.add(parts[2]!);
     const metin = parts.filter(Boolean).join(' ');
     push(sonra, 'karsit-ev', metin);
   }

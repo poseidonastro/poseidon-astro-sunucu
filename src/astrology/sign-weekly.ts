@@ -135,7 +135,7 @@ export function weeklySignReading(c: SignContent, daily: DailyContent, sign: Sig
       case 'moonPhase': {
         const s = signAt(e.at, 'moon');
         const ev = solarHouse(s, sign);
-        olaylar.push({ baslik: `${cap(g)} · ${{ new: 'Yeniay', firstQuarter: 'İlk Dördün', full: 'Dolunay', lastQuarter: 'Son Dördün' }[e.phase]} · ${ev}. ev`, metin: fill(c.evre[e.phase]!, { gun: g, burcAdi: SIGN_TR[s], ev: String(ev), evtema: evtema(ev) }), kaynak: { tur: 'evre', at: e.at, gezegen: 'moon', burc: s, ev, evre: e.phase } });
+        olaylar.push({ baslik: `${cap(g)} · ${{ new: 'Yeni Ay', firstQuarter: 'İlk Dördün', full: 'Dolunay', lastQuarter: 'Son Dördün' }[e.phase]} · ${ev}. ev`, metin: fill(c.evre[e.phase]!, { gun: g, burcAdi: SIGN_TR[s], ev: String(ev), evtema: evtema(ev) }), kaynak: { tur: 'evre', at: e.at, gezegen: 'moon', burc: s, ev, evre: e.phase } });
         break;
       }
       case 'ingress': {

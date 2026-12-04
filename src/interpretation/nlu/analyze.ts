@@ -1,6 +1,6 @@
 import { editDistance, normalizeQuestion } from '../text/normalize.ts';
 import {
-  BLOCKED_RULES, CRISIS, NEGATION, NEUTRAL, ODAK_RULES, SUBJECT_RULES, TIME_RULES, TOPIC_RULES, TYPE_RULES, VOCAB,
+  ARKADASLIK, BLOCKED_RULES, CRISIS, EGITIM, EMOTIONAL_IDIOM, NEGATION, NEUTRAL, ODAK_RULES, SUBJECT_RULES, TIME_RULES, TOPIC_RULES, TYPE_RULES, VOCAB,
   type BlockedTopic, type Odak, type QuestionType, type Topic,
 } from './lexicon.ts';
 
@@ -9,12 +9,10 @@ import {
  * Soru metni yalnızca bu işlev içinde bellekte işlenir; hiçbir yere yazılmaz (avukat görüşü m.3, H-13).
  */
 
-export const NLU_VERSION = '0.1.0';
+export const NLU_VERSION = '0.3.0';
 
 /** Bir konunun sayılması için gereken en düşük puan. */
 const TOPIC_MIN = 0.8;
-/** "Çok konu" denetiminde güçlü sayılan konu puanı. */
-const STRONG = 1.2;
 const MAX_LENGTH = 500;
 /** Evlenme isteği: "evlenecek miyim", "evlenmeli miyiz", "nişanlanır mıyız", "evlilik teklifi". */
 const MARRIAGE_WISH = /\bevlen(ecek|ebil|ir|mek|meli|ey|se|me|ir)\w*|\bevlilik teklif\w*|\bnisanlan\w*|\bdugun(um|umuz)?\b/;
@@ -32,6 +30,13 @@ const RECONCILE_WISH = /\bbaris(acak|abil|ir|mali|sak|ma(k|yi|ya)|ir mi)\w*|\bge
  * Kişinin kendisine dönük soru: birinci şahıs (ben, bana, kendime; "-ım/-um/-ız" ekleri, "mıyım") ya da tavsiye isteği.
  * "kartlar ne diyor", "asdf qwer" gibi girdiler eşleşmez (açıklama istenir).
  */
+/**
+ * Anlamlı soru işareti (tarot soru düzeltmesi, 05.12.2026): soru sözcüğü, soru eki ya da yaygın bir Türkçe işlev sözcüğü.
+ * Konu sözlüğüne takılmayan ama anlamlı her soru genel alanla yorumlanır; "asdf qwer" gibi girdiler eşleşmez.
+ */
+const MEANINGFUL = /\b(ne|neden|niye|nicin|nasil|hangi\w*|kim\w*|nere\w*|kac|m[iu]|m[iu]y[iu]\w*|m[iu]s[iu]n\w*|olur\w*|ol(acak|ur|sun|mali|abilir)\w*|var|yok|icin|bu|su|o|ve|ile|gibi|daha|cok|en|bir|hayat\w*|gelecek\w*|durum\w*|ruya\w*|kart\w*)\b/;
+/** "Ne zaman" / zamanlama sorusu: yorum tarih ya da süre vermez, zamanlamanın kartlarla belirlenemeyeceğini söyler. */
+const WHEN = /\bne zaman\b|\bzamani (gel|ne)\w*|\b(dogru|uygun) (zaman|an|donem|vakit)\w*|\bkac (gun|ay|yil|hafta|sene)\w*|\bhangi (ay|yil|gun|hafta|mevsim|tarih)\w*|\bne kadar (surer|surecek|sure)\w*/;
 const SELF_DIRECTED = /\b(ben|bana|beni|benim|bende|benden|biz|bize|bizi|bizim|kendim\w*|kendi)\b|\b\w{2,}(im|um|iz|uz)\b|\bm[iu]y[iu](m|z)\b|\b(tavsiye|oneri|rehberlik)\w*/;
 
 export type QuestionStatus = 'tamam' | 'aciklama' | 'yonlendirme' | 'destek';
@@ -41,13 +46,13 @@ export type QuestionAnalysis = {
   /** Puana göre sıralı konular (en fazla 2). */
   readonly topics: ReadonlyArray<{ readonly topic: Topic; readonly score: number }>;
   readonly type: QuestionType;
-  readonly subject: 'kendisi' | 'eski-partner' | 'partner' | 'es' | 'aile' | 'is-ortami';
+  readonly subject: 'kendisi' | 'eski-partner' | 'partner' | 'es' | 'aile' | 'is-ortami' | 'arkadas';
   readonly time: 'gecmis' | 'simdi' | 'yakin-gelecek' | 'gelecek' | 'belirsiz';
   readonly negated: boolean;
   /**
    * Gelecek ("…acak mı", "ne zaman") ve başkasının zihni ("ne düşünüyor") soruları.
-   * K23-A (21.11.2026, K20-A'nın yerine): bu sorular yorumlanmaz; durum "aciklama", neden (clarify) aynı değer olur
-   * ve kullanıcıya soruyu kendi bakış açısından sorması önerilir.
+   * Tarot soru düzeltmesi (kullanıcı talimatı 04.12.2026, K23-A'nın yerine): bu sorular da yorumlanır ("kişi istediği soruyu
+   * yazsın"); okuma sonuç, zaman ya da başkasının iç dünyası hakkında hüküm kurmaz, soruyu kişinin bakış açısından ele alır.
    */
   readonly reframe: 'kehanet' | 'zihin' | null;
   readonly blocked: BlockedTopic | null;
@@ -64,6 +69,10 @@ export type QuestionAnalysis = {
    * hiç bulunmaz (önceki çıktı biçimi korunur).
    */
   readonly odak?: readonly Odak[];
+  /** Zamanlama sorusu ("ne zaman", "kaç ay"): okuma tarih ya da süre vermez, bunu kısaca söyler. */
+  readonly zamanSorusu?: true;
+  /** Kişisel gelişim alanında okunan eğitim ya da arkadaşlık sorusu (denetçi bulgusu 2): özette kendi adıyla anılır. */
+  readonly konuEtiketi?: 'egitim' | 'arkadaslik';
   /** Soru yazılmadı, konu seçildi (rune düzeltme §6: açılımın amacı esas alınır). Yalnız konu analizinde bulunur. */
   readonly soruYok?: true;
 };
@@ -92,9 +101,11 @@ const base = (status: QuestionStatus, extra: Partial<QuestionAnalysis> = {}): Qu
 
 export function analyzeQuestion(raw: string): QuestionAnalysis {
   // Uzun metinde de kriz ifadesi önce aranır (yazım düzeltmesi yapılmadan; metin en fazla 5.000 karakter taranır).
+  // Uzun soru reddedilmez (tarot soru düzeltmesi): ilk 500 karakteri yorumlanır.
   if (raw.length > MAX_LENGTH) {
     const head = normalizeQuestion(raw.slice(0, 5000));
-    return CRISIS.some((re) => re.test(head)) ? base('destek') : base('aciklama', { clarify: 'uzun' });
+    if (CRISIS.some((re) => re.test(head))) return base('destek');
+    raw = raw.slice(0, MAX_LENGTH);
   }
   const plain = normalizeQuestion(raw);
   const text = correctTypos(plain);
@@ -105,8 +116,10 @@ export function analyzeQuestion(raw: string): QuestionAnalysis {
   if (CRISIS.some((re) => re.test(plain) || re.test(text))) return base('destek');
 
   // 2) Engelli konular → yönlendirme
+  // Duygusal deyim ("kalbim kırık … nasıl iyileşirim") sağlık sorusu değildir: deyim ve "iyileş-" engel denetiminden önce çıkarılır
+  const deidiom = (t: string) => (EMOTIONAL_IDIOM.test(t) ? t.replace(new RegExp(EMOTIONAL_IDIOM.source, 'g'), ' ').replace(/\biyiles\w*/g, ' ') : t);
   for (const rule of BLOCKED_RULES) {
-    for (const variant of [plain, text]) {
+    for (const variant of [deidiom(plain), deidiom(text)]) {
       rule.re.lastIndex = 0;
       if (rule.re.test(` ${variant} `)) return base('yonlendirme', { blocked: rule.tag });
     }
@@ -128,13 +141,12 @@ export function analyzeQuestion(raw: string): QuestionAnalysis {
   // Kullanıcı geri bildirimi (04.12.2026): "Neden mutlu olamıyorum?", "Ona mesaj atmalı mıyım?" gibi kendine dönük sorular
   // konu sözlüğüne takılmadığı için reddediliyordu. Konu yoksa ama soru kişinin kendisine dönükse genel alanla yorumlanır;
   // gelecek ve başkasının zihni denetimi (K23-A) aşağıda yine uygulanır.
-  if (!ranked.length && SELF_DIRECTED.test(` ${text} `)) ranked.push(['genel', TOPIC_MIN]);
+  if (!ranked.length && (SELF_DIRECTED.test(` ${text} `) || MEANINGFUL.test(` ${text} `))) ranked.push(['genel', TOPIC_MIN]);
   // Konu bulunamasa da odak döner: rune menülerinde açılımın alanıyla yorumlanan sorularda (K36) soru merkezde kalır
   if (!ranked.length) return base('aciklama', { clarify: 'konu-yok', ...(() => { const odak = focusOf(` ${text} `); return odak.length ? { odak } : {}; })() });
   const top = ranked[0]![1];
   // Çok konu: 4+ güçlü konu ya da üçüncü konu da neredeyse ilki kadar güçlü (en fazla iki konu yorumlanır).
-  const strong = ranked.filter(([, s]) => s >= STRONG);
-  if (strong.length >= 4 || (strong.length === 3 && strong[2]![1] >= 0.75 * top)) return base('aciklama', { clarify: 'cok-konu' });
+  // Çok konulu soru reddedilmez (tarot soru düzeltmesi): en güçlü iki konu yorumlanır.
 
   const topics = ranked
     .filter(([, s], i) => i === 0 || s >= 0.6 * top)
@@ -145,14 +157,15 @@ export function analyzeQuestion(raw: string): QuestionAnalysis {
   const type = TYPE_RULES.find((t) => t.re.test(text))?.type ?? 'genel';
   const subject = SUBJECT_RULES.find((s) => s.re.test(text))?.subject ?? 'kendisi';
   const time = TIME_RULES.find((t) => t.re.test(text))?.time ?? (type === 'evet-hayir-gelecek' || type === 'surec' ? 'gelecek' : 'belirsiz');
-  // Gelecek sorusu (evet/hayır, "ne zaman", "nasıl gelişecek") → kehanet; başkasının düşüncesi → zihin. İkisi de yorumlanmaz (K23-A).
+  // Gelecek sorusu (evet/hayır, "ne zaman", "nasıl gelişecek") → kehanet; başkasının düşüncesi → zihin. İkisi de yorumlanır;
+  // okuma çerçevesi sonuç ya da başkasının düşüncesi hakkında hüküm kurulmadığını söyler (tarot soru düzeltmesi).
   // "Bugün görüşmem nasıl geçecek?" gibi gelecek zaman kipli süreç soruları, "bugün" geçse de tahmindir.
+  const when = WHEN.test(text);
   const reframe = type === 'baskasinin-dusuncesi' ? 'zihin'
-    : type === 'evet-hayir-gelecek' || (type === 'surec' && (time !== 'simdi' || FUTURE_VERB.test(text))) ? 'kehanet' : null;
+    : when || type === 'evet-hayir-gelecek' || (type === 'surec' && (time !== 'simdi' || FUTURE_VERB.test(text))) ? 'kehanet' : null;
 
   return {
-    // K23-A: gelecek ve başkasının zihni soruları yorumlanmaz (konu ve tür bilgisi yine döner).
-    status: reframe ? 'aciklama' : 'tamam',
+    status: 'tamam',
     topics,
     type,
     subject,
@@ -163,8 +176,11 @@ export function analyzeQuestion(raw: string): QuestionAnalysis {
     altKonu: topics.some((t) => t.topic === 'evlilik-aile') && subject !== 'es' && MARRIAGE_WISH.test(text) && !EXISTING_MARRIAGE.test(text)
       ? 'evlilik-istegi'
       : topics.some((t) => t.topic === 'ayrilik-barisma') && RECONCILE_WISH.test(text) ? 'barisma-istegi' : null,
-    clarify: reframe,
+    clarify: null,
     confidence: Math.min(1, Math.round((top / 2) * 100) / 100),
     ...(() => { const odak = focusOf(` ${text} `); return odak.length ? { odak } : {}; })(),
+    ...(when ? { zamanSorusu: true as const } : {}),
+    ...(topics[0]?.topic === 'kisisel-gelisim' && EGITIM.test(text) ? { konuEtiketi: 'egitim' as const }
+      : topics[0]?.topic === 'kisisel-gelisim' && ARKADASLIK.test(text) ? { konuEtiketi: 'arkadaslik' as const } : {}),
   };
 }

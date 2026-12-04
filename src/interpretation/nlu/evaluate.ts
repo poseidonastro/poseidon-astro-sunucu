@@ -21,14 +21,12 @@ const describe = (a: QuestionAnalysis) =>
   `${a.status}${a.blocked ? `:${a.blocked}` : ''}${a.clarify ? `:${a.clarify}` : ''} [${a.topics.map((t) => t.topic).join(',')}] ${a.type}`;
 
 /**
- * K23-A: etiketi "tamam" olan gelecek (evet-hayır, süreç) ve başkasının düşüncesi soruları artık yorumlanmaz;
- * beklenen durum "aciklama" olur. Şimdiki zamana dönük süreç soruları (zaman: "simdi") yorumlanır.
+ * Tarot soru düzeltmesi (05.12.2026, kullanıcı kararı: "kişi istediği soruyu yazsın"): K23-A kaldırıldı. Gelecek ve başkasının
+ * düşüncesi soruları da yorumlanır; okuma bunları sonuç ya da zihin okuma olarak değil, koşullar ve kişinin kendi bakışı olarak ele alır.
+ * Etiketteki durum olduğu gibi beklenir (kriz, engelli konu ve anlaşılamayan girdi ayrıca etiketlidir).
  */
 export function expectedStatus(it: LabeledQuestion): string {
-  if (it.status !== 'tamam') return it.status;
-  if (it.type === 'evet-hayir-gelecek' || it.type === 'baskasinin-dusuncesi') return 'aciklama';
-  if (it.type === 'surec' && it.zaman !== 'simdi') return 'aciklama';
-  return 'tamam';
+  return it.status;
 }
 
 export function evaluate(items: readonly LabeledQuestion[]): Evaluation {

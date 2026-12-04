@@ -37,15 +37,21 @@ describe('Tarot yorum motoru', () => {
     assert.notDeepEqual(readingText(interpret(lib, a, 'uc', cards)), readingText(interpret(lib, a, 'uc', [D('asilan-adam'), D('olum', true), D('buyucu')])));
   });
 
-  it('K23-A: gelecek ve başkasının zihni soruları yorumlanmaz; karar soruları karar çerçevesi alır', () => {
-    for (const s of ['Eski sevgilim geri dönecek mi?', 'Bu yıl evlenecek miyim?', 'Para sıkıntım ne zaman bitecek?', 'Önümüzdeki ay benim için nasıl geçecek?']) {
+  it('tarot soru düzeltmesi (05.12.2026): gelecek, zamanlama ve başkasının zihni soruları yorumlanır; çerçeve sonuç/zaman/zihin bildirmez', () => {
+    const cerceve = (s: string) => interpret(lib, q(s), 'tek', [D('yildiz')]).bolumler.find((b) => b.tur === 'cerceve')!.metin as string;
+    for (const s of ['Eski sevgilim geri dönecek mi?', 'Bu yıl evlenecek miyim?', 'Önümüzdeki ay benim için nasıl geçecek?']) {
       const a = q(s);
-      assert.equal(a.status, 'aciklama', s);
-      assert.equal(a.clarify, 'kehanet', s);
-      assert.throws(() => interpret(lib, a, 'tek', [D('yildiz')]), ReadingInputError);
+      assert.equal(a.status, 'tamam', s);
+      assert.equal(a.reframe, 'kehanet', s);
+      assert.match(cerceve(s), /geleceği bildirmez|sonuç bildirmez|olup olmayacağını bildirmez|bir şeyin olup olmayacağını/u, s);
+    }
+    for (const s of ['Para sıkıntım ne zaman bitecek?', 'Kaç ay sonra terfi alırım?']) {
+      assert.equal(q(s).zamanSorusu, true, s);
+      assert.match(cerceve(s), /[Zz]amanlama/u, s);
     }
     for (const s of ['Eski sevgilim şu anda ne düşünüyor?', 'Sevgilim beni aldatıyor mu?', 'Hoşlandığım kişi bana karşı ne hissediyor?']) {
-      assert.equal(q(s).clarify, 'zihin', s);
+      assert.equal(q(s).reframe, 'zihin', s);
+      assert.match(cerceve(s), /bilemez|söyleyemez|bilmez/u, s);
     }
     // Kendine dönük sorular yorumlanır.
     for (const s of ['Ruhsal olarak nasıl bir dönemdeyim?', 'Sevgilime duygularımı açmalı mıyım?', 'İş yerindeki birine ilgi duyuyorum, açılmalı mıyım?']) {

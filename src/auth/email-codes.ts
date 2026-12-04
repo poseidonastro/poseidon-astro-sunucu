@@ -54,7 +54,7 @@ function codeHash(secret: string, email: string, code: string): string {
 }
 
 /** Sayaç ve kilit tablolarında adres açık metin tutulmaz. */
-function guardKey(secret: string, email: string): string {
+export function guardKey(secret: string, email: string): string {
   return hmacHex(secret, `email-login-guard:${email}`);
 }
 

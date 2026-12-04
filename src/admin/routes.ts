@@ -36,7 +36,7 @@ export type AdminSummary = {
       readonly toplam: number; readonly appStore: number; readonly googlePlay: number; readonly denemede: number;
       readonly urun: Record<string, number>;
       /** Etkin abonelikler plan ve mağazaya göre (aylık / 6 aylık / yıllık × App Store / Google Play). */
-      readonly plan: ReadonlyArray<{ readonly urun: string; readonly appStore: number; readonly googlePlay: number; readonly denemede: number }>;
+      readonly plan: ReadonlyArray<{ readonly urun: string; readonly fiyat: string | null; readonly appStore: number; readonly googlePlay: number; readonly denemede: number }>;
     };
     readonly hicSatinAlmayan: number;
     readonly manuelAktif: number;
@@ -46,6 +46,16 @@ export type AdminSummary = {
 };
 
 const PLATFORMS = ['ios', 'android', 'web'] as const;
+
+/**
+ * Mağaza fiyatları (Türkiye, vergiler dahil; iki mağazada aynı). Kaynak: App Store Connect API abonelik fiyatları (04.12.2026)
+ * ve Play Console temel plan fiyatları (01.12.2026). Mağazada fiyat değişirse burası da güncellenir.
+ */
+export const PLAN_FIYATLARI: Readonly<Record<string, string>> = {
+  'premium-aylik': '169,99 TL / ay',
+  'premium-6aylik': '799,99 TL / 6 ay',
+  'premium-yillik': '1.199,99 TL / yıl',
+};
 
 export function registerAdminRoutes(app: FastifyInstance, deps: AuthDeps): void {
   app.get('/v1/yonetim/ozet', async (request, reply) => {
@@ -135,7 +145,7 @@ export async function buildSummary(deps: Pick<AuthDeps, 'db'>, now: Date): Promi
   const PLAN_ORDER = ['premium-aylik', 'premium-6aylik', 'premium-yillik'];
   const plan = [...PLAN_ORDER, ...planRows.map((x) => x.product).filter((x) => !PLAN_ORDER.includes(x))].map((urun) => {
     const row = planRows.find((x) => x.product === urun);
-    return { urun, appStore: n(row?.apple), googlePlay: n(row?.google), denemede: n(row?.deneme) };
+    return { urun, fiyat: PLAN_FIYATLARI[urun] ?? null, appStore: n(row?.apple), googlePlay: n(row?.google), denemede: n(row?.deneme) };
   });
   const [m] = await q<{ c: unknown }>(
     `select count(distinct e.user_id) as c from entitlements e join users u on u.id = e.user_id

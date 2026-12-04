@@ -28,10 +28,11 @@ www.poseidonastro.com {
 	}
 	handle {
 		root * /srv/web
-		# Derleme dosyaları içerik özetli adla gelir: uzun önbellek. index.html her açılışta yeniden okunur (yeni sürüm hemen görünür).
+		# Derleme dosyaları içerik özetli adla gelir: uzun önbellek. Diğer her şey (index.html'e düşen /profil, /yonetim gibi yollar
+		# dahil) her açılışta yeniden doğrulanır; yoksa tarayıcı eski sürümü gösterebiliyordu (04.12.2026).
 		@hashed path /_expo/static/*
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
-		@html path / /index.html
+		@html not path /_expo/static/*
 		header @html Cache-Control "no-cache"
 		header X-Frame-Options DENY
 		# Tek sayfalık uygulama: bilinmeyen yol (ör. /astroloji) index.html'e düşer, yönlendirme tarayıcıda yapılır.

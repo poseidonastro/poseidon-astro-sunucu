@@ -143,6 +143,12 @@ describe('web sitesi girişi, platform kaydı ve yönetim özeti', () => {
     assert.equal(o.premium.aktifAbone.toplam, 2);
     assert.equal(o.premium.aktifAbone.denemede, 1);
     assert.deepEqual(o.premium.aktifAbone.urun, { 'premium-aylik': 1, 'premium-yillik': 1 });
+    assert.deepEqual(o.premium.aktifAbone.plan, [
+      { urun: 'premium-aylik', appStore: 0, googlePlay: 1, denemede: 0 },
+      { urun: 'premium-6aylik', appStore: 0, googlePlay: 0, denemede: 0 },
+      { urun: 'premium-yillik', appStore: 1, googlePlay: 0, denemede: 1 },
+    ]);
+    assert.equal(o.kullanicilar.bugunAktif, 3);
     assert.equal(o.premium.hicSatinAlmayan, 1);
     assert.ok(o.premium.promosyonBitis);
     assert.equal(res.headers['cache-control'], 'no-store');

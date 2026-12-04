@@ -18,6 +18,8 @@ export type AdminSummary = {
     readonly sonPlatform: Record<'ios' | 'android' | 'web' | 'bilinmiyor', number>;
     readonly bugunYeni: number;
     readonly son7GunYeni: number;
+    /** Bugün (İstanbul saatiyle) uygulamayı ya da siteyi kullanan kişi. */
+    readonly bugunAktif: number;
     readonly son7GunAktif: number;
     readonly son30GunAktif: number;
     readonly silinen: number;
@@ -33,6 +35,8 @@ export type AdminSummary = {
     readonly aktifAbone: {
       readonly toplam: number; readonly appStore: number; readonly googlePlay: number; readonly denemede: number;
       readonly urun: Record<string, number>;
+      /** Etkin abonelikler plan ve mağazaya göre (aylık / 6 aylık / yıllık × App Store / Google Play). */
+      readonly plan: ReadonlyArray<{ readonly urun: string; readonly appStore: number; readonly googlePlay: number; readonly denemede: number }>;
     };
     readonly hicSatinAlmayan: number;
     readonly manuelAktif: number;
@@ -65,11 +69,12 @@ export async function buildSummary(deps: Pick<AuthDeps, 'db'>, now: Date): Promi
     return out;
   };
 
-  const [u] = await q<{ toplam: unknown; silinen: unknown; bugun: unknown; yeni7: unknown; aktif7: unknown; aktif30: unknown }>(
+  const [u] = await q<{ toplam: unknown; silinen: unknown; bugun: unknown; yeni7: unknown; aktifBugun: unknown; aktif7: unknown; aktif30: unknown }>(
     `select count(*) filter (where deleted_at is null) as toplam,
             count(*) filter (where deleted_at is not null) as silinen,
             count(*) filter (where deleted_at is null and (created_at at time zone 'Europe/Istanbul')::date = ($1::timestamptz at time zone 'Europe/Istanbul')::date) as bugun,
             count(*) filter (where deleted_at is null and created_at > $1::timestamptz - interval '7 days') as yeni7,
+            count(*) filter (where deleted_at is null and (last_activity_at at time zone 'Europe/Istanbul')::date = ($1::timestamptz at time zone 'Europe/Istanbul')::date) as "aktifBugun",
             count(*) filter (where deleted_at is null and last_activity_at > $1::timestamptz - interval '7 days') as aktif7,
             count(*) filter (where deleted_at is null and last_activity_at > $1::timestamptz - interval '30 days') as aktif30
        from users`,
@@ -118,6 +123,20 @@ export async function buildSummary(deps: Pick<AuthDeps, 'db'>, now: Date): Promi
       where ${STORE} and ${ACTIVE} and u.deleted_at is null group by 1 order by 1`,
     [now],
   );
+  const planRows = await q<{ product: string; apple: unknown; google: unknown; deneme: unknown }>(
+    `select e.product,
+            count(distinct e.user_id) filter (where e.source = 'app_store') as apple,
+            count(distinct e.user_id) filter (where e.source = 'google_play') as google,
+            count(distinct e.user_id) filter (where e.is_trial) as deneme
+       from entitlements e join users u on u.id = e.user_id
+      where ${STORE} and ${ACTIVE} and u.deleted_at is null group by 1`,
+    [now],
+  );
+  const PLAN_ORDER = ['premium-aylik', 'premium-6aylik', 'premium-yillik'];
+  const plan = [...PLAN_ORDER, ...planRows.map((x) => x.product).filter((x) => !PLAN_ORDER.includes(x))].map((urun) => {
+    const row = planRows.find((x) => x.product === urun);
+    return { urun, appStore: n(row?.apple), googlePlay: n(row?.google), denemede: n(row?.deneme) };
+  });
   const [m] = await q<{ c: unknown }>(
     `select count(distinct e.user_id) as c from entitlements e join users u on u.id = e.user_id
       where e.source = 'manuel' and ${ACTIVE} and u.deleted_at is null`,
@@ -130,7 +149,7 @@ export async function buildSummary(deps: Pick<AuthDeps, 'db'>, now: Date): Promi
     olusturma: now.toISOString(),
     kullanicilar: {
       toplam: n(u?.toplam), kayitPlatformu: byPlatform(kayit), sonPlatform: byPlatform(son),
-      bugunYeni: n(u?.bugun), son7GunYeni: n(u?.yeni7), son7GunAktif: n(u?.aktif7), son30GunAktif: n(u?.aktif30), silinen: n(u?.silinen),
+      bugunYeni: n(u?.bugun), son7GunYeni: n(u?.yeni7), bugunAktif: n(u?.aktifBugun), son7GunAktif: n(u?.aktif7), son30GunAktif: n(u?.aktif30), silinen: n(u?.silinen),
       gunluk: [...gunMap.values()],
     },
     premium: {
@@ -139,6 +158,7 @@ export async function buildSummary(deps: Pick<AuthDeps, 'db'>, now: Date): Promi
       aktifAbone: {
         toplam: n(a?.toplam), appStore: n(a?.apple), googlePlay: n(a?.google), denemede: n(a?.deneme),
         urun: Object.fromEntries(urunRows.map((x) => [x.product, n(x.c)])),
+        plan,
       },
       hicSatinAlmayan: Math.max(0, n(u?.toplam) - n(s?.satin_alan)),
       manuelAktif: n(m?.c),

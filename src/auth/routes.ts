@@ -74,6 +74,10 @@ export const ACCOUNT_AMBIGUOUS_MESSAGE =
   'Bu e-posta adresi birden fazla hesapla ilişkili. Yanlış hesabın silinmemesi için lütfen silmek istediğiniz hesapla uygulamaya ' +
   'giriş yapıp Profil → Hesap ve veriler → Hesabımı sil adımını kullanın.';
 
+/** İstek web sitesindeki uygulamanın kendisinden mi (web kökeni ve "web" platform başlığı birlikte). */
+function isWebAppRequestFor(webOrigins: readonly string[]) {
+  return (request: FastifyRequest) => clientPlatform(request, webOrigins) === 'web' && request.headers['x-poseidon-platform'] === 'web';
+}
 const webSignupDisabled = (reply: FastifyReply) => reply.status(403).send({ error: 'WEB_SIGNUP_DISABLED', message: WEB_SIGNUP_MESSAGE });
 
 function sessionResponse(token: string, user: UserRef) {
@@ -95,12 +99,19 @@ export async function requireUser(deps: AuthDeps, request: FastifyRequest, reply
 }
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
+  const isWebAppRequest = isWebAppRequestFor(deps.webOrigins ?? []);
   // E-posta ile giriş · 1. adım: kod iste. Hesabın var olup olmadığı yanıttan anlaşılmaz.
   app.post('/v1/auth/email/request', async (request, reply) => {
     const body = EmailBody.safeParse(request.body);
     if (!body.success) return invalidBody(reply);
     // İnceleme adresi: e-posta gönderilmez, kod sunucu ortamındadır (K82-A). Yanıt diğer adreslerle aynıdır.
     if (deps.review?.isReviewEmail(body.data.email)) return reply.status(202).send({ sent: true });
+    // Web sitesi girişi (kullanıcı kararı 04.12.2026): uygulamada açılmış hesap yoksa kod gönderilmez; site mağaza yönlendirmesini
+    // gösterir. Yalnız web uygulamasının giriş ekranı (web kökeni + "web" platform başlığı) için; hesap silme sayfası başlık
+    // göndermez ve orada hesabın varlığı yine kod doğrulanmadan söylenmez (denetim 29.11.2026, bulgu 3).
+    if (isWebAppRequest(request) && (await findExistingUserByEmail(deps.db, normalizeEmail(body.data.email))) === 'not_found') {
+      return webSignupDisabled(reply);
+    }
     let code: string;
     try {
       code = await requestEmailCode(deps.db, body.data.email, deps.now(), deps.secret);

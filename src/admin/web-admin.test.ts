@@ -69,6 +69,27 @@ describe('web sitesi girişi, platform kaydı ve yönetim özeti', () => {
     assert.equal(rows[0]!.c, '0');
   });
 
+  it('web sitesi uygulaması: hesap yoksa kod GÖNDERİLMEZ (403, mağaza yönlendirmesi); hesap varsa kod gönderilir', async () => {
+    const webApp = { origin: WEB, 'x-poseidon-platform': 'web' };
+    const none = await post('/v1/auth/email/request', { email: 'kimse@example.com' }, webApp);
+    assert.equal(none.statusCode, 403);
+    assert.equal(none.json().error, 'WEB_SIGNUP_DISABLED');
+    assert.equal(sent.length, 0);
+    const { rows } = await db.query<{ c: string }>('select count(*)::text as c from email_login_codes');
+    assert.equal(rows[0]!.c, '0');
+    // Uygulamada açılmış hesap: kod gönderilir ve web'den giriş yapılır
+    assert.equal((await login('uygulama@example.com', { 'x-poseidon-platform': 'ios' })).statusCode, 200);
+    sent.length = 0;
+    assert.equal((await post('/v1/auth/email/request', { email: 'Uygulama@Example.com' }, webApp)).statusCode, 202);
+    assert.equal(sent.length, 1);
+    assert.equal((await post('/v1/auth/email/verify', { email: 'uygulama@example.com', code: sent[0]!.code }, webApp)).statusCode, 200);
+  });
+
+  it('hesap silme sayfası (web kökeni, platform başlığı yok): hesabın varlığı kod istenirken söylenmez (202)', async () => {
+    assert.equal((await post('/v1/auth/email/request', { email: 'kimse@example.com' }, { origin: WEB })).statusCode, 202);
+    assert.equal(sent.length, 1);
+  });
+
   it('web: uygulamada açılmış hesapla giriş yapılır; platform başlığıyla "ios" yazılsa da Origin web ise web sayılır', async () => {
     assert.equal((await login('uye@example.com', { 'x-poseidon-platform': 'android' })).statusCode, 200);
     assert.deepEqual(await platforms('uye@example.com'), { s: 'android', l: 'android' });

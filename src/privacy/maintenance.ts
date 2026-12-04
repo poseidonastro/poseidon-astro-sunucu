@@ -1,10 +1,11 @@
 import { purgeEmailLoginGuards } from '../auth/email-codes.ts';
 import type { Db } from '../db/types.ts';
 import { purgePendingProfiles } from '../profiles/consent.ts';
+import { purgeOldTickets } from '../support/tickets.ts';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type PurgeResult = { readonly usageEvents: number; readonly pendingProfiles: number; readonly emailCodes: number; readonly sessions: number; readonly deletionRecords: number; readonly nonces: number };
+export type PurgeResult = { readonly usageEvents: number; readonly pendingProfiles: number; readonly emailCodes: number; readonly sessions: number; readonly deletionRecords: number; readonly nonces: number; readonly supportTickets: number };
 
 /**
  * Veri minimizasyonu: süresi dolmuş e-posta kodlarını hemen, süresi dolmuş veya iptal edilmiş
@@ -40,7 +41,10 @@ export async function purgeExpired(db: Db, now: Date): Promise<PurgeResult> {
   const yearAgo = new Date(now.getTime() - 365 * DAY_MS);
   const usage = await db.query<{ n: number }>(`with d as (delete from usage_events where created_at < $1 returning 1) select count(*)::int as n from d`, [yearAgo]);
   await db.query('delete from usage_admin_audit where created_at < $1', [yearAgo]);
+  // Destek Merkezi (04.12.2026): saklama süresi dolan destek talepleri
+  const supportTickets = await purgeOldTickets(db, now);
   return {
+    supportTickets,
     usageEvents: usage.rows[0]?.n ?? 0,
     pendingProfiles,
     emailCodes: codes.rows[0]?.n ?? 0,

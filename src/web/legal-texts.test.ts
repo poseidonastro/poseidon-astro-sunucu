@@ -55,7 +55,7 @@ function replaceLastCell(html: string, firstCell: string, to: string): string {
 }
 
 describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
-  it('gizlilik politikası taslak-4: taslak-3 onaylı metin + avukatın son hâldeki farkları + kullanıcı onaylı iki kullanım kaydı satırı; adres ortamdan', () => {
+  it('gizlilik politikası taslak-5 (taslak-4 + destek formu): taslak-3 onaylı metin + avukatın son hâldeki farkları + kullanıcı onaylı iki kullanım kaydı satırı; adres ortamdan', () => {
     const approved = approvedPublic('gizlilik-politikasi-onay-taslagi-2026-12-01.html');
     let body = replaceOnce(approved.body, '{{VERI_SORUMLUSU_ADRESI}}', CONTACT.address);
     body = replaceLastCell(body, 'Apple, Google (giriş)', 'KVKK m.9/6-b');
@@ -66,6 +66,9 @@ describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
     // taslak-4 (02.12.2026, kullanıcı kararı "Takip: A"): yalnız şu iki satır eklendi; başka değişiklik yok.
     body = replaceOnce(body, /(<tr><td>Tarot ve rune soru metni<\/td>[\s\S]*?<\/tr>)/, '$1<tr><td>Kullanım kayıtları</td><td>Profil oluşturma, silme ve doğum bilgisi değişikliği, PDF rapor oluşturma ve analiz modüllerinin kullanımına ilişkin işlem türü, sayısı ve zamanı (profil adı, doğum bilgileri veya yorum içeriği kaydedilmez)</td><td>Abonelik kapsamının olağan dışı kullanımının tespiti ve hizmetin iyileştirilmesi</td><td>m.5/2-f</td></tr>');
     body = replaceOnce(body, /(<tr><td>Oturumlar<\/td>[\s\S]*?<\/tr>)/, '$1<tr><td>Kullanım kayıtları</td><td>12 ay; hesabınız silindiğinde derhal silinir</td></tr>');
+    // taslak-5 (04.12.2026, avukat onayı): Destek Merkezi web formu; yalnız şu iki satır değişti.
+    body = replaceOnce(body, '<td>Destek yazışmaları</td><td>E-posta adresiniz ve yazdıklarınız</td>', '<td>Destek talepleri (e-posta veya web sitesindeki destek formu)</td><td>E-posta adresi, talep kategorisi, kullanılan platform ve uygulama sürümü, konu ve mesaj; giriş yapılmışsa talebin hesapla ilişkisi</td>');
+    body = replaceOnce(body, '<td>Destek e-postaları</td>', '<td>Destek e-postaları ve destek formuyla iletilen talepler</td>');
 
     const served = servedPublic(privacyPolicyHtml(CONTACT));
     assert.equal(visibleText(served.h1), visibleText(approved.h1));

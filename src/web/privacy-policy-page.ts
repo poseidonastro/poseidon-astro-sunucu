@@ -15,11 +15,14 @@ import { sectionsHtml, type LegalSection } from './legal-blocks.ts';
  * taslak-4 (02.12.2026, kullanıcı kararı "Takip: A"): onaylı metne yalnız iki satır eklendi — §2 "Kullanım kayıtları" ve §7
  * kullanım kayıtlarının saklama süresi (profil kullanım takibi; KVKK m.10 aydınlatma). Geri kalan metin taslak-3 ile aynıdır.
  *
+ * taslak-5 (04.12.2026, avukat onayı): Destek Merkezi web formu için §2 "Destek yazışmaları" satırı "Destek talepleri (e-posta veya
+ * web sitesindeki destek formu)" olarak genişletildi ve §7 saklama satırına "ve destek formuyla iletilen talepler" eklendi. Başka değişiklik yok.
+ *
  * Sürüm, aydınlatma gösterim kaydına (POST /v1/me/aydinlatma, consents.privacy_notice) yazılır.
  */
-export const PRIVACY_POLICY_VERSION = 'taslak-4';
+export const PRIVACY_POLICY_VERSION = 'taslak-5';
 /** Sürümün avukat onay tarihi (sayfada sürümle birlikte gösterilir; §12). */
-export const PRIVACY_POLICY_DATE = '02.12.2026';
+export const PRIVACY_POLICY_DATE = '04.12.2026';
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 const TITLE = 'Poseidon Astro · Gizlilik Politikası ve KVKK Aydınlatma Metni';
@@ -45,7 +48,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ['Yakınlarınızın doğum bilgileri', 'Takma ad/etiket, doğum tarihi; isteğe bağlı saat ve yer; sizin "bilgilendirme ve yetki beyanınız"; profil sahibinin açık rızası, rıza metninin sürümü ve tarihi', 'Sizin istediğiniz hesaplamalar', 'Profil sahibinin açık rızası (m.5/1)'],
               ['Abonelik ve işlem', 'Mağaza işlem kimliği/belirteci, plan, dönem, deneme bilgisi, iptal/iade durumu; iade talebi ve listeden seçilen gerekçe', 'Premium hakkının yürütülmesi, yenileme, iade ve fesih talepleri', 'm.5/2-c, m.5/2-ç'],
               ['Onay ve gösterim kayıtları', 'Kabul ettiğiniz metnin sürümü ve zamanı; satın alma öncesi onaylar; bu aydınlatma metninin hangi sürümünün ne zaman ve uygulamanın hangi ekranında gösterildiği', 'İspat, hukuki yükümlülük', 'm.5/2-ç, m.5/2-e'],
-              ['Destek yazışmaları', 'E-posta adresiniz ve yazdıklarınız', 'Destek, KVKK ve tüketici başvuruları', 'm.5/2-c, m.5/2-ç'],
+              ['Destek talepleri (e-posta veya web sitesindeki destek formu)', 'E-posta adresi, talep kategorisi, kullanılan platform ve uygulama sürümü, konu ve mesaj; giriş yapılmışsa talebin hesapla ilişkisi', 'Destek, KVKK ve tüketici başvuruları', 'm.5/2-c, m.5/2-ç'],
               ['Tarot ve rune soru metni', 'Yazdığınız soru', 'O anki yorum', 'Saklanmaz; yalnız istek sırasında işlenir'],
               ['Kullanım kayıtları', 'Profil oluşturma, silme ve doğum bilgisi değişikliği, PDF rapor oluşturma ve analiz modüllerinin kullanımına ilişkin işlem türü, sayısı ve zamanı (profil adı, doğum bilgileri veya yorum içeriği kaydedilmez)', 'Abonelik kapsamının olağan dışı kullanımının tespiti ve hizmetin iyileştirilmesi', 'm.5/2-f'],
             ],
@@ -120,7 +123,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ['Sunucu günlükleri (IP, istek yolu)', "Her hizmet için 50 MB'lık sınır dolunca en eski kayıtlar silinir (süre trafiğe bağlıdır)"],
               ['Hesap silme ispat kaydı (silinen hesabın rastgele kimliği, e-posta adresinin geri çevrilemez özeti, onay geçmişi)', '3 yıl, sonra otomatik silinir'],
               ['Yedekler', 'Şifreli veritabanı yedekleri 14 gün; barındırma sağlayıcısının günlük disk yedekleri 7 gün. Süresi dolan yedekler fiilen silinir; silinen veriler en geç bu süre sonunda yedeklerden de çıkar.'],
-              ['Destek e-postaları', 'Talebin sonuçlanmasından itibaren 2 yıl (hukuki uyuşmazlık ve kanuni saklama zorunluluğu hâlleri hariç)'],
+              ['Destek e-postaları ve destek formuyla iletilen talepler', 'Talebin sonuçlanmasından itibaren 2 yıl (hukuki uyuşmazlık ve kanuni saklama zorunluluğu hâlleri hariç)'],
               ['Satış raporları ve ödeme dekontları', '5 yıl. Bu kayıtlar Apple, Google ve banka tarafında tutulur; hesabınız silindiğinde doğum profilleriniz ve diğer kişisel verileriniz silinir.'],
               ['İmha', 'Saklama süresi dolan ya da işleme şartı ortadan kalkan veriler en geç 3 ay içinde silinir, yok edilir veya anonim hâle getirilir.'],
             ],

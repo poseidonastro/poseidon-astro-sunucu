@@ -19,6 +19,7 @@ import { registerPrivacyPolicyPage } from './web/privacy-policy-page.ts';
 import { registerTermsPage } from './web/terms-page.ts';
 import { registerPreContractPage } from './web/pre-contract-page.ts';
 import { registerSourceCodePage } from './web/source-code-page.ts';
+import { registerSupportRoutes } from './support/routes.ts';
 import { registerSupportPage } from './web/support-page.ts';
 import { registerConsentPage } from './profiles/consent.ts';
 import { DEFAULT_RATE_LIMIT, RATE_LIMITED_MESSAGE, registerSecurity, type RateLimitOptions } from './security.ts';
@@ -127,6 +128,8 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
     registerSourceCodePage(app);
     // Destek ve tanıtım sayfası (App Store destek adresi; www kök adresi de buraya yönlenir)
     registerSupportPage(app);
+    // Destek Merkezi talep sistemi (04.12.2026): talep oluşturma, takip, yönetim paneli
+    registerSupportRoutes(app, options.auth);
     // K121: yakın profili açık rıza sayfası (/onay/:anahtar)
     registerConsentPage(app, options.auth);
     registerPlaceRoutes(app, options.auth);

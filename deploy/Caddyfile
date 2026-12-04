@@ -22,7 +22,7 @@ www.poseidonastro.com {
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
-	@api path /v1/* /destek /gizlilik /kosullar /on-bilgilendirme /kaynak-kodu /hesap-silme /hesap-silme.css /onay/*
+	@api path /v1/* /destek /destek/* /gizlilik /kosullar /on-bilgilendirme /kaynak-kodu /hesap-silme /hesap-silme.css /onay/*
 	handle @api {
 		reverse_proxy api:3000
 	}

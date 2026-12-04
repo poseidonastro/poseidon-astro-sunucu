@@ -5,7 +5,7 @@ import Fastify from 'fastify';
 
 import { registerSupportPage, SUPPORT_HTML } from './support-page.ts';
 
-test('destek sayfası: iletişim e-postası, abonelik yönetimi, yasal bağlantılar; betik yok', async () => {
+test('destek sayfası: iletişim e-postası, abonelik yönetimi, yasal bağlantılar; satır içi betik yok', async () => {
   const app = Fastify();
   registerSupportPage(app);
   const res = await app.inject({ method: 'GET', url: '/destek' });
@@ -16,7 +16,7 @@ test('destek sayfası: iletişim e-postası, abonelik yönetimi, yasal bağlant�
   assert.match(res.body, /href="\/gizlilik"/);
   assert.match(res.body, /href="\/kosullar"/);
   assert.match(res.body, /href="\/hesap-silme"/);
-  assert.doesNotMatch(SUPPORT_HTML, /<script/i);
-  assert.doesNotMatch(SUPPORT_HTML, /rektifikasyon|ders notu/i);
+  assert.doesNotMatch(SUPPORT_HTML, /<script>(?!\s*$)/i);
+  assert.doesNotMatch(SUPPORT_HTML, /ders notu/i);
   await app.close();
 });

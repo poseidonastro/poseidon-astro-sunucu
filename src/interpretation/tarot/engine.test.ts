@@ -37,6 +37,17 @@ describe('Tarot yorum motoru', () => {
     assert.notDeepEqual(readingText(interpret(lib, a, 'uc', cards)), readingText(interpret(lib, a, 'uc', [D('asilan-adam'), D('olum', true), D('buyucu')])));
   });
 
+  it('yumuşak sıkıntı sinyali: tarot ve rune çerçevesi destek bilgisiyle başlar; sinyal yoksa eklenmez', () => {
+    const first = (l: typeof lib, s: string, id: string) => interpret(l, q(s), 'tek', [D(id)]).bolumler[0]!;
+    for (const [l, id] of [[lib, 'yildiz'], [runeLib, runeLib.cards[0]!.id]] as const) {
+      const f = first(l, 'Hayattan çok yoruldum artık, ne yapmalıyım?', id);
+      assert.equal(f.tur, 'cerceve');
+      assert.ok((f.metin as string).startsWith('Zor bir dönemden geçiyor olabilirsiniz'), f.metin as string);
+      assert.match(f.metin as string, /112/);
+      assert.ok(!(first(l, 'İşimde neye odaklanmalıyım?', id).metin as string).includes('112'));
+    }
+  });
+
   it('tarot soru düzeltmesi (05.12.2026): gelecek, zamanlama ve başkasının zihni soruları yorumlanır; çerçeve sonuç/zaman/zihin bildirmez', () => {
     const cerceve = (s: string) => interpret(lib, q(s), 'tek', [D('yildiz')]).bolumler.find((b) => b.tur === 'cerceve')!.metin as string;
     for (const s of ['Eski sevgilim geri dönecek mi?', 'Bu yıl evlenecek miyim?', 'Önümüzdeki ay benim için nasıl geçecek?']) {

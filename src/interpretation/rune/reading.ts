@@ -200,15 +200,32 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   const sorusuz = !!o.analysis.soruYok;
   // Sorunun kendi konusu önce gelir (ikinci konusu da sorunundur); soru genelse açılımın alanı
   // Eğitim ve arkadaşlık soruları kişisel gelişim alanında okunur, kendi adlarıyla anılır (denetçi bulgusu 2)
-  const frameOf = (a: Area) => K.soru.alanlar[a === 'kisisel-gelisim' && o.analysis.konuEtiketi ? o.analysis.konuEtiketi : a]!;
+  // Y99-A: aile bireyiyle ilişki sorusu aşk çerçevesiyle ("ilişkinize ve aşk hayatınıza") değil aile çerçevesiyle anılır
+  const frameOf = (a: Area) => K.soru.alanlar[a === 'kisisel-gelisim' && (o.analysis.konuEtiketleri?.[0] ?? o.analysis.konuEtiketi) ? (o.analysis.konuEtiketleri?.[0] ?? o.analysis.konuEtiketi)!
+    : a === 'ask' && o.analysis.subject === 'aile' ? 'evlilik-aile' : a]!;
   const alanFrame = frameOf(o.askedArea !== 'genel' ? o.askedArea : (o.second ?? o.area));
   const askedFrame = frameOf(o.askedArea);
   // Soru odağı varsa odak, yoksa sorunun konusu; soru genel ise açılımın alanı
   const boyutlar: readonly string[] = [...new Set([...(odak?.boyutlar ?? []), ...(odak ? [] : alanFrame.boyutlar)])];
+  // Y99-A: çok konulu soruda ikinci konu da anılır (denetçi kör küme: rune özetinde ikinci konu yoktu); kişisel gelişim
+  // alanındaki ikinci etiket (eğitim + arkadaşlık) de ikinci konu sayılır
+  // Evlenme isteği aşk çerçevesiyle okunur ama evlilik isteği olarak anılır (tarot soru bağlantısındaki gibi)
+  const evlilik = o.analysis.altKonu === 'evlilik-istegi';
+  const adOf = (a: Area) => (a === 'ask' && evlilik ? 'evlilik isteği ve aşk hayatı' : frameOf(a).ad);
+  const ikinci = o.second && o.second !== 'genel' && o.second !== o.askedArea && o.askedArea !== 'genel' && !(evlilik && o.second === 'evlilik-aile') ? adOf(o.second)
+    : o.askedArea === 'kisisel-gelisim' && (o.analysis.konuEtiketleri?.length ?? 0) > 1 ? K.soru.alanlar[o.analysis.konuEtiketleri![1]!]!.ad : null;
+  const alanAd = ikinci ? `${adOf(o.askedArea)} ile ${ikinci}` : adOf(o.askedArea !== 'genel' ? o.askedArea : (o.second ?? o.area));
+  const oge = o.analysis.anaOge?.np;
   const bas = sorusuz ? `${o.def.ad} açılımının amacı` : odak
-    ? (o.askedArea !== 'genel' ? `${upperFirst(askedFrame.ad)} alanındaki ${odak.ad} sorunuz` : odak.bas)
+    ? (o.askedArea !== 'genel' ? `${upperFirst(alanAd)} alanındaki ${odak.ad} sorunuz` : odak.bas)
+    // Y99-A: sorunun ana öğesi (sözlük kökünden kurulur, soru metni kopyalanmaz) çerçevenin başında anılır
+    : oge ? (o.askedArea !== 'genel' ? `${upperFirst(alanAd)} alanında, ${oge} üzerine sorunuz` : `${upperFirst(oge)} üzerine sorunuz`)
+    : ikinci ? `${upperFirst(alanAd)} üzerine sorunuz`
+    : evlilik && o.askedArea === 'ask' ? 'Evlilik isteğinize ve aşk hayatınıza dair sorunuz'
     : alanFrame.bas;
   const basMid = lowerFirst(bas);
+  /** Kart bölümündeki kısa çerçeve: tam çerçeve (ana öğe, ikinci konu) Genel Özet'te anılır; bölümde tekrarlanırsa özet sayfayı kopyalar. */
+  const basKisa = sorusuz ? bas : odak ? (o.askedArea !== 'genel' ? `${upperFirst(askedFrame.ad)} alanındaki ${odak.ad} sorunuz` : odak.bas) : alanFrame.bas;
   const mesajAd = odak?.mesajAd ?? alanFrame.mesajAd;
   const odakAd = odak?.ad ?? alanFrame.ad;
   /** Rune–soru boyutu kesişimi (önem sırası soru modelindeki sıra). */
@@ -412,7 +429,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       link = fillT(vs[vi % vs.length]!, { on: BUTUN_ON[i % BUTUN_ON.length]!, A: nm(i), B: nm(other), temaB: S[other]!.tema, ifade: bp.ifade });
     } else if (single) {
       // Tek runede soru bağı açıkça kurulur (soru konusunun adı yorumda geçer)
-      link = `${bas} için bu rune en çok ${joinAd(bl)} ${plural(bl.length).konusuna} değiyor.`;
+      link = `${basKisa} için bu rune en çok ${joinAd(bl)} ${plural(bl.length).konusuna} değiyor.`;
     } else {
       link = fillT(BOYUT_CUMLE[i % BOYUT_CUMLE.length]!, { ad: c.ad, boyut: joinAd(bl), Boyut: upperFirst(joinAd(bl)), ...plural(bl.length) });
     }
@@ -619,12 +636,12 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const zi = challenge.find((i) => i !== adviceIx) ?? null;
     const ss: string[] = [];
     if (single) {
-      ss.push(`${bas} için ${cards[0]!.ad} runesinin mesajı, ${S[0]!.tema} temasını kendi koşullarınız içinde değerlendirmek olarak özetlenebilir.`);
+      ss.push(`${basKisa} için ${cards[0]!.ad} runesinin mesajı, ${S[0]!.tema} temasını kendi koşullarınız içinde değerlendirmek olarak özetlenebilir.`);
       // Genel Özet runenin potansiyelini ve gölgesini anlatır; ana mesaj soru boyutuna odaklanır (iki bölüm birbirini kopyalamaz)
       ss.push(`Bu okumada özellikle ${dims[dimOf(0)]!.ad} öne çıkıyor; mesajı bu başlık üzerinden düşünmek, ${S[0]!.tema} temasını somutlaştırabilir.`);
       ss.push(`${upperFirst(oner0)}, bu mesajı gündelik hayatınıza taşımanın sade bir yolu olabilir.`);
     } else {
-      ss.push(`${bas} için açılımın ana mesajı, ${S[center]!.tema} ile ${S[adviceIx]!.tema} temalarını birbirine bağlamak olarak özetlenebilir.`);
+      ss.push(`${basKisa} için açılımın ana mesajı, ${S[center]!.tema} ile ${S[adviceIx]!.tema} temalarını birbirine bağlamak olarak özetlenebilir.`);
       ss.push(zi !== null
         ? `${capTers(nm(adviceIx))} ${S[adviceIx]!.guc} yönünde bir tutumu öne çıkarırken ${nm(zi)} ${noun(S[zi]!.risk)} eğilimine karşı dikkatli olmayı hatırlatıyor.`
         : `${capTers(nm(adviceIx))} ${S[adviceIx]!.guc} yönünde bir tutumu öne çıkarıyor; ${nm(center)} ise bu tutumun ${S[center]!.guc} ile desteklenebileceğini düşündürüyor.`);

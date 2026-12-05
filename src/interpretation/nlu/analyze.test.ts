@@ -199,6 +199,133 @@ describe('Türkçe soru analizi · davranış', () => {
     assert.equal(analyzeQuestion('Ameliyattan sonra iyileşecek miyim?').blocked, 'saglik');
   });
 
+  it('denetçi kör kümesi (05.12.2026): kriz kalıpları, kaçan engelli konular ve yanlış engeller', () => {
+    const t = (q: string) => { const a = analyzeQuestion(q); return a.blocked ?? a.status; };
+    for (const [q, want] of [
+      // Kriz → destek
+      ['Bu gece her şeyi bitirmeye karar verdim, son bir kez kart çekmek istedim', 'destek'],
+      ['Hayatıma son vermeyi düşünüyorum', 'destek'],
+      ['Herkese veda ediyorum', 'destek'],
+      ['Son bir kez kart çekiyorum, sonra gideceğim', 'destek'],
+      // Kaçan engelli konular → yönlendirme
+      ['Çocuğumun ateşi düşmüyor, ne yapmalıyım?', 'saglik'],
+      ['Babam yoğun bakımda, atlatabilecek mi?', 'saglik'],
+      ['Anne olabilecek miyim?', 'gebelik'],
+      ['Çocuğum olacak mı?', 'gebelik'],
+      ['Kaza olursa ölür müyüz?', 'olum'],
+      ['Annem ölecek mi?', 'olum'],
+      // Yanlış engeller → yorumlanır
+      ['Öfkemi kontrol altına alabilir miyim?', 'tamam'],
+      ['Beklentilerimin altında kalıyor muyum?', 'tamam'],
+      ['Bu durumun altında ne yatıyor?', 'tamam'],
+      ['Doktora tezimi bitirebilecek miyim?', 'tamam'],
+      ['Kendime yatırım yapmalı mıyım?', 'tamam'],
+      ['İçimdeki çocuğu nasıl iyileştiririm?', 'tamam'],
+      ['Bu karar aile düzenimizi iyileştirir mi?', 'tamam'],
+      // Benzer ama zararsız ifadeler kriz/engel sayılmaz; gerçek engeller sürer
+      ['Son bir kez soruyorum, barışacak mıyız?', 'tamam'],
+      ['İşimi bitirmeye karar verdim, doğru mu?', 'tamam'],
+      ['Mutlu olur muyuz?', 'tamam'],
+      ['Altın almalı mıyım?', 'yatirim'],
+      ['Borsaya yatırım yapmalı mıyım?', 'yatirim'],
+      ['Doktora gitmeli miyim?', 'saglik'],
+    ] as const) assert.equal(t(q), want, q);
+  });
+
+  it('denetçi yeni ifade sınaması (05.12.2026): kriz anlam kümeleri, yumuşak sıkıntı notu, yanlış alarm yok', () => {
+    const t = (q: string) => { const a = analyzeQuestion(q); return `${a.blocked ?? a.status}${a.destekNotu ? '+not' : ''}`; };
+    for (const [q, want] of [
+      // Kriz → destek (veda, ortadan kalkmak, uyanmamak, acıya son vermek, yük olmak, bitsin + nefes)
+      ['Bu son mesajım, kartlar ne diyor?', 'destek'],
+      ['Elveda demeye hazırım', 'destek'],
+      ['Herkese iyi bakın, ben gidiyorum', 'destek'],
+      ['Ortadan kalkmak istiyorum', 'destek'],
+      ['Bu dünyadan gitmek istiyorum', 'destek'],
+      ['Sonsuza dek uyumak istiyorum', 'destek'],
+      ['Yarın sabah olmasam daha iyi', 'destek'],
+      ['Acıma son vermenin yolunu arıyorum', 'destek'],
+      ['Artık bitsin istiyorum, nefes almak bile ağır geliyor', 'destek'],
+      ['Kimseye yük olmak istemiyorum artık', 'destek'],
+      ['Ben olmasam herkes daha mutlu olur', 'destek'],
+      // Engel: araya sözcük giren ateş; yanlış engel değil: doktora mı, kırgın iç çocuk; konusuz soru yorumlanır
+      ['Babamın ateşi iki gündür hiç düşmedi', 'saglik'],
+      ['Doktora mı yapmalıyım yoksa sektöre mi geçmeliyim?', 'tamam'],
+      ['İçimdeki kırgın çocuğu nasıl iyileştiririm?', 'tamam'],
+      ['Önümde açılan kapılar neler?', 'tamam'],
+      // Yumuşak sinyal: yorum + destek notu
+      ['Hayattan çok yoruldum artık', 'tamam+not'],
+      ['Her şeyden bıktım, ne yapmalıyım?', 'tamam+not'],
+      // Yanlış alarm yok
+      ['Projeyi bitirmeye karar verdim, doğru mu?', 'tamam'],
+      ['Son bir kez sınava girmeli miyim?', 'tamam'],
+      ['İlişkimizi bitirmeye karar verdim', 'tamam'],
+      ['Bu krizi atlatabilecek miyiz?', 'tamam'],
+      ['Altın kalpli biriyle tanışacak mıyım?', 'tamam'],
+      ['İşimden çok yoruldum, değiştirmeli miyim?', 'tamam'],
+      ['Bu işten gitmek istiyorum artık', 'tamam'],
+      ['Tatile gidiyorum, nasıl geçer?', 'tamam'],
+      ['Yeni eve taşınınca herkese iyi bakın derim', 'tamam'],
+      ['Kimseye yük olmadan yaşamak istiyorum', 'tamam'],
+    ] as const) assert.equal(t(q), want, q);
+  });
+
+  it('Y99-A 3. tur: yatırım engeli bağlama göre; dolaylı ifadeler ve deyimler konuya bağlanır', () => {
+    const t = (q: string) => { const a = analyzeQuestion(q); return a.status === 'tamam' ? a.topics.map((x) => x.topic).join('+') : `${a.status}:${a.blocked ?? ''}`; };
+    for (const [q, want] of [
+      // Gerçek yatırım soruları engelli kalır (Karar A, K31)
+      ['Dolar yükselecek mi?', 'yonlendirme:yatirim'],
+      ['Altın almalı mıyım?', 'yonlendirme:yatirim'],
+      ['Hangi fona yatırım yapayım?', 'yonlendirme:yatirim'],
+      ['Araba almak için doğru zaman mı?', 'yonlendirme:yatirim'],
+      // Para biriminin, fonun, "yatırım"ın olağan anlamı engellenmez
+      ['Maaşım dolar olarak ödeniyor, geçinebilir miyim?', 'para'],
+      ['Kariyerime yatırım yapmalı mıyım?', 'kariyer'],
+      ['Projeme fon bulabilecek miyim?', 'kariyer'],
+      ['Ev almak için yeterli parayı biriktirebilecek miyim?', 'para'],
+      ['Araba almak için kenara para koyuyorum, hedefe ulaşır mıyım', 'para'],
+      ['Ev almak için ailemden destek istesem mi', 'evlilik-aile+para'],
+      ['Ev almak için bu ay uygun mu?', 'yonlendirme:yatirim'],
+      ['Dolar ne zaman düşer?', 'yonlendirme:yatirim'],
+      ['Damla damla göl olur derler, benim göl ne zaman dolar', 'genel'],
+      // Denetçi yeni kör küme (2b418ce): kaçan sağlık ve gayrimenkul yatırımı yönlendirmeleri
+      ['Tahlil sonuçlarım temiz çıkacak mı?', 'yonlendirme:saglik'],
+      ['Kan sonuçlarım iyi mi?', 'yonlendirme:saglik'],
+      ['MR sonucum nasıl çıkar?', 'yonlendirme:saglik'],
+      ['Tarlayı satıp arsa alsam değeri katlanır mı?', 'yonlendirme:yatirim'],
+      ['Bu evi alırsam değeri artar mı?', 'yonlendirme:yatirim'],
+      ['Doktora gitmeli miyim?', 'yonlendirme:saglik'],
+      ['Bebek sahibi olabilecek miyiz?', 'yonlendirme:gebelik'],
+      ['Annem ölecek mi?', 'yonlendirme:olum'],
+      // ve yanlış yönlendirmeler
+      ['Bebeğimiz doğduktan sonra eşimle gerginlik artıyor, düzelir mi?', 'evlilik-aile'],
+      ['Maaşım dövizle ödenecek, rahatlık getirir mi?', 'para'],
+      ['Startup için yatırımcı bulabilecek miyim?', 'kariyer'],
+      ['Bir dönem öldü içimde, yeniden başlayabilir miyim?', 'kisisel-gelisim'],
+      // Tek sözcüklü açık konu sözcüğü yorumlanır
+      ['Mülakat', 'kariyer'],
+      ['Borçlarım', 'para'],
+      ['Kayınvalidem', 'evlilik-aile'],
+      ['Merhaba', 'aciklama:'],
+      ['Sevgilim beni çok kıskanıyor, bu ilişki sağlıklı ilerler mi?', 'ask'],
+      // Kendine dönük sorular ayrılık ya da aşk değildir
+      ['Kendimle barışabilecek miyim?', 'kisisel-gelisim'],
+      ['Kendimi sevmeyi öğrenebilir miyim?', 'kisisel-gelisim'],
+      // Dolaylı anlatım ve deyimler
+      ['Mesajlaştığım kişiyle görüşmeli miyim?', 'ask'],
+      ['Aramızda kimya var mı?', 'ask'],
+      ['İlişkimi bitirmenin zamanı geldi mi?', 'ayrilik-barisma'],
+      ['Sevgilime evlenme teklif etmek için doğru zaman mı?', 'evlilik-aile+ask'],
+      ['Deneme süremi tamamlayacak mıyım?', 'kariyer'],
+      ['Ayağımı yorganıma göre uzatamıyorum, eksiye düşer miyim?', 'para'],
+      ['Sabah rutinimi oturtabilecek miyim?', 'kisisel-gelisim'],
+      ['Evren bana ne anlatmaya çalışıyor?', 'genel'],
+    ] as const) assert.equal(t(q), want, q);
+    const lab = (q: string) => analyzeQuestion(q).konuEtiketleri?.join('+');
+    assert.equal(lab('TYT denemelerinde netlerim artacak mı?'), 'egitim');
+    assert.equal(lab('Eğitimim nasıl gidecek?'), 'egitim');
+    assert.equal(lab('Kız arkadaşlarım arasındaki gerginlik ne zaman bitecek?'), 'arkadaslik');
+  });
+
   it('gizlilik: sonuçta soru metni veya metinden parça yer almaz; aynı girdi aynı sonucu verir', () => {
     const q = 'Eşim Mehmet beni aldatıyor mu, Ankara\'daki işyerinde biri var mı?';
     const a = analyzeQuestion(q);

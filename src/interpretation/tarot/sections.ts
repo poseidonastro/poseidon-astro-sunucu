@@ -43,7 +43,8 @@ export const loadSectionTemplates = (file = new URL('../../../content/tarot/bolu
   File.parse(JSON.parse(readFileSync(file, 'utf8')));
 
 /** Dikkat isteyen (zorlayıcı) temalar: destek/dikkat ayrımı ve Genel Özet. */
-export const CHALLENGE: ReadonlySet<string> = new Set(['belirsizlik', 'yanilsama', 'asirilik', 'bagimlilik', 'durgunluk', 'eksiklik', 'kararsizlik', 'duygu-bastirma', 'ayrilik', 'kontrol']);
+export const CHALLENGE: ReadonlySet<string> = new Set(['belirsizlik', 'yanilsama', 'asirilik', 'bagimlilik', 'durgunluk', 'eksiklik', 'kararsizlik', 'duygu-bastirma', 'ayrilik', 'kontrol',
+  'catisma', 'hile', 'kaygi', 'sert-soz', 'kiskanclik', 'atalet', 'iletisim-kopuklugu', 'sonen-isik']);
 export type SectionTur = 'dagilim' | 'pozisyon' | 'karsit-ev' | 'etkilesim' | 'baskin' | 'temalar' | 'destek' | 'dikkat' | 'ana-mesaj';
 export type BuiltSection = { readonly tur: SectionTur; readonly metin: string };
 
@@ -191,17 +192,22 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     const r = relate(e.ia, e.ib);
     const evA = o.meth.evler![e.a]!, evB = o.meth.evler![e.b]!;
     const ters = [e.ia, e.ib].filter((i) => o.reversed[i]).map((i) => cards[i]!.ad);
+    const tersVars = { tersAd: joinTr(ters), tersIn: `${joinTr(ters)} ${ters.length > 1 ? (o.rune ? 'runelerinin' : 'kartlarının') : (o.rune ? 'runesinin' : 'kartının')}` };
     const parts = [
       say(T.karsitEv, 'giris', { eksen: e.konu, a: e.ia + 1, b: e.ib + 1, kartA: name(e.ia), kartB: name(e.ib) }),
       say(T.karsitEv, 'temalar', { kartA: cards[e.ia]!.ad, kartB: cards[e.ib]!.ad, alanA: evA.baslik, alanB: evB.baslik, temaA: tema(e.ia) ?? '-', temaB: tema(e.ib) ?? '-' }),
       say(T.karsitEv, r),
-      ters.length ? say(T.karsitEv, 'ters', { tersAd: joinTr(ters), tersIn: `${joinTr(ters)} ${ters.length > 1 ? (o.rune ? 'runelerinin' : 'kartlarının') : (o.rune ? 'runesinin' : 'kartının')}` }) : null,
+      ters.length ? say(T.karsitEv, 'ters', tersVars) : null,
     ];
-    // Eksen metni en çok 80 sözcük (§12): uzun ev başlıkları ve ters cümlesiyle aşılırsa ilişki cümlesi kısa çeşitle değiştirilir
+    // Eksen metni en çok 80 sözcük (§12): uzun ev başlıkları ve ters cümlesiyle aşılırsa ilişki cümlesi kısa çeşitle değiştirilir.
+    // Motor, aynı sözcükle başlayan art arda cümlelere sonradan en çok iki sözcüklük bağlaç ekler ("Bunun yanında"); pay 78'dir.
+    const MAX = 78;
     const words = (xs: ReadonlyArray<string | null>) => xs.filter(Boolean).join(' ').split(/\s+/).length;
     const fresh = T.karsitEv[r]!.map((v) => fill(v, base)).filter((v) => !usedRel.has(v));
     if (usedRel.has(parts[2]!) && fresh.length) parts[2] = fresh[0]!;
-    if (words(parts) > 80 && fresh.length) parts[2] = [...fresh].sort((x, y) => x.length - y.length)[0]!;
+    if (words(parts) > MAX && fresh.length) parts[2] = [...fresh].sort((x, y) => x.length - y.length)[0]!;
+    // Kısa ilişki çeşitleri önceki eksenlerde kullanıldıysa ters cümlesinin en kısa çeşidine geçilir (içerik sürümü değişince seçim kayar)
+    if (words(parts) > MAX && parts[3]) parts[3] = T.karsitEv.ters!.map((v) => fill(v, { ...base, ...tersVars })).sort((x, y) => x.length - y.length)[0]!;
     usedRel.add(parts[2]!);
     const metin = parts.filter(Boolean).join(' ');
     push(sonra, 'karsit-ev', metin);

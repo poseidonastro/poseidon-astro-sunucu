@@ -94,6 +94,8 @@ export type SummaryInput = {
   readonly soruBaglanti?: readonly string[] | null;
   /** Eğitim / arkadaşlık sorusu (kişisel gelişim alanında): alan ifadeleri bu adla. */
   readonly etiket?: 'egitim' | 'arkadaslik' | null;
+  /** Sorunun ana öğesi (Y99-A; sözlük kökünden kurulur, soru metni değil): kapanışta da anılır. */
+  readonly oge?: string | null;
 };
 
 const UP: Readonly<Record<string, string>> = { i: 'İ', ı: 'I', ç: 'Ç', ğ: 'Ğ', ö: 'Ö', ş: 'Ş', ü: 'Ü' };
@@ -223,6 +225,7 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
       c.ters ? say('tek-ters', { kart: ad(0) }) : c.golge ? say('tek-denge', { golge: c.golge }) : say('yapici-tema', { temaX }),
       say('kapanis-tek', { kart: ad(0), tema1 }),
       generic === 'kapanis' ? say('kapanis-2', {}) : say('kapanis-tema', { tema1, kart: ad(0), nit: nit(0, 2) }),
+      o.oge ? say('kapanis-oge', { oge: o.oge }) : null,
     ];
     return finish([p1, p2].map((p) => p.filter((x): x is string => !!x)));
   }
@@ -310,7 +313,7 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
   // 6 · Ana mesaj
   const kk = destekIx[1] ?? destekIx[0] ?? byWeight[0]!;
   const kapanis2 = generic === 'kapanis' ? say('kapanis-2', {}) : say('kapanis-tema', { tema1, kart: ad(kk), nit: nit(kk) });
-  const p6: string[] = [say('kapanis', { tema1, temaX }), kapanis2];
+  const p6: string[] = [say('kapanis', { tema1, temaX }), kapanis2, ...(o.oge ? [say('kapanis-oge', { oge: o.oge })] : [])];
 
   // Uzunluk: hedefin üstündeyse isteğe bağlı cümleler düşer (önce ek kombinasyon/destek/dikkat, sonra ikinci yapıcı cümle…)
   const groups = [p1, p2, p3, p4, p5, p6];

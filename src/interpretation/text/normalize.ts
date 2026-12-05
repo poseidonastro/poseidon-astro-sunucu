@@ -15,12 +15,12 @@ export const lowerTr = (s: string) => s.toLocaleLowerCase('tr-TR');
 export const fold = (s: string) => s.replace(/[çğıöşüâîû]/g, (c) => FOLD[c]!);
 
 /**
- * Soru metnini eşleştirmeye hazırlar: küçük harf, katlama, kesme işaretlerini kaldırma ("KPSS'de" → "kpssde"),
+ * Soru metnini eşleştirmeye hazırlar: küçük harf, katlama, kesme işaretini sözcük sınırı sayma ("KPSS'de" → "kpss de"; Y99-A: kısaltma tanınır),
  * harf dışı karakterleri boşluğa çevirme, 3+ tekrar eden harfi teke indirme ("lütfeeen" → "lutfen").
  */
 export function normalizeQuestion(raw: string): string {
   return fold(lowerTr(raw.normalize('NFC')).replace(/̇/g, ''))
-    .replace(/['’`´]/g, '')
+    .replace(/['’`´]/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
     .replace(/([a-z])\1{2,}/g, '$1')
     .trim();

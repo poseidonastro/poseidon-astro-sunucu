@@ -8,7 +8,7 @@ describe('Türkçe normalleştirme', () => {
   it('Türkçe küçük harf (I → ı, İ → i) ve katlama', () => {
     assert.equal(lowerTr('IŞIK İZMİR'), 'ışık izmir');
     assert.equal(fold('çğıöşü'), 'cgiosu');
-    assert.equal(normalizeQuestion("  KPSS'de   başarılı olacak mıyım???  "), 'kpssde basarili olacak miyim');
+    assert.equal(normalizeQuestion("  KPSS'de   başarılı olacak mıyım???  "), 'kpss de basarili olacak miyim');
     assert.equal(normalizeQuestion('lütfeeeen söyle'), 'lutfen soyle');
   });
   it('yazım hatası uzaklığı', () => {

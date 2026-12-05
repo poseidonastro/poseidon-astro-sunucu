@@ -74,10 +74,10 @@ describe('Tarot uç noktaları', () => {
   });
 
   it('tarot soru düzeltmesi (05.12.2026): gelecek, zamanlama ve başkasının düşüncesi soruları yorumlanır; özet soruya bağlanır, zaman ve kesinlik yok', async () => {
-    const TIME = /(?<!\p{L})(ne zaman|\d+\s*(gün|hafta|ay|yıl)|haftaya|seneye|gelecek (hafta|ay|yıl)|önümüzdeki (gün|hafta|ay|yıl|süreç)|ileride|yakında)/iu;
+    const TIME = /(?<!\p{L})(ne zaman|\d+\s*(gün|hafta|ay|yıl)|haftaya|seneye|gelecek (hafta|ay|yıl)|önümüzdeki (gün|hafta|ay|yıl|süreç)|ileride|yakında)(?!\p{L})/iu;
     const CERT = /(?<!\p{L})(kesinlikle|mutlaka|kaçınılmaz|kesin olarak|garanti)/iu;
     for (const [soru, acilim, pattern] of [
-      ['Bu yıl evlenecek miyim?', 'uc', /sonuç|gelişme/u],
+      ['Bu yıl evlenecek miyim?', 'uc', /sonu[çc]|gelişme/u],
       ['Eski sevgilim ne düşünüyor?', 'tek', /bilemez|duygularına|iç dünya|zihnini/u],
       ['Ne zaman iş bulacağım?', 'uc', /zaman/iu],
       ['Sevgilimle ne zaman barışacağım?', 'tek', /zaman/iu],

@@ -15,6 +15,14 @@ const SUBJECT_NP: Record<QuestionAnalysis['subject'], string | null> = {
   kendisi: null, partner: 'partnerinizle ilişkiniz', es: 'eşinizle ilişkiniz', 'eski-partner': 'eski partnerinizle bağınız',
   aile: 'ailenizle ilişkiniz', 'is-ortami': 'iş ortamınızdaki ilişkiler', arkadas: 'arkadaşlarınızla ve yakın çevrenizle ilişkileriniz',
 };
+/** Kişinin doğal konusu: kişi ilişkisi bu konudaysa konu adı ayrıca anılmaz ("eşinizle ilişkiniz ve evlilik hayatınız" tekrarı olmasın). */
+const SUBJECT_AREA: Record<QuestionAnalysis['subject'], Area | null> = {
+  kendisi: null, partner: 'ask', es: 'evlilik-aile', 'eski-partner': 'ayrilik-barisma', aile: 'evlilik-aile', 'is-ortami': 'kariyer', arkadas: 'kisisel-gelisim',
+};
+/** Alan adı; kişisel gelişim alanındaki eğitim ve arkadaşlık soruları kendi adlarıyla anılır (denetçi bulgusu 2). */
+const areaNp = (area: Area, etiket?: 'egitim' | 'arkadaslik'): string | null =>
+  area === 'kisisel-gelisim' && etiket === 'egitim' ? 'eğitim hayatınız'
+    : area === 'kisisel-gelisim' && etiket === 'arkadaslik' ? 'arkadaşlıklarınız ve sosyal çevreniz' : TOPIC_NP[area];
 const ODAK_NP: Record<string, string> = {
   denge: 'denge arayışınız', kontrol: 'kontrol ihtiyacınız', dinlenme: 'dinlenme ihtiyacınız', zaman: 'kendinize alan açma isteğiniz',
   sinir: 'sınırlarınız', degisim: 'değişim isteğiniz', karar: 'vermek istediğiniz karar', iletisim: 'iletişim', guven: 'güven duygusu', yon: 'hedefleriniz ve yönünüz',
@@ -28,15 +36,25 @@ const ODAK_NP: Record<string, string> = {
 export function questionLink(a: QuestionAnalysis, area: Area, second: Area | null, nesne: 'kart' | 'rune', rnd: Uint8Array): readonly string[] | null {
   if (a.soruYok) return null;
   // Evlenme isteği ("evlenecek miyim") aşk metinleriyle okunur; özette evlilik isteği olarak anılır
-  const topic = a.altKonu === 'evlilik-istegi' ? 'evlilik isteğiniz ve aşk hayatınız'
-    : area === 'kisisel-gelisim' && a.konuEtiketi === 'egitim' ? 'eğitim hayatınız'
-    : area === 'kisisel-gelisim' && a.konuEtiketi === 'arkadaslik' ? 'arkadaşlıklarınız ve sosyal çevreniz' : TOPIC_NP[area];
+  const topic = a.altKonu === 'evlilik-istegi' ? 'evlilik isteğiniz ve aşk hayatınız' : areaNp(area, a.konuEtiketleri?.[0] ?? a.konuEtiketi);
   // "Karar" odağı soru türüyle zaten anılır; konu yerine geçmez ("karar ile ilgili bir karar" tekrarı olmasın)
   const odak = (a.odak ?? []).filter((o) => o !== 'karar').map((o) => ODAK_NP[o]).filter((x): x is string => !!x)[0] ?? null;
+  // Y99-A: eğitim ve arkadaşlık birlikte sorulduysa ikisi de anılır ("Sınıf arkadaşlarımla neden anlaşamıyorum")
+  const etiket2 = area === 'kisisel-gelisim' && (a.konuEtiketleri?.length ?? 0) > 1 ? areaNp('kisisel-gelisim', a.konuEtiketleri![1]) : null;
   // Odak varken ikinci konu anılmaz (cümle uzayıp "ve ... ve" zinciri oluşmasın); iki konu "ile" bağlanır
-  const topic2 = !odak && second && second !== area ? TOPIC_NP[second] : null;
+  // Y99-A: odak varken de ikinci konu anılır (kör kümede iki konulu soruların ikinci konusu kayboluyordu)
+  const topic2 = second && second !== area ? areaNp(second, a.konuEtiketleri?.[0] ?? a.konuEtiketi) : etiket2;
   const subj = SUBJECT_NP[a.subject];
-  const base = subj ?? (topic && topic2 ? `${topic} ile ${topic2}` : topic) ?? odak ?? 'hayatınızın şu anki akışı';
+  // Y99-A: sorunun ana öğesi (sözlük kökünden kurulur, soru metni kopyalanmaz) konu adından önce gelir; kişi ilişkisi varsa
+  // o da anılır ("ailenizle ilişkiniz ve maddi durumunuz"). Konusuz sorularda bile ana öğe varsa kalıp cümleye düşülmez.
+  const oge = a.anaOge?.np ?? null;
+  const subjArea = SUBJECT_AREA[a.subject];
+  // Kişi ilişkisinin yanına, kişinin doğal konusu dışındaki konu eklenir ("ailenizle ilişkiniz ve maddi durumunuz")
+  const extra = subj ? (subjArea !== area || (a.subject === 'arkadas' && topic !== areaNp('kisisel-gelisim', 'arkadaslik')) ? topic : topic2) : null;
+  const withSubj = subj ? (extra ? `${subj} ve ${extra}` : subj) : null;
+  const base = oge
+    ? (subj ? `${oge} ve ${subj}` : topic2 && second !== a.anaOge!.konu ? `${oge} ile ${topic2}` : oge)
+    : withSubj ?? (topic && topic2 ? `${topic} ile ${topic2}` : topic) ?? odak ?? 'hayatınızın şu anki akışı';
   const core = odak && odak !== base ? `${base}, özellikle de ${odak}` : base;
   const Core = `${core.charAt(0).toLocaleUpperCase('tr')}${core.slice(1)}`;
   const kn = nesne === 'kart' ? 'kartlar' : 'runeler';

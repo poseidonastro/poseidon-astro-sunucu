@@ -9,6 +9,9 @@ import { loadMethodology, methodologyOf, type MethodologyFile } from './methodol
 import { buildSections, CHALLENGE, loadSectionTemplates, type SectionTemplates, type SectionTur } from './sections.ts';
 import { tarotSummary } from './summary.ts';
 import { questionLink } from './question-link.ts';
+
+/** Yumuşak sıkıntı sinyalinde çerçevenin başına eklenen destek bilgisi (kriz mesajıyla aynı yardım hattı). */
+export const DESTEK_NOTU = 'Zor bir dönemden geçiyor olabilirsiniz ve bu duygularla yalnız değilsiniz. Kendinizi güvende hissetmiyorsanız 112\'yi arayın; güvendiğiniz biriyle ya da bir uzmanla konuşmak da iyi gelebilir.';
 import { astrologySection, cardSourceText, developmentSection, guidanceSection, loadSourceTemplates, supportNotes, type SourceTemplates } from './source-layer.ts';
 import { loadRuneKnowledge, type RuneKnowledge } from '../rune/knowledge.ts';
 import { buildRuneReading, type RuneBuilt } from '../rune/reading.ts';
@@ -324,6 +327,8 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     konuCiftleri: meth.etkilesimler, aettAlan: sectionTemplates().aettAlan, tersOkuma: methods().tersOkuma, pick: pickCycle,
   }) : null;
   if (runeBuilt?.cerceveEk) sections[0] = { tur: 'cerceve', metin: `${sections[0]!.metin} ${runeBuilt.cerceveEk}` };
+  // Yumuşak sıkıntı sinyali (denetçi önerisi 05.12.2026): yorum verilir, çerçevenin başında destek bilgisi yer alır
+  if (analysis.destekNotu && sections[0]?.tur === 'cerceve') sections[0] = { tur: 'cerceve', metin: `${DESTEK_NOTU} ${sections[0].metin}` };
 
   // 2) Kart kart okuma
   cards.forEach((c, i) => {
@@ -522,6 +527,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
       alan: area,
       konu2: second && second !== area ? second : null,
       etiket: analysis.konuEtiketi ?? null,
+      oge: analysis.soruYok ? null : analysis.anaOge?.np ?? null,
       kartlar: cards.map((c, i) => {
         const t = topThemeOf(i);
         return {

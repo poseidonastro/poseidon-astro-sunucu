@@ -8,7 +8,9 @@ import { grantManual, revokeManual } from '../billing/entitlements.ts';
 import { approveRelatedProfiles, createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { BANNED } from '../interpretation/content/tarot.ts';
-import { allTexts, loadNumerologyLibrary } from './content.ts';
+import { allTexts, loadNumerologyLibrary, RELATION_TYPES } from './content.ts';
+import { VEDIC_ADULT_ONLY } from './vedic-reading.ts';
+import { RELATION_VERDICT } from './vedic-content.ts';
 
 /** Numeroloji Merkezi uç noktaları (K32): erişim, dokümandaki örnek değerler, gizlilik ve dil denetimi. */
 describe('Numeroloji Merkezi uç noktaları', () => {
@@ -228,5 +230,75 @@ describe('Numeroloji Merkezi uç noktaları', () => {
     const r = (await get(`/v1/profiles/${deniz}/numerology/relationship?b=${ece}`)).json();
     assert.deepEqual(r.vedik.sayilar, [6, 3]);
     assert.equal(r.vedik.metinler.length, 2);
+  });
+  it('denetim 06.12.2026: Vedik ilişki her türde hükümsüz ve türe saygılı; çocuk profilde yetişkin metni yok; aynı karmik sayı tek kayıt', async () => {
+    await grantManual(db, userId, 30, NOW);
+    try {
+      const mk = async (label: string, birthDate: string) => (await post('/v1/profiles', { subject: 'other', declarationVersion: 'v1', label, birthDate, birthTimeAccuracy: 'unknown', ...ISTANBUL })).json().id as string;
+      // Kurgusal profiller: P5 (14.08.1972: yaşam yolu ve doğum günü 14/5; Vedik doğum günü 5), P6 (16.10.1961: Vedik 7), çocuk (17.01.2016, 10 yaş)
+      const p5 = await mk('P5', '14.08.1972');
+      const p6 = await mk('P6', '16.10.1961');
+      const kid = await mk('Çocuk', '17.01.2016');
+      await approveRelatedProfiles(db);
+      const TYPE_WORD: Record<string, RegExp> = { romantik: /Romantik/, evlilik: /Evlilik/, arkadaslik: /Arkadaşlık/, aile: /Aile/, is: /iş ortaklığı/ };
+      for (const [a, b] of [[p5, p6], [p6, p5], [kid, p5]] as const) {
+        for (const tur of RELATION_TYPES) {
+          const res = await get(`/v1/profiles/${a}/numerology/relationship?b=${b}&tur=${tur}`);
+          assert.equal(res.statusCode, 200, res.body);
+          const v = res.json().vedik;
+          assert.equal(v.tur.id, tur);
+          assert.match(v.giris, TYPE_WORD[tur]!, 'seçilen ilişki türü giriş cümlesinde anılır');
+          assert.match(v.not, /karar, yön ya da sonuç bildirmez/);
+          for (const t of v.metinler as string[]) {
+            for (const [re, why] of RELATION_VERDICT) assert.ok(!re.test(t), `${tur} ${why}: ${t.match(re)?.[0]} → ${t}`);
+            assert.doesNotMatch(t, /uygun bir eşleşme|önerilir|uyumsuz|düzeyinde tut/iu);
+          }
+          // Giriş ve not da hüküm içermez (tür adı dışında)
+          for (const [re, why] of RELATION_VERDICT.slice(0, 3)) assert.ok(!re.test(v.giris + ' ' + v.not), `${tur} giriş/not ${why}`);
+          if (a === kid) for (const t of v.metinler as string[]) assert.doesNotMatch(t, VEDIC_ADULT_ONLY);
+        }
+      }
+      // Bulgu 1'deki çift (P5–P6, aile): önceki metindeki hüküm cümleleri yok
+      const fam = (await get(`/v1/profiles/${p5}/numerology/relationship?b=${p6}&tur=aile`)).json().vedik;
+      assert.deepEqual(fam.sayilar, [5, 7]);
+      assert.doesNotMatch(fam.metinler.join(' '), /arkadaşlık, iş ortaklığı ve evlilik|arkadaşlık düzeyinde/);
+
+      // Çocuk profil (10 yaş): Vedik bölümde iş, kâr, evlilik, hayat arkadaşı, yetişkin yaş dilimi cümlesi yok; metinler boş değil
+      const kv = (await get(`/v1/profiles/${kid}/numerology/vedik`)).json();
+      const kidTexts = [kv.dogumGunu.gezegenMetni, kv.dogumGunu.metin, kv.dogumGunu.bilesikMetin, kv.dogumGunu.gelisim, ...Object.values(kv.dogumGunu.takvim), kv.kader.gezegenMetni, kv.kader.metin, kv.yil.metin].filter((x) => x !== null) as string[];
+      for (const t of kidTexts) {
+        assert.ok(t.split(/\s+/).length >= 15, t);
+        assert.doesNotMatch(t, VEDIC_ADULT_ONLY);
+        assert.doesNotMatch(t, /iş hayatında|(?<!\p{L})kâr|hayat arkadaşınıza|iş ortağınıza|mücadele, engel/iu);
+      }
+      // Bulgu 2: bilinen değer koşul olarak yazılmaz; kader 9 metni hesaplanan doğum günü sayısını (8) kullanır
+      assert.deepEqual([kv.dogumGunu.sayi, kv.kader.sayi], [8, 9]);
+      for (const t of kidTexts) assert.doesNotMatch(t, /doğduysanız|sayınız \d+ ise|isim sayı|uyumluysa|uyumsuzsa|\{dg\}/iu, t);
+      assert.match(kv.kader.metin, /doğum günü sayınız, yani 8 belirler/);
+      assert.match(kv.dogumGunu.bilesikMetin, /^Ayın 17'sinde doğduğunuz için doğum günü sayınız 8'dir/);
+
+      // Denetim 06.12.2026-2 (bulgu 2): çocuk profilde yaşam yolu ve ifade anlamında "İş yaşamında" yerine okul/oyun metni;
+      // Vedik bölümde duygusal ilişki ve büyük taahhüt cümleleri de yok. Yetişkin profil eskisi gibi iş yaşamı metnini alır.
+      const kl = (await get(`/v1/profiles/${kid}/numerology/life-path`)).json();
+      assert.equal(kl.anlam.isBaslik, 'Okulda ve oyunda');
+      assert.match(kl.anlam.is, /^Okulda ve oyunda /);
+      assert.doesNotMatch(JSON.stringify(kl), /[iİ]ş yaşamı/u);
+      const kn = (await post(`/v1/profiles/${kid}/numerology/name`, { dogumAdi: 'Işıl Öykü Ilıcalı' })).json();
+      assert.equal(kn.dogumAdi.ifade.anlam.isBaslik, 'Okulda ve oyunda');
+      assert.doesNotMatch(kn.dogumAdi.ifade.anlam.is, /[iİ]ş yaşamı/u);
+      for (const t of kidTexts) assert.doesNotMatch(t, /duygusal ilişki|taahhüt|[iİ]ş yaşamı|[iİ]ş fırsat/iu, t);
+      const al = (await get(`/v1/profiles/${p5}/numerology/life-path`)).json();
+      assert.equal(al.anlam.isBaslik, 'İş yaşamında');
+      assert.match(al.anlam.is, /^İş yaşamında /);
+
+      // Bulgu 5: P5'te yaşam yolu ve doğum günü aynı karmik borcu (14/5) taşır → tek kayıt, metin bir kez
+      const sp = (await get(`/v1/profiles/${p5}/numerology/special`)).json();
+      assert.equal(sp.karmik.length, 1);
+      assert.deepEqual([sp.karmik[0].kaynak, sp.karmik[0].sayi], ['Yaşam yolu ve doğum günü', 14]);
+      assert.equal(sp.tespitler.length, 2, 'hesap tespitleri ayrı ayrı gösterilmeye devam eder');
+      assert.equal(sp.genelOzet, null, 'tek işaret kalınca özet yazılmaz');
+    } finally {
+      await revokeManual(db, userId, NOW);
+    }
   });
 });

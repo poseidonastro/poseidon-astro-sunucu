@@ -40,7 +40,7 @@ export const YEAR_HEADINGS = [
   ['degisim', 'Değişim ve Yenilenme Potansiyeli'],
   ['kisilik', 'Kişilik ve Davranış Eğilimleri'],
   ['kariyer', 'Kariyer ve Mesleki Hayat'],
-  ['finans', 'Finans ve Maddi Kaynaklar'],
+  ['finans', 'Finans ve Maddi İmkânlar'],
   ['ask', 'Aşk ve Duygusal İlişkiler'],
   ['aile', 'Aile ve Sosyal Yaşam'],
   ['icsel', 'İçsel ve Ruhsal Gelişim'],
@@ -49,7 +49,7 @@ export const YEAR_HEADINGS = [
   ['gelisim', 'Kişisel Gelişim ve Farkındalık Önerileri'],
   ['yasam-yolu', 'Yaşam Yolu Sayısıyla İlişkisi'],
   ['kisisel-yil', 'Kişisel Yıl Sayısıyla İlişkisi'],
-  ['dongu', 'Zirve ve Mücadele Döngüleriyle İlişkisi'],
+  ['dongu', 'Zirve ve Zorluk Döngüleriyle İlişkisi'],
   ['genel-yorum', 'Dönüşüm Yılının Genel Yorumu'],
   ['rehber', 'Dönüşüm Yılının Rehber Mesajı'],
 ] as const;
@@ -139,7 +139,10 @@ export function yearReading(ctx: Ctx, ty: TransformationYear, currentYear: numbe
   const lpPara = ctx.lp > 9
     ? [fill(C.yasamYolu.usta, v)]
     : [fill(pick((ctx.lp === ty.number ? C.yasamYolu.ayni : C.yasamYolu.farkli) as string[], s('lp')), v)];
-  const general = (C.yilGenel as string[]).map((p) => fill(p, v));
+  // Denetim 06.12.2026-2 (bulgu 3): kişisel yıl ve zirve paragrafında iki dal birden yazılmaz; hesaplanan eşleşmeye göre biri seçilir
+  const B = C.yilGenelBag as Record<'kisiselAyni' | 'kisiselFarkli' | 'zirveAyni' | 'zirveFarkli', string>;
+  const bag = { pyBag: py === ty.number ? B.kisiselAyni : B.kisiselFarkli, zirveYon: fill(per.pinnacle.value === ty.number ? B.zirveAyni : B.zirveFarkli, v) };
+  const general = (C.yilGenel as string[]).map((p) => fill(p, { ...v, ...bag }));
   const titles = BAND_TITLES[band] ?? {};
   const body: Record<string, string[]> = {
     // Ana temanın ilk iki paragrafı ana analizde; varsa üçüncüsü yılın Genel Yorumu'nu açar (§21 uzunluk dengesi; metin tekrar etmez).
@@ -149,7 +152,8 @@ export function yearReading(ctx: Ctx, ty: TransformationYear, currentYear: numbe
     icsel: [alt(e.icsel, V?.icsel)], guclu: [alt(e.guclu, V?.guclu)], golge: [alt(e.golge, V?.golge)], gelisim: [alt(e.gelisim, V?.gelisim)],
     'yasam-yolu': lpPara,
     'kisisel-yil': [fill(py === ty.number ? C.kisiselYil.ayni : C.kisiselYil.farkli, v)],
-    dongu: [fill(C.dongu.metin, v)],
+    // Denetim 06.12.2026 (bulgu 8): yılın sayısı zirve sayısıyla aynıysa tema öbeği kendine eklenmez
+    dongu: [fill(C.dongu.metin, { ...v, zirveBag: fill(ty.number === per.pinnacle.value ? C.dongu.bagAyni : C.dongu.bagFarkli, v) })],
     'genel-yorum': [...(occ === 0 || !V ? e.anaTema.slice(2) : []), ...general],
     rehber: [pick(e.rehber, s('rehber'))],
   };
@@ -179,14 +183,24 @@ export function transformationOverview(ctx: Ctx, currentYear: number, name: Pars
     period: (y.year < currentYear ? 'gecmis' : y.year > currentYear ? 'gelecek' : 'simdi') as Period, band: ageBand(y.age),
   }));
 
+  const join = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ve ${xs.at(-1)}`);
+  // Tema öbekleri kendi içinde virgül ve "ve" taşır; öbekler noktalı virgülle ayrılır (denetim #21: okunabilirlik).
+  const joinP = (xs: string[]) => xs.join('; ');
+
   // Tekrarlanan sayılar (§24)
   const repeated = rep.numbers.filter((x) => x.count > 1);
   const tekrar: string[] = [fill(C.tekrar.giris, { toplam: r.years.length })];
+  // Denetim 06.12.2026 (bulgu 7): eşit sıklıkta birden fazla sayı varsa keyfi biri "en sık" seçilmez; hepsi anılır. "En sık iki
+  // sayı" cümleleri (ikili, yoğunluk) yalnız ilk iki sıra eşitlikle bozulmuyorsa yazılır.
+  const topTied = repeated.filter((x) => x.count === repeated[0]?.count);
+  const topTwo = repeated.length >= 2 && (topTied.length === 2 || (topTied.length === 1 && repeated[2]?.count !== repeated[1]!.count));
   if (repeated[0]) {
     const a = repeated[0];
-    tekrar.push(fill(C.tekrar.enSik, { n: a.number, kez: a.count, temaOzu: T(a.number).tema, katki: T(a.number).katki }));
+    if (topTied.length === 1) tekrar.push(fill(C.tekrar.enSik, { n: a.number, kez: a.count, temaOzu: T(a.number).tema, katki: T(a.number).katki }));
+    else tekrar.push(fill(C.tekrar.esit, { liste: join(topTied.map((x) => String(x.number))), kez: a.count, temalar: joinP(topTied.map((x) => T(x.number).tema)) }));
     const b = repeated[1];
-    if (b) tekrar.push(fill(C.tekrar.ikili, { a: a.number, b: b.number, akez: a.count, bkez: b.count, aTema: T(a.number).tema, bTema: T(b.number).tema, aKatki: T(a.number).katki, bKatki: T(b.number).katki, aDenge: T(a.number).denge, bDenge: T(b.number).denge }));
+    // Denetim 06.12.2026-2 (bulgu 7): eşit sıklıkta "her biri N kez" zaten yazıldığı için sayılar ikinci kez verilmez
+    if (b && topTwo) tekrar.push(fill(C.tekrar.ikili, { a: a.number, b: b.number, kezler: a.count === b.count ? '' : ` (${a.count} ve ${b.count} kez)`, aTema: T(a.number).tema, bTema: T(b.number).tema, aKatki: T(a.number).katki, bKatki: T(b.number).katki, aDenge: T(a.number).denge, bDenge: T(b.number).denge }));
   }
   const evreAd = C.evreAd as Record<AgeBand, string>;
   for (const x of repeated.slice(0, 4)) {
@@ -198,7 +212,7 @@ export function transformationOverview(ctx: Ctx, currentYear: number, name: Pars
     const ys = r.years.filter((y) => y.number === repeated[0]!.number);
     tekrar.push(fill(C.tekrar.ilkSon, { n: repeated[0].number, ilk: ys[0]!.year, ilkYas: ys[0]!.age, son: ys.at(-1)!.year, sonYas: ys.at(-1)!.age, temaOzu: T(repeated[0].number).tema }));
   }
-  if (repeated.length >= 2) tekrar.push(fill(C.tekrar.yogunluk, { toplam: r.years.length, ikiliSayi: repeated[0]!.count + repeated[1]!.count }));
+  if (topTwo) tekrar.push(fill(C.tekrar.yogunluk, { toplam: r.years.length, ikiliSayi: repeated[0]!.count + repeated[1]!.count }));
   const tr = rep.transitions.find((x) => x.count > 1);
   if (tr) {
     const [p, q] = tr.pair.split('-').map(Number) as [number, number];
@@ -228,9 +242,6 @@ export function transformationOverview(ctx: Ctx, currentYear: number, name: Pars
 
   // Bütün yaşamın Genel Yorumu (§26–§27)
   const top = rep.numbers.slice(0, Math.min(3, rep.numbers.length)).map((x) => x.number);
-  const join = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ve ${xs.at(-1)}`);
-  // Tema öbekleri kendi içinde virgül ve "ve" taşır; öbekler noktalı virgülle ayrılır (denetim #21: okunabilirlik).
-  const joinP = (xs: string[]) => xs.join('; ');
   const core = coreNumbers(ctx.birth, name);
   const coreText = name
     ? join(core.filter((k) => k.key !== 'yasam-yolu').map((k) => `${k.label.toLocaleLowerCase('tr-TR')} sayınız ${k.result.value}`).concat([`olgunluk sayınız ${maturity(ctx.birth, name).value}`]))
@@ -246,14 +257,15 @@ export function transformationOverview(ctx: Ctx, currentYear: number, name: Pars
     genel.push({ id: `evre-${b}`, baslik: bandTitles[b], paragraflar: [fill(C.genel.evre[b], { liste: ys.map((y) => `${y.year} (${y.number})`).join(', '), temalar: joinP(nums.map((n) => T(n).tema)) })] });
   }
   // Aynı ekrandaki "Tekrarlanan dönüşüm sayıları" paragrafları burada yinelenmez (denetim #21); yalnız kısa özet.
-  const repTop = repeated.slice(0, 3);
+  // Üçüncü sıradaki sayıyla eşit sıklıkta olanlar da anılır (eşitlikte keyfi seçim yok)
+  const repTop = repeated.filter((x, i) => i < 3 || x.count === repeated[2]?.count);
   genel.push({ id: 'tekrar', baslik: 'Tekrarlanan gelişim temaları', paragraflar: repTop.length
     ? [fill(C.genel.tekrarOzet, { liste: join(repTop.map((x) => `${x.number} (${x.count} kez)`)), temalar: joinP(repTop.map((x) => T(x.number).tema)) }), fill(C.genel.tekrarYasamYolu, v)]
     : [C.genel.tekrarOzetYok] });
   const coreList = [...core.map((k) => ({ label: k.label.toLocaleLowerCase('tr-TR'), value: k.result.value })), ...(name ? [{ label: 'olgunluk', value: maturity(ctx.birth, name).value }] : [])];
   genel.push({ id: 'cekirdek', baslik: 'Çekirdek sayılar', paragraflar: [fill(C.genel.cekirdek, { ...v, liste: coreList.map((k) => `${k.label} ${k.value} (${T(k.value).tema})`).join('; ') })] });
   const active = activePeriod(ctx, currentYear - ctx.birth.year);
-  genel.push({ id: 'donguler', baslik: 'Zirve ve mücadele dönemleri', paragraflar: [fill(C.genel.donguler, { zirveler: ctx.cycles.periods.map((p) => p.pinnacle.value).join(', '), zorluklar: ctx.cycles.periods.map((p) => p.challenge.value).join(', '), aktif: active.index }),
+  genel.push({ id: 'donguler', baslik: 'Zirve ve zorluk dönemleri', paragraflar: [fill(C.genel.donguler, { zirveler: ctx.cycles.periods.map((p) => p.pinnacle.value).join(', '), zorluklar: ctx.cycles.periods.map((p) => p.challenge.value).join(', '), aktif: active.index }),
     fill(C.genel.kisisel, { py: pyNow, pyTema: T(pyNow).tema })] });
   genel.push({ id: 'kariyer', baslik: 'Kariyer ve mesleki gelişim', paragraflar: [fill(C.genel.kariyer, v)] });
   genel.push({ id: 'finans', baslik: 'Finans ve maddi kararlar', paragraflar: [fill(C.genel.finans, v)] });
@@ -265,8 +277,13 @@ export function transformationOverview(ctx: Ctx, currentYear: number, name: Pars
   const future = r.years.filter((y) => y.year > currentYear);
   genel.push({ id: 'gelecek', baslik: 'Gelecek dönüşüm dönemleri', paragraflar: [future.length ? fill(C.genel.gelecek, { liste: future.slice(0, 6).map((y) => `${y.year} (${y.number})`).join(', '), temalar: joinP([...new Set(future.slice(0, 6).map((y) => y.number))].map((n) => T(n).tema)) }) : C.genel.gelecekYok] });
   if (c.next) genel.push({ id: 'sonraki', baslik: 'Bir sonraki dönüşüm yılına ilişkin rehberlik', paragraflar: [fill(C.genel.sonraki, { yil: c.next.year, yas: c.next.age, n: c.next.number, temaOzu: T(c.next.number).tema, kalan: c.yearsUntilNext!, lpTema: lpT.tema, katki: T(c.next.number).katki })] });
-  const masters = core.filter((k) => k.result.master).map((k) => `${k.label} ${k.result.value}/${reduce(k.result.value, false)}`);
-  const karmic = core.filter((k) => k.result.karmic).map((k) => `${k.label} ${k.result.karmic}/${reduce(k.result.karmic!, false)}`);
+  // Denetim 06.12.2026 (bulgu 5): aynı usta/karmik sayı birden fazla çekirdek sayıda çıkarsa bir kez yazılır, kaynaklar birlikte anılır
+  const grouped = (xs: Array<{ label: string; n: number }>) => [...new Set(xs.map((x) => x.n))].map((n) => {
+    const labels = xs.filter((x) => x.n === n).map((x, i) => (i === 0 ? x.label : x.label.toLocaleLowerCase('tr-TR')));
+    return `${join(labels)} ${n}/${reduce(n, false)}`;
+  });
+  const masters = grouped(core.filter((k) => k.result.master).map((k) => ({ label: k.label, n: k.result.value })));
+  const karmic = grouped(core.filter((k) => k.result.karmic).map((k) => ({ label: k.label, n: k.result.karmic! })));
   const extras = [...(masters.length ? [fill(C.genel.usta, { liste: masters.join(', ') })] : []), ...(karmic.length ? [fill(C.genel.karmik, { liste: karmic.join(', ') })] : [])];
   if (extras.length) genel.push({ id: 'usta-karmik', baslik: 'Usta ve karmik göstergeler', paragraflar: extras });
   genel.push({ id: 'rehber', baslik: 'Yaşamın rehber mesajı', paragraflar: [fill(C.genel.kapanis, v)] });

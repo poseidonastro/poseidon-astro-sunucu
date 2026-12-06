@@ -21,7 +21,8 @@
  *   Çizgiler (pisagor-2): üç rakamın üçü de varsa "dolu", üçü de yoksa "boş" çizgi; satırlar 1-2-3, 4-5-6, 7-8-9, sütunlar 1-4-7,
  *   2-5-8, 3-6-9, çaprazlar 1-5-9, 3-5-7. Pisagor doğum tablosu geleneğinde tablo farklı yönde çizilse de çizgi kümesi aynıdır.
  *   Kısmi çizgilere ve başka kombinasyonlara anlam verilmez.
- * - Olgunluk (pisagor-2): yaşam yolu + ifade sayısı (ikisi de indirgenmiş değerleriyle), toplam indirgenir (usta korunur).
+ * - Olgunluk (pisagor-2): yaşam yolu + ifade sayısı (ikisi de son, indirgenmiş değerleriyle; bu değerlerde usta sayı 11/22/33 korunur,
+ *   ör. 11 + 11 = 22), toplam indirgenir (usta korunur). Metodoloji: docs/numeroloji/metodoloji.md "Usta sayılar … olgunlukta korunur".
  * - Gizli tutku: isimde en sık geçen harf değer(ler)i (eşitlikte hepsi). Karmik dersler: isimde hiç geçmeyen 1–9 değerleri.
  * - Denge: isimdeki her kelimenin baş harf değerlerinin toplamı, tek basamağa indirgenir.
  * - Evrensel yıl: yılın rakamları toplanıp tek basamağa indirgenir; evrensel ay = evrensel yıl + takvim ayı (tek basamak).
@@ -320,7 +321,7 @@ export function matrixLines(counts: Readonly<Record<number, number>>) {
 
 // ---------- İsim ek göstergeleri (pisagor-2) ----------
 
-/** Olgunluk sayısı: yaşam yolu + ifade (indirgenmiş değerler), toplam indirgenir; usta korunur. Karmik aşama değil. */
+/** Olgunluk sayısı: yaşam yolu + ifade (son değerleri; usta sayılar korunmuş haliyle), toplam indirgenir; usta korunur. Karmik aşama değil. */
 export function maturity(birth: CivilDate, name: ParsedName): NumResult {
   const lp = lifePath(birth).value;
   const ex = expression(name).value;

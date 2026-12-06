@@ -15,7 +15,10 @@ describe('İleri analizler: Ay fazı, orta noktalar, Şans Noktası, sabit yıld
     const r = computeNatal(SIRAC);
     assert.ok(r.ok);
     const f = moonPhase(r.chart, new Date(r.chart.utc));
-    assert.equal(f.faz, 'new');
+    // 354,31°: sekizli lunasyon modelinde (0°'dan 45° dilimler; İlerletilmiş Ay ile aynı model) Balzamik Ay (315–360°).
+    assert.equal(f.faz, 'waningCrescent');
+    assert.equal(f.evre, 'balzamik');
+    assert.equal(f.ad, 'Balzamik Ay');
     assert.equal(f.buyuyen, false);
     assert.ok(Math.abs(f.elongasyon - 354.31) < 0.01);
     assert.ok(Math.abs(f.aydinlanma * 100 - 0.39109) < 0.002);

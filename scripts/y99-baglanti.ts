@@ -8,12 +8,13 @@ import { readFileSync } from 'node:fs';
 
 import { loadRuneLibrary, loadTarotLibrary } from '../src/interpretation/content/tarot.ts';
 import { analyzeQuestion } from '../src/interpretation/nlu/analyze.ts';
-import { drawCardsSeeded, interpret } from '../src/interpretation/tarot/engine.ts';
+import { drawCardsSeeded, interpretFull as interpret } from '../src/interpretation/tarot/engine.ts';
 
+// v2 sözlüğü (denetçi 66d95d9 kararı): alanı adıyla taşıyan öğeler ve yakın adları alanı anmış sayılır
 const KONU: Record<string, RegExp> = {
-  ask: /aşk|ilişki|sevgi|partner|duygusal bağ/iu, kariyer: /iş hayat|kariyer|mesle|iş ortam|iş yer|çalışma/iu, para: /maddi|para|birikim|kazanç/iu,
-  'evlilik-aile': /aile|evlilik|eşiniz/iu, 'ayrilik-barisma': /ayrılık|barışma|yakınlaşma/iu, 'kisisel-gelisim': /kişisel gelişim|iç dünya/iu,
-  egitim: /eğitim/iu, arkadaslik: /arkadaş|sosyal çevre/iu, genel: /./u,
+  ask: /aşk|ilişki|sevgi|partner|duygusal bağ/iu, kariyer: /iş hayat|kariyer|mesle|iş ortam|iş yer|çalışma|terfi|patron|yönetici|müdür|staj/iu, para: /maddi|para|birikim|kazanç|maaş|borç/iu,
+  'evlilik-aile': /aile|evlilik|eşiniz|düğün|kızınız|oğlunuz|çocuğunuz|torun|kardeşiniz/iu, 'ayrilik-barisma': /ayrılık|barışma|yakınlaşma/iu, 'kisisel-gelisim': /kişisel gelişim|iç dünya/iu,
+  egitim: /eğitim|okul|sınav|üniversite|tez|lisans/iu, arkadaslik: /arkadaş|sosyal çevre/iu, genel: /./u,
 };
 type Item = { q: string; t: string[] };
 const items = (JSON.parse(readFileSync(new URL('../content/nlu/y99-gelistirme.json', import.meta.url), 'utf8')) as { sorular: Item[] }).sorular;

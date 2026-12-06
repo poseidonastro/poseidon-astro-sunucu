@@ -129,11 +129,11 @@ function registerDivination(app: FastifyInstance, deps: AuthDeps, kind: 'tarot' 
     const [year, month, day] = rows[0]!.birth_date.split('-').map(Number) as [number, number, number];
     return soulInfo(lib, { day, month, year });
   }
-  /** Ruh ve kişilik bölümü çerçeve cümlesinden hemen sonra; yanıtta kart adları (tarih yok). */
+  /** Ruh ve kişilik bölümü kısa cevaptan (yoksa çerçeve cümlesinden) hemen sonra; yanıtta kart adları (tarih yok). */
   const withSoul = (reading: Reading, info: SoulInfo) => {
     const text = soulSection(soulTexts, info);
     const bolumler = [...reading.bolumler];
-    if (text) bolumler.splice(bolumler.findIndex((b) => b.tur === 'cerceve') + 1, 0, ...text.map((metin) => ({ tur: 'ruh' as const, metin })));
+    if (text) bolumler.splice(bolumler.findIndex((b) => b.tur === 'cevap' || b.tur === 'cerceve') + 1, 0, ...text.map((metin) => ({ tur: 'ruh' as const, metin })));
     return {
       ...reading, bolumler,
       ruhKarti: { kart: info.ruh.card.id, ad: info.ruh.card.ad, numara: info.ruh.kart },

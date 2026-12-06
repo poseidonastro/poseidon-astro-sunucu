@@ -1,7 +1,7 @@
 /** Rune okuma önizlemesi (geliştirme aracı): node --experimental-strip-types scripts/rune-preview.ts <açılım> "<soru>" id[:T] … */
 import { loadRuneLibrary } from '../src/interpretation/content/tarot.ts';
 import { analyzeQuestion } from '../src/interpretation/nlu/analyze.ts';
-import { interpret } from '../src/interpretation/tarot/engine.ts';
+import { interpretFull as interpret } from '../src/interpretation/tarot/engine.ts';
 import { wc } from '../src/interpretation/rune/reading.ts';
 
 const [spread = 'kariyer-rune-haci', q = 'Hayatımda dengeyi nasıl kurabilirim?', ...ids] = process.argv.slice(2);

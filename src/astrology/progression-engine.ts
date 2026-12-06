@@ -513,7 +513,15 @@ export function progressionAspects(natal: NatalChart, at: Date, opts: Progressio
 // ---------- İlerletilmiş Ay ----------
 export const PHASES = ['yeni-ay', 'hilal', 'ilk-dordun', 'buyuyen-siskin', 'dolunay', 'kuculen-siskin', 'son-dordun', 'balzamik'] as const;
 export type Phase = (typeof PHASES)[number];
+/**
+ * Ay fazı modeli (uygulamada TEK model; doğum Ay fazı da bunu kullanır — advanced.moonPhase, natal yorum, İlerletilmiş Ay):
+ * Rudhyar'ın sekizli lunasyon modeli, Güneş–Ay açısı 0°'dan başlayan 45°'lik dilimler (alt sınır dahil).
+ * Doğum Ay fazı astrolojide bu modelle okunur ve faz metinleri (natal-ek ayFazi, ilerletilmis-ay) bu modelin diliyle yazılmıştır.
+ * Ay Takviminin anlık evre adı (sky.moonPhaseName, ana evreler ±22,5° merkezli) gökyüzü takvimi içindir; doğum fazında kullanılmaz.
+ */
 export const phaseOf = (elongation: number): Phase => PHASES[Math.floor(norm(elongation) / 45) % 8]!;
+/** Faz adlarının tek Türkçe sözlüğü (ilerletilmis-ay.json fazAd ile aynı; test korur). */
+export const PHASE_TR: Readonly<Record<Phase, string>> = { 'yeni-ay': 'Yeni Ay', hilal: 'Büyüyen Hilal', 'ilk-dordun': 'İlk Dördün', 'buyuyen-siskin': 'Büyüyen Şişkin Ay', dolunay: 'Dolunay', 'kuculen-siskin': 'Küçülen Şişkin Ay', 'son-dordun': 'Son Dördün', balzamik: 'Balzamik Ay' };
 
 export type ProgMoon = {
   readonly boylam: number; readonly sign: Sign; readonly degreeInSign: number;

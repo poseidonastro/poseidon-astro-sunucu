@@ -22,7 +22,7 @@ const Kaliplar = z.object({
     buyukArkana: z.string(), zaman: z.string(), zamanKart: z.string(),
   }).strict(),
   gelisim: z.object({ giris: z.array(z.string()).min(1), kart: z.string() }).strict(),
-  rehberlik: z.object({ giris: z.array(z.string()).min(1), kart: z.string() }).strict(),
+  rehberlik: z.object({ giris: z.array(z.string()).min(1), kart: z.string(), ters: z.array(z.string()).min(1), duz: z.array(z.string()).min(1) }).strict(),
   atif: z.string(),
   aciklamaNotu: z.string(),
 }).strict();
@@ -54,6 +54,8 @@ export type LayerCtx = {
   readonly fill: (tpl: string, vars: Record<string, string | number>) => string;
   /** Metinle 8 kelimelik örtüşme varsa true (aynı bilgi iki kez yazılmaz). */
   readonly overlaps: (existing: string, add: string) => boolean;
+  /** Ters kartlar için uygulamanın kendi içeriğinden öneri cümlesi (rehberlik); kart metninde geçmişse null. */
+  readonly tersOneri?: ReadonlyArray<string | null>;
 };
 
 const AREA_KEY: Record<Area, 'genel' | 'ask' | 'kariyer' | 'para' | 'kisisel-gelisim'> = {
@@ -114,12 +116,12 @@ export function astrologySection(ctx: LayerCtx): string | null {
     const t = ctx.src.cards.get(c.id)?.astroloji ?? null;
     if (!t) return null;
     const ser = (SERI as readonly string[]).includes(c.takim ?? '') ? (c.takim as Seri) : null;
-    if (!ser) return t;
-    if (!seenSeries.has(ser)) { seenSeries.add(ser); return t; }
+    if (!ser) return withName(c, t);
+    if (!seenSeries.has(ser)) { seenSeries.add(ser); return withName(c, t); }
     const signs = ctx.T.seri[ser].burclar.split(/,\s*|\s+ve\s+/);
     const kept = t.split(/(?<=[.!?])\s+/).filter((x) => !signs.every((g) => x.includes(g))).join(' ');
     if (!kept) return null;
-    return kept.includes(c.ad) ? kept : `${c.ad}: ${kept}`;
+    return withName(c, kept);
   }).filter((x): x is string => !!x).slice(0, 3);
   const minor = ctx.cards.filter((c) => (SERI as readonly string[]).includes(c.takim ?? ''));
   const major = ctx.cards.filter((c) => c.arkana === 'buyuk');
@@ -147,6 +149,11 @@ export function astrologySection(ctx: LayerCtx): string | null {
   if (major.length) out.push(ctx.fill(ctx.T.astroloji.buyukArkana, { sayi: major.length }));
   return out.join(' ');
 }
+/**
+ * Kart adını anmayan kitap cümlesi kart adıyla kurulur (rakip kıyası bulgusu 06.12.2026: "Hava elementine bağlı bu kart…",
+ * "Bu kart, Merkür ile…" bölümde hangi kartın kastedildiği belli değildi). "bu kart" yalın hâldeyse ad yerine konur.
+ */
+export const withName = (c: Card, t: string): string => nameFirst(c, t);
 const SER_AD: Record<Seri, string> = { asalar: 'Asa', tilsimlar: 'Tılsım', kupalar: 'Kupa', kiliclar: 'Kılıç' };
 const serName = (s: Seri) => SER_AD[s];
 
@@ -166,23 +173,50 @@ export function developmentSection(ctx: LayerCtx): string | null {
 }
 
 /** Kartların Size Rehberliği: kartların kitaptaki tavsiyeleri (en fazla 3), özgür iradeye saygılı giriş cümlesiyle. */
-export function guidanceSection(ctx: LayerCtx): string | null {
-  const items = ctx.cards.map((c, i) => ({ c, t: ctx.reversed[i] ? null : ctx.src.cards.get(c.id)?.tavsiye ?? null })).filter((x) => x.t && !ctx.used.has(x.t)).slice(0, 3);
-  if (!items.length) return null;
-  return [ctx.pick(ctx.T.rehberlik.giris), ...items.map((x) => ctx.fill(ctx.T.rehberlik.kart, { kart: x.c.ad, metin: x.t! }))].join(' ');
+/** Kart başına öneri adayları (kitap tavsiyesi; ters kartta uygulamanın ters önerisi; yoksa anahtar niteliklerle kalıp). */
+export function guidanceItems(ctx: LayerCtx): Array<{ readonly i: number; readonly c: Card; readonly ters: boolean; readonly t: string; readonly sablon: boolean }> {
+  // Ters kart atlanmaz (rakip kıyası bulgusu: ters Yıldız öneride yoktu): kitapta ters anlam olmadığından (K96) uygulamanın kendi
+  // ters içeriğindeki öneri cümlesi kullanılır; kart metninde zaten geçiyorsa kartın ters anahtar nitelikleriyle kurulan öneri.
+  // Kitapta tavsiyesi olmayan düz kart da atlanmaz (İmparatoriçe, Dünya…): anahtar niteliklerle kurulan öneri
+  const kwT = (i: number) => {
+    const kw = ctx.keywords[i] ?? [];
+    return kw.length >= 2 ? ctx.fill(ctx.pick(ctx.reversed[i] ? ctx.T.rehberlik.ters : ctx.T.rehberlik.duz), { nit1: kw[0]!.toLocaleLowerCase('tr'), nit2: kw[1]!.toLocaleLowerCase('tr') }).replace(/^\p{Ll}/u, (ch) => ch.toLocaleUpperCase('tr')) : null;
+  };
+  // sablon: öneri kartın kendi metninden değil, anahtar nitelik şablonundan kuruldu (kısa okumada kullanılmaz; rakip kıyası 2. tur)
+  const own = (i: number, c: Card) => (ctx.reversed[i] ? ctx.tersOneri?.[i] : ctx.src.cards.get(c.id)?.tavsiye) ?? null;
+  return ctx.cards.map((c, i) => { const o = own(i, c); return { i, c, ters: !!ctx.reversed[i], t: o ?? kwT(i), sablon: !o }; })
+    .filter((x): x is { i: number; c: Card; ters: boolean; t: string; sablon: boolean } => !!x.t && !ctx.used.has(x.t));
 }
 
+/** Rehberlik bölümü: giriş + en fazla 3 kartın önerisi. */
+export function guidanceSection(ctx: LayerCtx): string | null {
+  const items = guidanceItems(ctx).slice(0, 3);
+  if (!items.length) return null;
+  return [ctx.pick(ctx.T.rehberlik.giris), ...items.map((x) => guidanceLine(ctx, x))].join(' ');
+}
+
+/** Tek kartın öneri cümlesi ("X açısından: …"). */
+export const guidanceLine = (ctx: LayerCtx, x: { readonly c: Card; readonly ters: boolean; readonly t: string }) =>
+  ctx.fill(ctx.T.rehberlik.kart, { kart: x.ters ? `Ters ${x.c.ad}` : x.c.ad, metin: x.t });
+
 /** Destekleyici ve dikkat bölümlerine eklenecek kitap notları (en fazla 3 kart, 6+ kartlık açılımda 2; tekrar yok). */
-export function supportNotes(ctx: LayerCtx, kind: 'destek' | 'dikkat', existing: string): string | null {
-  const xs = ctx.cards.map((c, i) => ({ c, t: ctx.reversed[i] ? null : ctx.src.cards.get(c.id)?.[kind] ?? null }))
-    .filter((x): x is { c: Card; t: string } => !!x.t && !ctx.used.has(x.t) && !ctx.overlaps(existing, x.t)).slice(0, ctx.cards.length >= 6 ? 2 : 3);
-  if (!xs.length) return null;
-  // Birden çok kartın notu yan yana: "bu kart" yerine kartın adı (hangi kartın kastedildiği belli olsun); ikinci ve sonraki notta
-  // "Destekleyici yönleriyle" açılışı tekrarlanmaz (bağımsız okuma bulgusu D2, 28.11.2026).
-  return xs.map(({ c, t }, k) => {
-    let s = t.replace(/^Bu kartın /u, `${c.ad} kartının `).replace(/^Destekleyici yönleriyle bu kart([;,])/u, `Destekleyici yönleriyle ${c.ad}$1`);
-    if (k > 0) s = s.replace(/^Destekleyici yönleriyle (?=\p{Lu})/u, '');
-    // Birden çok not varsa kartın adını anmayan notun başına kart adı (ör. "Kartta görülen asa…" hangi kart?)
-    return xs.length > 1 && !s.includes(c.ad) ? `${c.ad}: ${s}` : s;
-  }).join(' ');
+export function supportNotes(ctx: LayerCtx, kind: 'destek' | 'dikkat', existing: string): Array<{ readonly i: number; readonly raw: string; readonly named: string }> {
+  const xs = ctx.cards.map((c, i) => ({ c, i, t: ctx.reversed[i] ? null : ctx.src.cards.get(c.id)?.[kind] ?? null }))
+    .filter((x): x is { c: Card; i: number; t: string } => !!x.t && !ctx.used.has(x.t) && !ctx.overlaps(existing, x.t)).slice(0, ctx.cards.length >= 6 ? 2 : 3);
+  // Not iki biçimde döner (rakip kıyası bulgusu 06.12.2026: Kılıç Kralı'nın gölgesi Güç (ters) paragrafının ardındaydı):
+  // raw → aynı kartın bölüm paragrafına eklenir; named → kartın paragrafı yoksa ilk cümlesinde kart adı olan ayrı paragraf.
+  return xs.map(({ c, i, t }) => {
+    const raw = t.replace(/^Destekleyici yönleriyle bu kart([;,])\s*/u, '').replace(/^Destekleyici yönleriyle (?=\p{Lu})/u, '');
+    return { i, raw: upper1(raw), named: nameFirst(c, upper1(raw)) };
+  });
+}
+const upper1 = (t: string) => t.charAt(0).toLocaleUpperCase('tr') + t.slice(1);
+/** İlk cümlesinde kart adı geçen biçim: "Bu kartın …" → "X kartının …", "… bu kart …" → "… X …", yoksa "X: …". */
+function nameFirst(c: Card, t: string): string {
+  const [first = t, ...rest] = t.split(/(?<=[.!?])\s+/);
+  if (first.includes(c.ad)) return t;
+  if (/^Bu kartın /u.test(first)) return t.replace(/^Bu kartın /u, `${c.ad} kartının `);
+  const re = /(^|[\s,;:])([Bb]u kart)(?=[\s,;:.])/u;
+  if (re.test(first)) return [first.replace(re, (_m, p: string) => `${p}${c.ad}`), ...rest].join(' ');
+  return `${c.ad}: ${t}`;
 }

@@ -222,6 +222,45 @@ export function transitPass(body: Body, targetLon: number, angle: number, at: Da
   };
 }
 
+/** Bir anın geçiş içindeki yeri: o anı içeren orb içi dönem ve kesinleşmelerin bu döneme göre dağılımı. */
+export type PassPosition = {
+  /** Anı içeren (ya da ona en yakın) orb içi dönem; dönem bilgisi yoksa null. */
+  readonly donem: { readonly giris: string; readonly cikis: string } | null;
+  /** Bu dönemde andan önceki / sonraki kesinleşmeler (ms). Dönem yoksa geçişin bütün kesinleşmeleri. */
+  readonly gecmis: readonly number[];
+  readonly ileride: readonly number[];
+  /** Önceki / sonraki orb içi dönemlerdeki kesinleşmeler (aradaki aralıkta orb dışına çıkılır). */
+  readonly onceki: readonly number[];
+  readonly sonraki: readonly number[];
+  /** Sonraki kesinleşmenin bulunduğu orb içi dönem (yoksa null). */
+  readonly sonrakiDonem: { readonly giris: string; readonly cikis: string } | null;
+};
+
+/**
+ * Geçişte "yaklaşan / kesinleşmeler arası" gibi evreler `kesinler`in tamamına göre değil, anı içeren kesintisiz orb içi
+ * döneme göre belirlenir (burç denetimi 2, 06.12.2026): `transitPass` aynı geri hareket döngüsündeki tam anları tek
+ * geçiş sayar; Jüpiter'in orbu dönemler arasında aylarca sınırın dışına çıkabilir. Ör. orb Kasım–Ocak arasında
+ * daralıp açılıyor, kesinleşme ise ancak Temmuz'daki ikinci dönemde: bu durumda bu dönemde ileride kesinleşme yoktur.
+ * Konum hesabı değişmez; yalnız `transitPass` çıktısı (kesinler, donemler) sınıflandırılır.
+ */
+export function passPosition(pass: TransitPass, ms: number): PassPosition {
+  const ex = pass.kesinler.map((k) => Date.parse(k.at));
+  const ds = pass.donemler.map((d) => ({ d, a: Date.parse(d.giris), b: Date.parse(d.cikis) }));
+  if (!ds.length) return { donem: null, gecmis: ex.filter((x) => x < ms), ileride: ex.filter((x) => x > ms), onceki: [], sonraki: [], sonrakiDonem: null };
+  const dist = (x: { a: number; b: number }) => (ms < x.a ? x.a - ms : ms > x.b ? ms - x.b : 0);
+  const cur = ds.reduce((best, x) => (dist(x) < dist(best) ? x : best), ds[0]!);
+  const sonraki = ex.filter((x) => x > cur.b);
+  const next = sonraki.length ? ds.find((x) => x.a <= sonraki[0]! && sonraki[0]! <= x.b) : undefined;
+  return {
+    donem: cur.d,
+    gecmis: ex.filter((x) => x >= cur.a && x <= cur.b && x < ms),
+    ileride: ex.filter((x) => x >= cur.a && x <= cur.b && x > ms),
+    onceki: ex.filter((x) => x < cur.a),
+    sonraki,
+    sonrakiDonem: next?.d ?? null,
+  };
+}
+
 function importance(a: { transiting: string; natal: string; type: string; orb: number }, ruler: string | null, pass: TransitPass | null, yaklasik = false): Importance {
   const gerekce: string[] = [];
   const wt = W_TRANSIT[a.transiting] ?? 1;

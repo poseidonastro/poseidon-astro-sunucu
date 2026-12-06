@@ -38,7 +38,7 @@ describe('ana öğe ve soru bağlantısı (Y99-A)', () => {
     };
     assert.match(link('Motosikletimi satsam mı?'), /motosikletinizi satma düşünceniz/u);
     assert.match(link('Ailemden maddi destek istemeli miyim?'), /ailenizle ilişkiniz ve maddi durumunuz/u);
-    assert.match(link('Patronum maaşıma zam yapar mı?'), /iş ortamınızdaki ilişkiler ve maddi durumunuz/u);
+    assert.match(link('Patronum maaşıma zam yapar mı?'), /patronunuzla ilişkiniz ve maddi durumunuz/u);
     assert.match(link('Kariyerim için başka şehre taşınırsam ilişkim biter mi?'), /iş hayatınız ile aşk hayatınız/u);
     assert.doesNotMatch(link('Motosikletimi satsam mı?'), /motosikletimi|satsam/u);
   });

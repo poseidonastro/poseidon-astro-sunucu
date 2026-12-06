@@ -334,6 +334,60 @@ describe('Türkçe soru analizi · davranış', () => {
     assert.deepEqual(analyzeQuestion(q), a);
   });
 
+  it('yazım düzeltmesi gerçek sözcüğü başka konuya çevirmez ("oluyor" ≠ "özlüyor"; denetçi bulgusu 06.12.2026)', () => {
+    const konular = (q: string) => analyzeQuestion(q).topics.map((t) => t.topic);
+    for (const q of ['Genel olarak hayatımda neler oluyor?', 'Hayatımda neler oluyor?', 'Neler oluyor?', 'Beni anlıyor mu?', 'Hayatım nasıl gidiyor?',
+      'Bu aralar neler olacak?', 'Önümde ne var?', 'Önümüzdeki günlerde beni neler bekliyor?', 'Genel olarak bu dönem nasıl?']) {
+      assert.deepEqual(konular(q), ['genel'], q);
+    }
+    assert.ok(konular('Hayalimdeki işi bulacak mıyım?').includes('kariyer'));
+    assert.deepEqual(konular('Onu özlüyor mu?'), ['ayrilik-barisma']);
+    assert.ok(konular('Eski sevgilim beni ozluyo mu?').includes('ayrilik-barisma'));
+  });
+
+  it('yer / kurum + ayrılmak ya da terk etmek ilişki ayrılığı sayılmaz; karar türü korunur (denetçi 50b921b)', () => {
+    const konular = (q: string) => analyzeQuestion(q).topics.map((t) => t.topic);
+    for (const [q, k] of [['İşten ayrılmalı mıyım?', 'kariyer'], ['Şirketten ayrılsam mı?', 'kariyer'], ['İşimi terk etmeli miyim?', 'kariyer'],
+      ['Okuldan ayrılmalı mıyım?', 'kisisel-gelisim'], ['Okulu terk etsem mi?', 'kisisel-gelisim']] as const) {
+      const a = analyzeQuestion(q);
+      assert.equal(a.topics[0]?.topic, k, q);
+      assert.ok(!konular(q).includes('ayrilik-barisma'), `${q}: ${konular(q).join(',')}`);
+      assert.equal(a.type, 'karar', q);
+    }
+    // İlişki ayrılığı etkilenmez
+    for (const q of ['Sevgilimden ayrılmalı mıyım?', 'Ayrılmalı mıyım?', 'Eşimden ayrılmalı mıyım?', 'Onu terk etmeli miyim?', 'Beni terk eder mi?']) {
+      assert.ok(konular(q).includes('ayrilik-barisma'), q);
+    }
+  });
+
+  it('dolaylı anlatımlar "genel"e düşmez; zayıf sinyal güçlü konuyu ezmez (denetçi 6660665, kısa okuma soru sadakati)', () => {
+    const ilk = (q: string) => analyzeQuestion(q).topics[0]?.topic;
+    const konular = (q: string) => analyzeQuestion(q).topics.map((t) => t.topic);
+    for (const q of ['Onunla bir geleceğimiz var mı?', 'Bana mesaj atar mı?', 'Onun bana karşı hisleri ne?', 'Aramızdaki çekim karşılıklı mı?',
+      'Kalbimi kime açmalıyım?', 'Onunla konuşmalı mıyım?', 'Hayatıma biri girecek mi?', 'Ondan haber alacak mıyım?', 'O benim hakkımda ne hissediyor?',
+      'Ondan bir adım beklemeli miyim?', 'İlgilendiğim kişi beni fark ediyor mu?', 'Duygularım karşılıklı mı?']) {
+      assert.equal(ilk(q), 'ask', q);
+    }
+    for (const q of ['Değişmek istiyorum, nereden başlamalıyım?', 'Neden hiçbir şeyden zevk almıyorum?', 'Hayattan keyif almayı nasıl öğrenirim?', 'Kendi hislerimi nasıl anlarım?']) {
+      assert.equal(ilk(q), 'kisisel-gelisim', q);
+    }
+    for (const q of ['Başvurduğum yerden dönüş olacak mı?', 'Başvurularımdan olumlu dönüş alır mıyım?']) assert.equal(ilk(q), 'kariyer', q);
+    // Denetçi ca703f1: kendine dönük genel anlatımlar, iş ortamı sözcükleri, dolaylı aşk
+    for (const q of ['Ne istediğimi bilmiyorum, ne yapmalıyım?', 'Hayatımın anlamını bulabilecek miyim?', 'Neden hep ben üzülüyorum?', 'Hayatımda ne değişmeli?',
+      'Neden hep aynı hataları yapıyorum?', 'Hayatımda neyi bırakmalıyım?', 'Neden kimseye güvenemiyorum?', 'Kendimi nasıl affederim?']) assert.equal(ilk(q), 'kisisel-gelisim', q);
+    for (const q of ['Ekip arkadaşlarım beni destekliyor mu?', 'Sunumum iyi geçecek mi?', 'Müşterilerim artacak mı?', 'Yöneticimle aram nasıl?']) assert.equal(ilk(q), 'kariyer', q);
+    for (const q of ['Onu kaybetmekten korkuyorum, ne yapmalıyım?', 'Aramız neden soğudu?', 'Beni seven biri var mı?', 'Kalbim ne diyor?']) assert.equal(ilk(q), 'ask', q);
+    assert.ok(!konular('Müşteri hizmetleri paramı iade eder mi?').includes('kariyer'));
+    // Zayıf aşk sinyali, aile ya da iş konusu varken ikinci konu olarak eklenmez
+    assert.deepEqual(konular('Annem beni arar mı?'), ['evlilik-aile']);
+    assert.deepEqual(konular('Kardeşimin hisleri ne?'), ['evlilik-aile']);
+    assert.deepEqual(konular('Babamın hisleri ne?'), ['evlilik-aile']);
+    assert.deepEqual(konular('Patronum benim hakkımda ne düşünüyor?'), ['kariyer']);
+    // "Bana bir mesaj var mı?" genel kalır; "mesaj atmak" aşk sinyalidir
+    assert.deepEqual(konular('Bana bir mesaj var mı?'), ['genel']);
+    assert.deepEqual(konular('Hayatımda neler değişecek?'), ['genel']);
+  });
+
   it('hız: 1000 soru 1 saniyenin altında', () => {
     const qs = load('test-sorulari.json').map((x) => x.q);
     const t = performance.now();

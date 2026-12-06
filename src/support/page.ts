@@ -322,7 +322,7 @@ ${faqHtml()}
         ${int('/hesap-silme', 'Hesap ve Veri Silme', 'Hesap silme sayfası', 'trash')}
         ${int('/on-bilgilendirme', 'Satıcı ve Hizmet Sağlayıcı Bilgileri', 'Ön Bilgilendirme Formu 1. madde', 'user')}
       </div>
-      <p class="meta">Çerezler: Web sitesi ve uygulama çerez, reklam ya da izleme (analiz) aracı kullanmaz; bu nedenle ayrı bir çerez politikası bulunmamaktadır.</p>
+      <p class="meta">Çerezler: Web sitesi ve uygulama çerez, reklam ya da izleme (analiz) aracı kullanmaz; bu nedenle ayrı bir çerez politikası bulunmamaktadır. Giriş yaptığınızda yalnız hizmetin çalışması için zorunlu olan oturum anahtarı cihazınızda saklanır; web sitesinde &quot;Beni hatırla&quot; seçilmezse tarayıcı sekmesi kapanınca silinir, seçilirse en çok 90 gün saklanır; sonra yeniden kod istenir.</p>
       <h3 class="sub-h" id="acik-kaynak">Açık Kaynak Lisansları ve Yasal Atıflar</h3>
       <p class="meta">Gezegen konumları Swiss Ephemeris (© Astrodienst AG) ile hesaplanır. Kütüphane GNU AGPL-3.0 lisansıyla kullanıldığından sunucu kaynak kodu lisans gereği herkese açıktır: <a href="/kaynak-kodu">Kaynak kodu bildirimi</a>. Sitede kullanılan Cinzel, Cormorant Garamond ve Inter yazı tipleri SIL Open Font License 1.1 ile lisanslıdır.</p>
     </section>

@@ -16,7 +16,7 @@ import {
   requestEmailCode,
   verifyEmailCode,
 } from './email-codes.ts';
-import { createSession, resolveSession, revokeSession } from './sessions.ts';
+import { createSession, resolveSession, revokeAllSessions, revokeSession } from './sessions.ts';
 import { findExistingUserByEmail, findOrCreateUser } from './users.ts';
 
 const SECRET = 'test-secret-en-az-otuz-iki-karakter-uzunlugunda';
@@ -58,6 +58,80 @@ describe('kimlik doğrulama (alan katmanı)', () => {
       const token2 = await createSession(db, u.userId, T0, 30);
       await db.query('update users set deleted_at = $2 where id = $1', [u.userId, T0]);
       assert.equal(await resolveSession(db, token2, plus(MIN)), null);
+    });
+
+    // "Beni hatırla" (06.12.2026): kayan oturum, en çok günde bir yazma; sabit oturum uzamaz; tüm cihazlardan çıkış.
+    const DAY = 24 * 60 * MIN;
+    const expiresOf = async (userId: string) =>
+      new Date((await db.query<{ expires_at: Date | string }>('select expires_at from sessions where user_id = $1 order by id desc limit 1', [userId])).rows[0]!.expires_at).getTime();
+
+    it('kayan oturum kullanıldıkça uzar; bitiş en çok günde bir yazılır; açılıştan 90 günü hiçbir zaman aşmaz', async () => {
+      const u = await findOrCreateUser(db, { provider: 'email', subject: 'k@y.co', email: 'k@y.co', emailVerified: true });
+      const token = await createSession(db, u.userId, T0, 30, { sliding: true });
+      assert.equal(await expiresOf(u.userId), T0.getTime() + 30 * DAY);
+
+      // 1 günden az sonra: geçerli, ama bitiş yazılmaz
+      assert.ok(await resolveSession(db, token, plus(23 * 60 * MIN)));
+      assert.equal(await expiresOf(u.userId), T0.getTime() + 30 * DAY);
+      // 1 gün sonra: bitiş "şimdi + 30 gün" olur
+      assert.ok(await resolveSession(db, token, plus(DAY)));
+      assert.equal(await expiresOf(u.userId), T0.getTime() + 31 * DAY);
+      // aynı gün içinde yeniden kullanım: yazma yok
+      assert.ok(await resolveSession(db, token, plus(DAY + 12 * 60 * MIN)));
+      assert.equal(await expiresOf(u.userId), T0.getTime() + 31 * DAY);
+
+      // Düzenli kullanımda uzar, ama mutlak sınırı (açılış + 90 gün) aşmaz (kullanıcı kararı 06.12.2026)
+      assert.ok(await resolveSession(db, token, plus(25 * DAY)));
+      assert.ok(await resolveSession(db, token, plus(50 * DAY)));
+      assert.ok(await resolveSession(db, token, plus(75 * DAY)));
+      assert.equal(await expiresOf(u.userId), T0.getTime() + 90 * DAY);
+      assert.ok(await resolveSession(db, token, plus(89 * DAY)), '89. gün geçerli');
+      assert.equal(await expiresOf(u.userId), T0.getTime() + 90 * DAY);
+      assert.equal(await resolveSession(db, token, plus(91 * DAY)), null, '91. gün reddedilir');
+    });
+
+    it('uzun pencere verilse de oturum açılıştan 90 gün sonra reddedilir', async () => {
+      const u = await findOrCreateUser(db, { provider: 'email', subject: 'm@y.co', email: 'm@y.co', emailVerified: true });
+      const token = await createSession(db, u.userId, T0, 180, { sliding: true });
+      assert.equal(await expiresOf(u.userId), T0.getTime() + 90 * DAY);
+      assert.ok(await resolveSession(db, token, plus(89 * DAY)));
+      assert.equal(await resolveSession(db, token, plus(91 * DAY)), null);
+      // Sınır parametreyle değiştirilebilir (SESSION_MAX_DAYS)
+      const t2 = await createSession(db, u.userId, T0, 180, { sliding: true, maxDays: 120 });
+      assert.ok(await resolveSession(db, t2, plus(100 * DAY), 120));
+      assert.equal(await resolveSession(db, t2, plus(100 * DAY), 90), null);
+    });
+
+    it('sabit oturum kullanılınca uzamaz; süresi dolunca reddedilir', async () => {
+      const u = await findOrCreateUser(db, { provider: 'email', subject: 's@b.co', email: 's@b.co', emailVerified: true });
+      const token = await createSession(db, u.userId, T0, 30);
+      assert.ok(await resolveSession(db, token, plus(10 * DAY)));
+      assert.equal(await expiresOf(u.userId), T0.getTime() + 30 * DAY);
+      assert.ok(await resolveSession(db, token, plus(30 * DAY - MIN)));
+      assert.equal(await resolveSession(db, token, plus(30 * DAY)), null);
+    });
+
+    it('çıkış yapılmış kayan oturum uzatılmaz ve reddedilir', async () => {
+      const u = await findOrCreateUser(db, { provider: 'email', subject: 'r@b.co', email: 'r@b.co', emailVerified: true });
+      const token = await createSession(db, u.userId, T0, 180, { sliding: true });
+      await revokeSession(db, token, plus(MIN));
+      assert.equal(await resolveSession(db, token, plus(2 * DAY)), null);
+      assert.equal(await expiresOf(u.userId), T0.getTime() + 90 * DAY);
+    });
+
+    it('tüm cihazlardan çıkış yalnız o kullanıcının bütün oturumlarını iptal eder', async () => {
+      const a = await findOrCreateUser(db, { provider: 'email', subject: 'a@c.co', email: 'a@c.co', emailVerified: true });
+      const b = await findOrCreateUser(db, { provider: 'email', subject: 'b@c.co', email: 'b@c.co', emailVerified: true });
+      const tokensA = [
+        await createSession(db, a.userId, T0, 30),
+        await createSession(db, a.userId, T0, 180, { sliding: true }),
+        await createSession(db, a.userId, T0, 30, { sliding: true }),
+      ];
+      const tokenB = await createSession(db, b.userId, T0, 30);
+      assert.equal(await revokeAllSessions(db, a.userId, plus(MIN)), 3);
+      for (const t of tokensA) assert.equal(await resolveSession(db, t, plus(2 * MIN)), null);
+      assert.equal((await resolveSession(db, tokenB, plus(2 * MIN)))?.publicId, b.publicId);
+      assert.equal(await revokeAllSessions(db, a.userId, plus(3 * MIN)), 0);
     });
 
     it('biçimi bozuk anahtarı veritabanına sormadan reddeder', async () => {

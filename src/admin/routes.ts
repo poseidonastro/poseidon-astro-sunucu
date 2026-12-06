@@ -81,7 +81,7 @@ export async function buildSummary(deps: Pick<AuthDeps, 'db'>, now: Date): Promi
 
   const [u] = await q<{ toplam: unknown; silinen: unknown; bugun: unknown; yeni7: unknown; aktifBugun: unknown; aktif7: unknown; aktif30: unknown }>(
     `select count(*) filter (where deleted_at is null) as toplam,
-            count(*) filter (where deleted_at is not null) as silinen,
+            (select count(*) from deletion_log where scope = 'account') as silinen, -- hesaplar kalıcı silinir; sayı silme kaydından
             count(*) filter (where deleted_at is null and (created_at at time zone 'Europe/Istanbul')::date = ($1::timestamptz at time zone 'Europe/Istanbul')::date) as bugun,
             count(*) filter (where deleted_at is null and created_at > $1::timestamptz - interval '7 days') as yeni7,
             count(*) filter (where deleted_at is null and (last_activity_at at time zone 'Europe/Istanbul')::date = ($1::timestamptz at time zone 'Europe/Istanbul')::date) as "aktifBugun",

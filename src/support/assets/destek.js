@@ -13,9 +13,12 @@
   var PLATFORM = { web: 'Web sitesi', ios: 'iOS', android: 'Android' };
   var openedAt = Date.now();
 
-  // Web sitesindeki oturum (aynı sekmede sessionStorage; telefon uygulamasının web sürümüyle aynı anahtar)
+  // Web sitesindeki oturum (telefon uygulamasının web sürümüyle aynı anahtar): sekmeye özel sessionStorage, "Beni hatırla"
+  // seçildiyse localStorage (mobile/src/auth/token-store.ts)
   var token = null;
+  // İki depo ayrı okunur: biri hata atarsa (gizli pencere, engelli depolama) diğeri yine denenir (denetçi e821c92)
   try { token = window.sessionStorage.getItem('poseidon.session'); } catch (e) { token = null; }
+  if (!token) { try { token = window.localStorage.getItem('poseidon.session'); } catch (e) { token = null; } }
 
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   function fmt(iso) { try { return new Date(iso).toLocaleString('tr-TR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Istanbul' }); } catch (e) { return iso; } }

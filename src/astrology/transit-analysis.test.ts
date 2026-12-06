@@ -10,7 +10,7 @@ import type { Db } from '../db/types.ts';
 import { bodyPosition, initEphemeris, type Body } from '../ephemeris/swiss.ts';
 import { separation } from './aspects.ts';
 import { computeNatal, type NatalChart } from './natal.ts';
-import { activeTransits, lifeAreas, transitPass, transitPlanets } from './transit-analysis.ts';
+import { activeTransits, lifeAreas, passPosition, transitPass, transitPlanets, type TransitPass } from './transit-analysis.ts';
 import { TRANSIT_ORB, transitTimeline } from './transits.ts';
 
 /**
@@ -289,5 +289,27 @@ describe('Transit analizi — bağımsız kontrol düzeltmeleri (H1, H2, not 1)'
     assert.deepEqual(p.donemler.map((d) => [d.giris.slice(0, 10), d.cikis.slice(0, 10)]), [['2026-04-18', '2026-05-05'], ['2026-10-26', '2027-01-24']]);
     assert.ok(p.orbIciGun! > 100 && p.orbIciGun! < 115, `${p.orbIciGun}`);
     assert.ok(p.sureGun! > 270);
+  });
+});
+
+describe('passPosition: evre anı içeren orb içi döneme göre (burç denetimi 2, 06.12.2026)', () => {
+  // Jüpiter benzeri geçiş: ilk dönemde kesinleşme yok, orb Ocak–Haziran arasında dışarıda, kesinleşme ikinci dönemde
+  const pass: TransitPass = {
+    giris: '2026-11-03T19:00:00.000Z', cikis: '2027-07-24T12:00:00.000Z', sureGun: 263, orbIciGun: 105,
+    kesinler: [{ at: '2027-07-11T00:00:00.000Z', retrograde: false }],
+    donemler: [{ giris: '2026-11-03T19:00:00.000Z', cikis: '2027-01-21T06:00:00.000Z' }, { giris: '2027-06-28T08:00:00.000Z', cikis: '2027-07-24T12:00:00.000Z' }],
+  };
+  it('sonraki dönemdeki kesinleşme bu dönemde "ileride" sayılmaz; sonraki dönem ayrıca verilir', () => {
+    const p = passPosition(pass, Date.parse('2026-12-06T09:00:00Z'));
+    assert.equal(p.donem?.giris, pass.donemler[0]!.giris);
+    assert.deepEqual([p.gecmis.length, p.ileride.length, p.onceki.length, p.sonraki.length], [0, 0, 0, 1]);
+    assert.equal(p.sonrakiDonem?.giris, pass.donemler[1]!.giris);
+  });
+  it('kesinleşmenin kendi döneminde "ileride"; dönem bilgisi yoksa bütün kesinleşmeler sayılır', () => {
+    const p = passPosition(pass, Date.parse('2027-07-01T09:00:00Z'));
+    assert.deepEqual([p.gecmis.length, p.ileride.length, p.sonraki.length], [0, 1, 0]);
+    const q = passPosition({ ...pass, donemler: [] }, Date.parse('2026-12-06T09:00:00Z'));
+    assert.equal(q.donem, null);
+    assert.equal(q.ileride.length, 1);
   });
 });

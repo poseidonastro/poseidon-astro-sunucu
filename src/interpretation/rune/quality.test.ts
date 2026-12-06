@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { loadRuneLibrary } from '../content/tarot.ts';
 import { analyzeQuestion, type QuestionAnalysis } from '../nlu/analyze.ts';
-import { drawCardsSeeded, interpret, runeKnowledge, type DrawnCard, type Reading } from '../tarot/engine.ts';
+import { drawCardsSeeded, interpretFull as interpret, runeKnowledge, type DrawnCard, type Reading } from '../tarot/engine.ts';
 import { checkRuneReading, KALIP_IFADELER } from '../tarot/rune-acceptance.ts';
 import { toRuneAcceptance } from './acceptance-input.ts';
 import { checkRuneQuality } from './quality.ts';

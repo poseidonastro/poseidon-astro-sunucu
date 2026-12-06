@@ -89,10 +89,13 @@ function writer(lib: AstroLibrary, fam: Fam, seed: readonly string[]) {
   return { say, aspect, single, pair, done, themeOf };
 }
 
-/** Burçlar · haftalık genel yorum Genel Özeti (kişisel değil). */
-export function weeklySummary(lib: AstroLibrary, wk: Pick<WeeklySignReading, 'burc' | 'burcAdi' | 'hafta' | 'konumlar' | 'olaylar'>): GenelOzet | null {
+/**
+ * Burçlar · haftalık genel yorum Genel Özeti (kişisel değil). Ev alanı adları sayfadaki maddelerle aynı sözlükten gelir
+ * (gunluk.json evTema); sinastri ev sözlüğü iki kişilik ilişki bağlamı içindir, burada kullanılmaz (denetim B1, 06.12.2026).
+ */
+export function weeklySummary(lib: AstroLibrary, wk: Pick<WeeklySignReading, 'burc' | 'burcAdi' | 'hafta' | 'konumlar' | 'olaylar'>, evTema: Readonly<Record<string, string>>): GenelOzet | null {
   const F = lib.genelOzet.haftalik as Fam;
-  const EV = lib.synastry['ev-alani'] as Record<string, string>;
+  const EV = evTema;
   const FAZ = lib.genelOzet['prog-faz'] as Record<string, string>;
   const w = writer(lib, F, ['haftalik', wk.burc, wk.hafta.baslangic]);
   const themed = new Set<string>();

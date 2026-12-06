@@ -165,13 +165,18 @@ describe('Sinastri modeli: hesap', () => {
     assert.ok(seen >= 1, 'en az bir çiftte Ay gün içinde ev değiştirir');
   });
 
-  it('ev yerleşimi tam metni tek menüde; diğer menüde kısa yönlendirme; "genel karşılaştırma" nötr, belirtilmemiş romantik', () => {
+  it('ev yerleşimi tam metni tek menüde; diğer menüde kısa yönlendirme; "genel karşılaştırma" ve belirtilmemiş ilişki nötr', () => {
     const a = chart(SIRAC), b = chart(ORNEK);
     const m = synastryModel(a, b);
     const r = interpretSynastryModel(lib, m, { a, b }, { a: 'Siraç', b: 'Ayşe' }, null);
     const evTexts = Object.values(r.menuler).flatMap((mm) => mm.bolumler.filter((s) => s.tur === 'ev').map((s) => s.metin));
     assert.equal(new Set(evTexts).size, evTexts.length, 'aynı ev metni iki menüde tam olarak yok');
-    assert.equal(r.menuler.ask.baslik, 'Aşk ve Romantik Çekim');
+    // Denetim 06.12.2026: ilişki türü belirtilmemişse romantik çerçeve varsayılmaz
+    assert.equal(r.menuler.ask.baslik, 'Yakınlık ve Sevgi Dili');
+    assert.equal(r.menuler.evlilik.baslik, MENU_TITLE('evlilik', false));
+    const allText = JSON.stringify(r);
+    assert.doesNotMatch(allText, /Aşk ve Romantik|romantik ve fiziksel/);
+    assert.equal(interpretSynastryModel(lib, m, { a, b }, { a: 'Siraç', b: 'Ayşe' }, 'romantik').menuler.ask.baslik, 'Aşk ve Romantik Çekim');
     assert.ok(!/İlişki türü/.test(r.menuler.ask.bolumler[0]!.metin), 'belirtilmemişse "seçildi" cümlesi yok');
     const g = interpretSynastryModel(lib, m, { a, b }, { a: 'Siraç', b: 'Ayşe' }, 'genel');
     assert.equal(g.menuler.ask.baslik, 'Yakınlık ve Sevgi Dili');

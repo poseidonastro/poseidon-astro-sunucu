@@ -6,7 +6,7 @@ import { BANNED, loadRuneLibrary, loadTarotLibrary, type TarotLibrary } from '..
 import { analyzeQuestion } from '../nlu/analyze.ts';
 import { checkSummary, sharedSentences } from '../summary-checks.ts';
 import { FORBIDDEN_PHRASES } from './acceptance.ts';
-import { drawCardsSeeded, interpret, readingText, type Reading } from './engine.ts';
+import { drawCardsSeeded, interpretFull as interpret, readingText, type Reading } from './engine.ts';
 import { summaryTarget } from './summary.ts';
 import { runeSummaryRange } from '../rune/reading.ts';
 

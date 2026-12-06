@@ -2,7 +2,7 @@ import { editDistance, lowerTr, normalizeQuestion } from '../text/normalize.ts';
 import { anaOgeOf, isOgeWord, type AnaOge } from './ana-oge.ts';
 import { krizSinyali } from './kriz.ts';
 import {
-  ARKADASLIK, BLOCKED_RULES, CRISIS, EGITIM, EMOTIONAL_IDIOM, NEGATION, SAFE_PHRASES, SOFT_DISTRESS, NEUTRAL, ODAK_RULES, SUBJECT_RULES, TIME_RULES, TOPIC_RULES, TYPE_RULES, VOCAB,
+  ARKADASLIK, BLOCKED_RULES, CRISIS, EGITIM, EMOTIONAL_IDIOM, NEGATION, SAFE_PHRASES, SOFT_DISTRESS, NEUTRAL, ODAK_RULES, SUBJECT_RULES, TIME_RULES, TOPIC_RULES, TYPE_RULES, VOCAB, NO_TYPO,
   type BlockedTopic, type Odak, type QuestionType, type Topic,
 } from './lexicon.ts';
 
@@ -45,6 +45,8 @@ const RECONCILE_WISH = /\bbaris(acak|abil|ir|mali|sak|ma(k|yi|ya)|ir mi)\w*|\bge
  * Konu sözlüğüne takılmayan ama anlamlı her soru genel alanla yorumlanır; "asdf qwer" gibi girdiler eşleşmez.
  */
 const MEANINGFUL = /\b(ne|neden|niye|nicin|nasil|hangi\w*|kim\w*|nere\w*|kac|m[iu]|m[iu]y[iu]\w*|m[iu]s[iu]n\w*|olur\w*|ol(acak|ur|sun|mali|abilir)\w*|var|yok|icin|bu|su|o|ve|ile|gibi|daha|cok|en|bir|neler|nedir|neresi|nasilim|hayat\w*|gelecek\w*|durum\w*|ruya\w*|kart\w*)\b/;
+/** İki seçenekli soru (katlanmış metin): iki soru eki, "yoksa", "veya", "ya da", "hangisi", "arasında". */
+const IKI_SECENEK = / m[iu] .* m[iu]( |$)| yoksa | veya | ya da | hangi| arasinda /;
 /** "Ne zaman" / zamanlama sorusu: yorum tarih ya da süre vermez, zamanlamanın kartlarla belirlenemeyeceğini söyler. */
 const WHEN = /\bne zaman\b|\bzamani (gel|ne)\w*|\b(dogru|uygun) (zaman|an|donem|vakit)\w*|\bkac (gun|ay|yil|hafta|sene)\w*|\bhangi (ay|yil|gun|hafta|mevsim|tarih)\w*|\bne kadar (surer|surecek|sure)\w*/;
 const SELF_DIRECTED = /\b(ben|bana|beni|benim|bende|benden|biz|bize|bizi|bizim|kendim\w*|kendi)\b|\b\w{2,}(im|um|iz|uz)\b|\bm[iu]y[iu](m|z)\b|\b(tavsiye|oneri|rehberlik)\w*/;
@@ -79,6 +81,8 @@ export type QuestionAnalysis = {
    * hiç bulunmaz (önceki çıktı biçimi korunur).
    */
   readonly odak?: readonly Odak[];
+  /** Soruda iki seçenek var ("… mı, … mı", "yoksa", "ya da", "hangisi"): karar açılımı konumları seçenek adıyla anılır. */
+  readonly ikiSecenek?: true;
   /** Zamanlama sorusu ("ne zaman", "kaç ay"): okuma tarih ya da süre vermez, bunu kısaca söyler. */
   readonly zamanSorusu?: true;
   /** Kişisel gelişim alanında okunan eğitim ya da arkadaşlık sorusu (denetçi bulgusu 2): özette kendi adıyla anılır. */
@@ -104,7 +108,7 @@ function correctTypos(text: string): string {
   return text
     .split(' ')
     .map((t) => {
-      if (t.length < 6 || vocab.has(t) || isOgeWord(t)) return t;
+      if (t.length < 6 || vocab.has(t) || NO_TYPO.has(t) || isOgeWord(t)) return t;
       const hit = VOCAB.find((v) => Math.abs(v.length - t.length) <= 1 && v[0] === t[0] && editDistance(v, t) === 1);
       return hit ?? t;
     })
@@ -223,6 +227,7 @@ export function analyzeQuestion(raw: string): QuestionAnalysis {
     confidence: Math.min(1, Math.round((top / 2) * 100) / 100),
     ...(() => { const odak = focusOf(` ${text} `); return odak.length ? { odak } : {}; })(),
     ...(when ? { zamanSorusu: true as const } : {}),
+    ...((IKI_SECENEK.test(` ${plain} `) || IKI_SECENEK.test(` ${text} `)) ? { ikiSecenek: true as const } : {}),
     ...(kriz === 'yumusak' || SOFT_DISTRESS.some((re) => re.test(plain) || re.test(text)) ? { destekNotu: true as const } : {}),
     ...(() => {
       if (!topics.some((t) => t.topic === 'kisisel-gelisim')) return {};

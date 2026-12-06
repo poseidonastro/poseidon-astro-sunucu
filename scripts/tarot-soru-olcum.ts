@@ -10,7 +10,8 @@ import { writeFileSync } from 'node:fs';
 
 import { BANNED, loadRuneLibrary, loadTarotLibrary, type TarotLibrary } from '../src/interpretation/content/tarot.ts';
 import { analyzeQuestion, type QuestionAnalysis } from '../src/interpretation/nlu/analyze.ts';
-import { drawCardsSeeded, interpret, type Reading } from '../src/interpretation/tarot/engine.ts';
+import { drawCardsSeeded, fullReading, interpret, type Reading } from '../src/interpretation/tarot/engine.ts';
+import { auditShort } from '../src/interpretation/tarot/short-audit.ts';
 import { checkReading, errorsOf } from '../src/interpretation/tarot/acceptance.ts';
 import { checkRuneReading } from '../src/interpretation/tarot/rune-acceptance.ts';
 import { toRuneAcceptance } from '../src/interpretation/rune/acceptance-input.ts';
@@ -68,9 +69,9 @@ const REDUP = new Set(['yavaş', 'adım', 'zaman', 'yer', 'ara', 'gün', 'tek', 
 
 /** Soru bağlantısı: Genel Özet sorunun konusunu anıyor mu. */
 const TOPIC_WORDS: Record<string, RegExp> = {
-  ask: /aşk|ilişki|sevgi|duygusal|partner|bağ/iu, 'ayrilik-barisma': /ayrılık|barış|yeniden|ilişki|kırgın|geride/iu,
-  'evlilik-aile': /evlilik|aile|eş|ev içi|yakınlarınız/iu, kariyer: /(?<!\p{L})iş|kariyer|meslek|çalışma|mesleki/iu,
-  para: /para|maddi|finans|gelir|birikim|kaynak/iu, 'kisisel-gelisim': /kendi|kişisel|iç dünya|gelişim|içsel|eğitim|arkadaş|sosyal çevre/iu, genel: /soru|hayat|yaşam|durum/iu,
+  ask: /aşk|ilişki|sevgi|duygusal|partner|bağ/iu, 'ayrilik-barisma': /ayrılık|barış|yeniden|ilişki|kırgın|geride|eski partner/iu,
+  'evlilik-aile': /evlilik|aile|eş|ev içi|yakınlarınız|düğün/iu, kariyer: /(?<!\p{L})iş|kariyer|meslek|çalışma|mesleki|terfi|patron|yönetici|müdür|staj/iu,
+  para: /para|maddi|finans|gelir|birikim|kaynak|maaş|borç/iu, 'kisisel-gelisim': /kendi|kişisel|iç dünya|gelişim|içsel|eğitim|arkadaş|sosyal çevre|okul|sınav|üniversite|lisans|tez/iu, genel: /soru|hayat|yaşam|durum/iu,
 };
 
 type Kind = 'tarot' | 'rune';
@@ -83,7 +84,7 @@ export function textsOf(r: Reading): string[] {
   return [...r.bolumler.flatMap((b) => (b.tur === 'kapanis' ? [] : b.tur === 'sorular' ? [...b.metin] : [b.metin])), ...(r.genelOzet?.paragraflar ?? []), r.genelOzet?.temelMesaj ?? ''].filter(Boolean);
 }
 
-export function auditReading(lib: TarotLibrary, kind: Kind, r: Reading, a: QuestionAnalysis, soru: string): Record<string, string[]> {
+export function auditReading(lib: TarotLibrary, kind: Kind, r: Reading, a: QuestionAnalysis, soru: string, kabul = true): Record<string, string[]> {
   const f: Record<string, string[]> = { zaman: [], kesinlik: [], baglanti: [], kabul: [], dil: [] };
   const def = lib.spreadById.get(r.acilim)!;
   // Pozisyon adları ve açılım adı zaman ifadesi içerebilir (ör. "Geçmiş", "Sabah"); talimat: pozisyon adları kalabilir
@@ -109,7 +110,9 @@ export function auditReading(lib: TarotLibrary, kind: Kind, r: Reading, a: Quest
   const ozet = (r.genelOzet?.paragraflar ?? []).join(' ') || texts.slice(0, 3).join(' ');
   // Evlenme isteği ("evlenecek miyim") aşk alanında okunur; aşk ifadeleri de konuyu anmış sayılır
   const topics = [...a.topics.map((x) => x.topic), ...(a.altKonu === 'evlilik-istegi' ? ['ask'] : [])];
-  if (!topics.some((tp) => (TOPIC_WORDS[tp] ?? TOPIC_WORDS.genel!).test(ozet))) f.baglanti!.push(`konu (${topics.join(',')}) özette anılmıyor`);
+  // Kısa okuma soruyu analizden gelen konu öbeğiyle anar (ör. "arabanızı satma kararınız"); alan sözcüğü ayrıntılı özette denetlenir
+  // Kısa okumada genel sorular konu yerine sorunun odağıyla anılır ("güven duygusu konusunda"); alan denetimi somut konularda
+  if ((kabul || topics.some((tp) => tp !== 'genel')) && !topics.some((tp) => (TOPIC_WORDS[tp] ?? TOPIC_WORDS.genel!).test(ozet.toLocaleLowerCase('tr')))) f.baglanti!.push(`konu (${topics.join(',')}) özette anılmıyor`);
   // Çekilmemiş kart anılmıyor
   const drawnNames = new Set(r.kartlar.map((k) => k.ad));
   for (const c of lib.cards) {
@@ -117,8 +120,11 @@ export function auditReading(lib: TarotLibrary, kind: Kind, r: Reading, a: Quest
     const re = new RegExp(`(?<!\\p{L})${c.ad}(?!\\p{L})`, 'u');
     if (texts.some((t) => re.test(t))) f.baglanti!.push(`çekilmemiş kart anılıyor: ${c.ad}`);
   }
-  // Mevcut kabul denetimi
-  if (kind === 'tarot') {
+  // Mevcut kabul denetimi (ayrıntılı okumada)
+  if (!kabul) {
+    for (const e of auditShort(r)) f.kabul!.push(`kisa: ${e}`);
+    if (kind === 'rune') for (const t of texts) { const m = t.match(/(?<!\p{L})(kart|kartlar|kartların|kartlara)(?!\p{L})/iu); if (m) f.kabul!.push(`kisa: rune okumasında "${m[0]}" · ${t.slice(0, 120)}`); }
+  } else if (kind === 'tarot') {
     const errs = errorsOf(checkReading(lib, {
       acilim: r.acilim, kronolojik: r.metodoloji.zamanSirali, astrolojik: r.acilim === 'astrolojik',
       kartlar: r.kartlar.map((k) => ({ id: k.id, ters: k.ters, pozisyonAd: k.pozisyonAd, ...(/^ev-\d+$/.test(k.pozisyon) ? { ev: Number(k.pozisyon.slice(3)) } : {}) })),
@@ -157,7 +163,9 @@ if (import.meta.main) {
         const draw = drawCardsSeeded(lib, s.pozisyonlar.length, createHash('sha256').update(`${kind}|${s.id}|${q}`).digest());
         const r = interpret(lib, a, s.id, draw);
         stats.yorum[kind]++;
-        const f = auditReading(lib, kind, r, a, q);
+        // Ayrıntılı okuma (bütün kabul kuralları) ve kısa ana metin (yapı + dil kuralları) ayrı ayrı denetlenir
+        const f = auditReading(lib, kind, fullReading(r), a, q);
+        for (const [k, v] of Object.entries(auditReading(lib, kind, r, a, q, false))) { const key = k === 'kabul' ? 'kisa' : `${k}-kisa`; f[key] = [...(f[key] ?? []), ...v]; }
         const bad = Object.entries(f).filter(([, v]) => v.length);
         if (!bad.length) stats.gecen[kind]++;
         for (const [k, v] of bad) for (const x of v) { const m = x.match(/^([^·]*?: "[^"]*")/); if (m) tokens.set(`${kind}:${k}:${m[1]}`, (tokens.get(`${kind}:${k}:${m[1]}`) ?? 0) + 1); }

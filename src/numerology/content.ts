@@ -27,6 +27,9 @@ const NumberEntry = z
     /** Genel Özet için kısa öbekler: ilişkilerde ve iş yaşamında öne çıkan temalar (iliski ve is metinlerinin özü). */
     iliskiTema: z.string().min(5).max(60),
     isTema: z.string().min(5).max(60),
+    /** Denetim 06.12.2026-2 (bulgu 2): 18 yaş altı profillerde "İş yaşamında" yerine gösterilen okul/oyun metni ve Genel Özet öbeği. */
+    isCocuk: Text,
+    isTemaCocuk: z.string().min(5).max(60),
   })
   .strict();
 const NUMBERS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '11', '22', '33'] as const;
@@ -78,7 +81,7 @@ export function loadNumerologyLibrary(dir: URL = NUMEROLOGY_CONTENT_DIR): Numero
 /** Bir kütüphanedeki bütün metinler (dil denetimi için). */
 export function allTexts(lib: NumerologyLibrary): string[] {
   const out: string[] = [];
-  for (const e of Object.values(lib.numbers)) out.push(e.ad, e.genel, ...e.guclu, ...e.gelisim, e.iliski, e.is, e.soru, e.ruh, e.kisilik, e.donem);
+  for (const e of Object.values(lib.numbers)) out.push(e.ad, e.genel, ...e.guclu, ...e.gelisim, e.iliski, e.is, e.isCocuk, e.soru, e.ruh, e.kisilik, e.donem);
   out.push(...Object.values(lib.challenges));
   for (const k of Object.values(lib.karmic)) out.push(k.ad, k.metin);
   for (const r of Object.values(lib.relationTypes)) out.push(r.ad, r.metin);

@@ -226,7 +226,8 @@ describe('Premium ayrımı (K24-A)', () => {
     // Günlük astroloji geliştirme (25.11.2026): bütün günü tarayan gösterge paketi; öğle yalnız özet gösterimi
     assert.equal(free.surum.motor, 'gunluk-motor-2');
     assert.equal(typeof free.ozet, 'string');
-    assert.ok(typeof free.orbPolitikasi === 'string' && /gunluk-orb-1/.test(free.orbPolitikasi));
+    // Orb politikası sürümü teknik alanda (surum.orb); kullanıcıya gösterilen açıklama iç kodu içermez (burç denetimi 06.12.2026)
+    assert.ok(typeof free.orbPolitikasi === 'string' && !/gunluk-orb-1/.test(free.orbPolitikasi) && free.surum.orb === 'gunluk-orb-1');
     // K110 (29.11.2026): ücretsizde bugün için üç menü açık, üçü kilitli
     assert.deepEqual(free.kilitli, ['duygusal', 'etkiler', 'zamanAkisi']);
     for (const k of free.kilitli) assert.equal(free[k], undefined);

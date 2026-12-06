@@ -7,7 +7,7 @@ import { chartRuler, houseRulers } from './natal-details.ts';
 import type { RulerSystem } from './dignities.ts';
 import { backgroundOrb, DAILY_ORB_POLICY } from './orb-policy.ts';
 import { dailySky, localDayBounds, type DailySky } from './sky.ts';
-import { LIFE_AREAS, transitPass, W_ASPECT, W_TARGET, W_TRANSIT, type TransitPass } from './transit-analysis.ts';
+import { LIFE_AREAS, passPosition, transitPass, W_ASPECT, W_TARGET, W_TRANSIT, type TransitPass } from './transit-analysis.ts';
 import { houseOf, SIGNS, zodiacOf, type Sign } from './zodiac.ts';
 
 /**
@@ -120,7 +120,7 @@ export type DailyTransit = {
   readonly transitYonettigi: readonly number[];
   readonly hedefYonettigi: readonly number[];
   /** Uzun vadeli geçiş (yavaş gezegenler): arka plan orb'una göre başlangıç, kesinleşmeler, bitiş. */
-  readonly gecis: (TransitPass & { readonly orb: number; readonly asama: 'baslangic' | 'kesinlesme-oncesi' | 'kesinlesmeler-arasi' | 'kesinlesme-sonrasi' | 'bilinmiyor' }) | null;
+  readonly gecis: (TransitPass & { readonly orb: number; readonly asama: 'baslangic' | 'kesinlesme-oncesi' | 'kesinlesmeler-arasi' | 'kesinlesme-sonrasi' | 'donemde-kesinlesme-yok' | 'bilinmiyor' }) | null;
   readonly puan: number;
   readonly kategori: Category;
   readonly gerekce: readonly string[];
@@ -269,9 +269,9 @@ export function skyPacket(date: string, timeZone: string): SkyPacket {
     moon: { ...sky.moon, illumination: aydinlanma.ogle },
     ayBurcAraliklari, evreler, aydinlanma, ayAcilari, bosAy, tutulmalar, yaklasan,
     yontem: {
-      bosAy: "Boşlukta Ay: Ay'ın bir burçta Güneş–Plüton ile yaptığı son tam ana açıdan bir sonraki burca girişine kadar geçen süre (Ay Takvimi ile aynı yöntem). Bu bir yorum geleneğidir; olumsuz sonuç anlamına gelmez.",
+      bosAy: "Boşlukta Ay: Ay'ın bir burçta Güneş'ten Plüton'a kadarki gezegenlerle yaptığı son tam ana açıdan bir sonraki burca girişine kadar geçen süre. Bu bir yorum geleneğidir; olumsuz sonuç anlamına gelmez.",
       aydinlanma: 'Aydınlanma oranı Swiss Ephemeris pheno_ut ile gerçek geometriden hesaplanır; %100 gösterimi yuvarlamadır, kesin Dolunay anı ayrıca verilir.',
-      tutulma: 'Tutulmalar Swiss Ephemeris ile global olarak hesaplanır (en büyük evre anı); yerel görünürlük hesaplanmaz.',
+      tutulma: 'Tutulma saati, tutulmanın en büyük evre anıdır; bulunduğunuz yerden görünüp görünmediği hesaplanmaz.',
     },
   };
 }
@@ -365,10 +365,14 @@ export function dailyPacket(natal: NatalChart, date: string, timeZone: string, r
     const gecis = SLOW.has(t.transiting) ? (() => {
       const orb = backgroundOrb(t.transiting);
       const pass = transitPass(t.transiting, t.targetLon, t.arm, new Date(noon), orb);
-      const ex = pass.kesinler.map((k) => Date.parse(k.at));
-      const asama = !ex.length ? 'bilinmiyor' as const
-        : noon < ex[0]! ? (pass.giris && noon - Date.parse(pass.giris) < 7 * DAY ? 'baslangic' as const : 'kesinlesme-oncesi' as const)
-          : noon > ex.at(-1)! ? 'kesinlesme-sonrasi' as const : 'kesinlesmeler-arasi' as const;
+      // Aşama, öğleyi içeren kesintisiz orb içi döneme göre (burç denetimi 2): başka dönemdeki kesinleşme bu dönemi
+      // "kesinleşme öncesi / kesinleşmeler arası" yapmaz.
+      const pos = passPosition(pass, noon);
+      const giris = pos.donem?.giris ?? pass.giris;
+      const asama = !pass.kesinler.length ? 'bilinmiyor' as const
+        : pos.gecmis.length && pos.ileride.length ? 'kesinlesmeler-arasi' as const
+          : pos.ileride.length ? (giris && noon - Date.parse(giris) < 7 * DAY ? 'baslangic' as const : 'kesinlesme-oncesi' as const)
+            : pos.gecmis.length ? 'kesinlesme-sonrasi' as const : 'donemde-kesinlesme-yok' as const;
       return { ...pass, orb, asama };
     })() : null;
     const gerekce: string[] = [];

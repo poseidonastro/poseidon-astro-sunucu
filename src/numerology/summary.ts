@@ -46,16 +46,22 @@ export function numerologySummaries(lib: NumerologyLibrary, T: Templates = loadN
   const guclu = (n: number) => joinTr(entry(lib, n).guclu.slice(0, 2).map(lower));
   const gelisim = (n: number) => lower(entry(lib, n).gelisim[0]!);
   const same = (a: number, b: number) => reduce(a, false) === reduce(b, false);
+  /** Karmik ad "13/4 · Disiplin ve emek" → düzyazıda etiket ("13/4") ve tema ("disiplin ve emek"); orta noktalı etiket metne gömülmez. */
+  const karmikVars = (ad: string) => {
+    const [etiket, konu] = ad.split(' · ');
+    return { karmik: etiket!, karmikTema: lower(konu ?? etiket!) };
+  };
 
   return {
     /** 1 · Yaşam Yolu Analizi. */
-    yasamYolu(n: number, master: boolean, karmikAd: string | null): GenelOzet | null {
+    yasamYolu(n: number, master: boolean, karmikAd: string | null, minor = false): GenelOzet | null {
       const { say, done } = writer(['yy', String(n), karmikAd ?? '']);
       return done([
-        [say('yy-ana', { n, tema: tema(n) }), master ? say('yy-usta', { n }) : null, karmikAd ? say('yy-karmik', { karmik: karmikAd }) : null],
+        [say('yy-ana', { n, tema: tema(n) }), master ? say('yy-usta', { n }) : null, karmikAd ? say('yy-karmik', karmikVars(karmikAd)) : null],
         [say('yy-denge', { guclu: guclu(n), gelisim: gelisim(n) }),
           entry(lib, n).guclu[2] && entry(lib, n).gelisim[1] ? say('yy-ek', { n, guclu3: lower(entry(lib, n).guclu[2]!), gelisim2: lower(entry(lib, n).gelisim[1]!) }) : null,
-          say('yy-alanlar', { n, iliski: entry(lib, n).iliskiTema, is: entry(lib, n).isTema })],
+          // 18 yaş altında iş yaşamı yerine okul ve oyun (denetim 06.12.2026-2, bulgu 2)
+          minor ? say('yy-alanlar-cocuk', { n, iliski: entry(lib, n).iliskiTema, is: entry(lib, n).isTemaCocuk }) : say('yy-alanlar', { n, iliski: entry(lib, n).iliskiTema, is: entry(lib, n).isTema })],
         [say('yy-kapanis', { n, tema2: tema3(n) })],
       ]);
     },
@@ -147,7 +153,7 @@ export function numerologySummaries(lib: NumerologyLibrary, T: Templates = loadN
       if (o.usta.length + o.karmik.length < 2) return null;
       const { say, done } = writer(['ozel', ...o.usta.map((u) => `${u.kaynak}${u.sayi}`), ...o.karmik.map((k) => `${k.kaynak}${k.sayi}`)]);
       return done([
-        [...o.usta.map((u) => say('ozel-usta', { kaynak: u.kaynak, n: u.sayi, tema: tema(u.sayi) })), ...o.karmik.map((k) => say('ozel-karmik', { kaynak: k.kaynak, n: k.sayi, ad: k.ad }))],
+        [...o.usta.map((u) => say('ozel-usta', { kaynak: u.kaynak, n: u.sayi, tema: tema(u.sayi) })), ...o.karmik.map((k) => say('ozel-karmik', { kaynak: k.kaynak, ...karmikVars(k.ad) }))],
         [o.usta.length && o.karmik.length ? say('ozel-bag') : null],
         [say('ozel-kapanis')],
       ]);

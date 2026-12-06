@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import { checkSummary, sharedSentences } from '../interpretation/summary-checks.ts';
@@ -80,5 +81,24 @@ describe('Genel Özet · Numeroloji', () => {
       assert.ok(avg >= (FLOOR[menu] ?? 80), `${menu}: ortalama ${avg.toFixed(0)} kelime`);
     }
     for (const m of ['yasamYolu', 'isim', 'ruh', 'donem', 'iliski', 'donguler', 'matris', 'tarih']) assert.ok((all[m]?.length ?? 0) >= 10, m);
+  });
+  it('denetim 06.12.2026: karmik etiket düzyazıda (orta nokta ve hesap dili yok), yanlış bağlaç ve sabit "de" eki yok', () => {
+    for (const [n, k] of [[4, '13'], [5, '14'], [7, '16'], [1, '19']] as const) {
+      for (let v = 0; v < 6; v++) {
+        const g = S.yasamYolu(n, false, lib.karmic[k]!.ad)!;
+        const t = g.paragraflar.join(' ');
+        assert.match(t, new RegExp(k + '/' + n + ' karmik borç sayı'));
+        assert.doesNotMatch(t, / · |İndirgeme|[Zz]incir/u);
+      }
+    }
+    for (let a = 1; a <= 9; a++) for (let b = 1; b <= 9; b++) for (const tur of ['Aile ilişkileri', 'Romantik ilişki', 'İş ortaklığı']) {
+      assert.doesNotMatch(S.iliski({ e1: 'A', e2: 'B', a, b, tur })!.paragraflar.join(' '), /Buna karşılık/);
+    }
+    const oz = S.ozel({ usta: [{ kaynak: 'Yaşam yolu', sayi: 11 }], karmik: [{ kaynak: 'Yaşam yolu ve doğum günü', sayi: 13, ad: lib.karmic['13']!.ad }] })!;
+    assert.match(oz.paragraflar.join(' '), /Yaşam yolu ve doğum günü sayınız(da görülen|daki) 13\/4 karmik borç sayısı/);
+    assert.doesNotMatch(oz.paragraflar.join(' '), / · /);
+    // Değişkenden sonra sabit "de/da" eki yazılmaz (ünlü uyumu değişkene göre değişir)
+    const raw = readFileSync(new URL('../../content/numeroloji/genel-ozet.json', import.meta.url), 'utf8');
+    assert.doesNotMatch(raw, /\} (de|da) /u);
   });
 });

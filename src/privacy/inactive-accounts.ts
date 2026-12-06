@@ -86,7 +86,7 @@ export async function processInactiveAccounts(db: Db, sender: EmailSender, secre
       );
       removed = still.rows.length > 0;
       return removed;
-    });
+    }, 'hareketsizlik');
     if (removed) deleted++;
   }
 

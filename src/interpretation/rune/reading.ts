@@ -113,7 +113,17 @@ const plural = (k: number) => (k > 1
   : { konusuna: 'konusuna', basligi: 'başlığı', konusunda: 'konusunda' });
 const TEMA_AC = ['{G}: {where} ile açılımda belirgin bir yer tutuyor.', '{G}: Bu tema açılımda {where} ile görünür hâle geliyor.', '{G}: Açılıma bu temayı {where} getiriyor.'] as const;
 const TEMA_BAG = ['En çok {b} konusuyla kesişiyor.','{B} konusuna yakın duruyor.', 'Bu tema en çok {b} konusunda hissedilebilir.'] as const;
-const BASKIN_SON = ['{T} teması bu nedenle açılımın tematik merkezlerinden biri.', 'Bu yüzden {t} açılımın öne çıkan temaları arasında yer alıyor.', '{T}, bu gerekçelerle yorumun ağırlığını taşıyan temalardan biri.'] as const;
+const BASKIN_SON = ['{T} teması bu nedenle açılımın tematik merkezlerinden biri.', 'Bu yüzden {t} açılımın öne çıkan temaları arasında yer alıyor.', '{T}, bu gerekçelerle yorumun ağırlığını taşıyan temalardan biri.', 'Bu nedenle {t} teması yorumda özel bir yer tutuyor.'] as const;
+/** Sembolik tema tekrarı notu (denetim 06.12.2026: tek cümle okumaların %79'unda aynıydı). */
+const TEKRAR = ['Bu, sembolik bir tema tekrarıdır.', 'Bu fiziksel bir tekrar değil, aynı temanın farklı runelerde yinelenmesidir.', 'Aynı tema böylece birden çok runede beliriyor.'] as const;
+/** Ana mesajın son cümlesi (denetim 06.12.2026: tek kalıp okumaların %95'inde aynıydı). */
+const ZEMIN = ['daha sürdürülebilir bir zemin oluşturabilir', 'size daha sağlam bir dayanak sağlayabilir', 'adım adım daha net bir tablo kurmanıza yardımcı olabilir', 'daha dengeli bir ilerleyiş sağlayabilir'] as const;
+/** Öneri havuzu tükendiğinde kullanılan nötr öneri öbeği. */
+const NOTR = 'bu farkındalığı küçük ve sürdürülebilir adımlarla gündelik hayatınıza taşımak';
+const NOTR_RE = /^bu farkındalığı küçük/u;
+const DENGE_YON = ['daha sürdürülebilir bir yöne taşıyabilir', 'daha dengeli bir zemine çekebilir', 'yumuşatıp taşınabilir kılabilir'] as const;
+/** "Olası gelişim yönü" anlatımının uygun olduğu (geleceğe dönük) sonuç pozisyonları; ötekiler ("Bütüncül değerlendirme", "Hedef") nötr anlatılır. */
+export const GELISIM_POZ: ReadonlySet<string> = new Set(['olasi-gelisme', 'aksam', 'yonelim', 'donusum', 'yeni-tema']);
 const N_AD = ['', 'Tek', 'İki', 'Üç', 'Dört', 'Beş', 'Altı', 'Yedi', 'Sekiz', 'Dokuz', 'On', 'On bir', 'On iki'] as const;
 /**
  * Genel Özet'in son (sentez) paragrafı için iskelet çeşitleri (denetim R7: tek iskelet açılımlar arasında tekrar ediyordu).
@@ -182,7 +192,6 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const e = K.sozluk.get(cards[i]!.id)!;
     return reversed[i] && e.ters ? e.ters : e.duz;
   };
-  const S = cards.map((_, i) => sideOf(i));
   const role = (i: number): Role => K.roller.pozisyonlar[o.positions[i]!]!;
   const R = cards.map((_, i) => role(i));
   const keepCase = new Set(K.roller.buyukHarfKalir);
@@ -193,6 +202,13 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   /** Gölge ifadesi ad öbeği olarak: "-mek" ile bitiyorsa "… -me eğilimi", değilse olduğu gibi ("… ihtiyacı"). */
   const riskN = (i: number) => (/m[ae]k$/u.test(S[i]!.risk) ? `${noun(S[i]!.risk)} eğilimi` : S[i]!.risk);
   const depth =(i: number): CardDepth | undefined => o.lib.depth?.get(cards[i]!.id);
+  /** Ters gelen (yön değiştirebilen) rune: teması gölge temadır ("iletişimde tıkanma"). */
+  const tersMi = (i: number) => !!reversed[i] && !cards[i]!.tersOlmaz;
+  /**
+   * Yapıcı kalıplarda (yol, destek, imkân, öneri, denge) kullanılan tema (rune denetimi 06.12.2026, bulgu A): ters runenin
+   * gölge teması bu kalıplara girmez; yerine runenin yapıcı karşılığı (sözlükteki guc öbeği, ad hâlinde) kullanılır.
+   */
+  const yapici = (i: number) => (tersMi(i) ? noun(S[i]!.guc) : S[i]!.tema);
 
   // ——— Soru çerçevesi (§6) ———
   const odaklar = (o.analysis.odak ?? []) as readonly Odak[];
@@ -216,7 +232,9 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     : o.askedArea === 'kisisel-gelisim' && (o.analysis.konuEtiketleri?.length ?? 0) > 1 ? K.soru.alanlar[o.analysis.konuEtiketleri![1]!]!.ad : null;
   const alanAd = ikinci ? `${adOf(o.askedArea)} ile ${ikinci}` : adOf(o.askedArea !== 'genel' ? o.askedArea : (o.second ?? o.area));
   const oge = o.analysis.anaOge?.np;
-  const bas = sorusuz ? `${o.def.ad} açılımının amacı` : odak
+  // Adı "Açılımı" ile biten açılımda "Üç Zaman Açılımı açılımının" kurulmaz (rune denetimi 06.12.2026, bulgu C)
+  const acilimKok = o.def.ad.replace(/ Açılımı$/u, '');
+  const bas = sorusuz ? `${acilimKok} açılımının amacı` : odak
     ? (o.askedArea !== 'genel' ? `${upperFirst(alanAd)} alanındaki ${odak.ad} sorunuz` : odak.bas)
     // Y99-A: sorunun ana öğesi (sözlük kökünden kurulur, soru metni kopyalanmaz) çerçevenin başında anılır
     : oge ? (o.askedArea !== 'genel' ? `${upperFirst(alanAd)} alanında, ${oge} üzerine sorunuz` : `${upperFirst(oge)} üzerine sorunuz`)
@@ -228,6 +246,19 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   const basKisa = sorusuz ? bas : odak ? (o.askedArea !== 'genel' ? `${upperFirst(askedFrame.ad)} alanındaki ${odak.ad} sorunuz` : odak.bas) : alanFrame.bas;
   const mesajAd = odak?.mesajAd ?? alanFrame.mesajAd;
   const odakAd = odak?.ad ?? alanFrame.ad;
+  /**
+   * Runelerin yaşam boyutları sorunun alanına göre süzülür (rune denetimi 06.12.2026, bulgu B): aşk sorusunda "iş ve özel
+   * yaşam" önerisi, para sorusunda "duygusal ihtiyaçlar" önerisi çıkmaz. Sorunun odağında ya da ikinci konusunda geçen boyut
+   * dışlanmaz; bütün boyutları dışlanan runede liste olduğu gibi kalır.
+   */
+  // İkinci konu kişisel gelişimse (çoğu soruda yan çağrışım) onun boyutları dışlamayı kaldırmaz
+  const keepDims = new Set([...boyutlar, ...(o.second && o.second !== 'genel' && o.second !== 'kisisel-gelisim' ? frameOf(o.second).boyutlar : [])]);
+  const disla = new Set((alanFrame.disla ?? []).filter((b) => !keepDims.has(b)));
+  const S: readonly RuneSide[] = cards.map((_, i) => {
+    const s = sideOf(i);
+    const b = s.boyut.filter((x) => !disla.has(x));
+    return b.length && b.length < s.boyut.length ? { ...s, boyut: b } : s;
+  });
   /** Rune–soru boyutu kesişimi (önem sırası soru modelindeki sıra). */
   const shared = (i: number) => boyutlar.filter((b) => S[i]!.boyut.includes(b));
   const dimOf = (i: number) => shared(i)[0] ?? S[i]!.boyut[0]!;
@@ -242,17 +273,20 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   const take = (...prefs: string[]) => {
     // Havuz yalnız çekilen runelerin kendi boyutlarından (denetim R5): yalnız soruda geçen, hiçbir runenin taşımadığı bir
     // boyutun önerisi bir runeye bağlanmaz. Önce runenin soruyla kesişen boyutları, sonra runelerin öteki boyutları.
-    recPool ??= [...new Set([...[...cards.keys()].flatMap((i) => shared(i)), ...[...cards.keys()].flatMap((i) => S[i]!.boyut)].map((b) => dims[b]!.oneri))];
+    // take() yalnız runeye bağlanmayan cümlelerde kullanılır (ana mesaj, sentezin ikinci ve üçüncü önerisi): runelerin boyutları
+    // tükenince nötr öbeğe düşmeden önce sorunun alanına uygun (dışlanmamış) boyutlar gelir (alan süzgeci havuzu daralttığı için)
+    recPool ??= [...new Set([...[...cards.keys()].flatMap((i) => shared(i)), ...[...cards.keys()].flatMap((i) => S[i]!.boyut),
+      ...boyutlar, ...alanFrame.boyutlar].filter((b) => !disla.has(b)).map((b) => dims[b]!.oneri))];
     const x = [...prefs, ...recPool].find((r) => !usedRec.has(r));
     if (x) { usedRec.add(x); return x; }
-    return 'bu farkındalığı küçük ve sürdürülebilir adımlarla gündelik hayatınıza taşımak';
+    return NOTR;
   };
   /** Belirli bir runeye bağlanan öneri: yalnız o runenin boyutlarından (soruyla kesişen önce). */
   const takeFor = (i: number) => {
     const own = [...new Set([...shared(i), ...S[i]!.boyut].map((b) => dims[b]!.oneri))];
     // Runenin bütün önerileri kullanıldıysa başka runenin önerisine geçilmez ve tekrar da edilmez (kopya olur); nötr ifade
     const x = own.find((r) => !usedRec.has(r));
-    if (!x) return 'bu farkındalığı küçük ve sürdürülebilir adımlarla gündelik hayatınıza taşımak';
+    if (!x) return NOTR;
     usedRec.add(x);
     return x;
   };
@@ -263,26 +297,27 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   // Açılımda geçmiş pozisyonu yoksa ortak metodolojinin "geçmişten bugüne" amacı yerine açılımın kendi kısa tanımı (kalite §6)
   const gecmisVar = o.positions.some((p) => /geçmiş/iu.test(o.lib.positions[p]!.ad));
   const amac = !gecmisVar && /geçmişten (bugüne|günümüze|bu yana)/iu.test(o.amac) ? `${o.def.kisa}.` : o.amac;
-  if (sorusuz) cerceveEk = fillT(pick(K.soru.cerceve.sorusuz), { acilim: o.def.ad, amac });
+  if (sorusuz) cerceveEk = fillT(pick(K.soru.cerceve.sorusuz), { acilim: acilimKok, amac });
   else if (spreadArea && spreadArea !== 'genel' && (odak || (o.askedArea !== 'genel' && o.askedArea !== spreadArea))) {
     const soruAd = odak ? odak.ad : askedFrame.ad;
-    if (!(o.askedArea === spreadArea && odak === null)) cerceveEk = fillT(pick(K.soru.cerceve.uyumsuz), { acilim: o.def.ad, acilimAlan: K.soru.alanlar[spreadArea]!.ad, soruAd });
+    if (!(o.askedArea === spreadArea && odak === null)) cerceveEk = fillT(pick(K.soru.cerceve.uyumsuz), { acilim: acilimKok, acilimAlan: K.soru.alanlar[spreadArea]!.ad, soruAd });
   }
 
   // ——— Runeler arası etkileşim motoru (§9): bütün çiftler, yalnız anlamlı olanlar ———
   /**
    * Kural eşleşmesi (denetim R1): eşleşen iki etiketten biri runelerden birinin BİRİNCİ etiketi, öteki diğer runenin ilk
-   * iki etiketinden biri olmalı (üçüncü etiket yalnız yan çağrışımdır). İki rune de tersse destek / tamamlayıcı / dönüşüm
-   * kuralları uygulanmaz: bu kuralların ifadeleri runelerin düz anlamıyla yazılmıştır.
+   * iki etiketinden biri olmalı (üçüncü etiket yalnız yan çağrışımdır). Runelerden biri bile tersse destek / tamamlayıcı /
+   * dönüşüm kuralları uygulanmaz: bu kuralların ifadeleri ("canlı ve berrak bir enerji") düz ikili için yazılmıştır
+   * (rune denetimi 06.12.2026, bulgu A: düz ikili başlığı ters runeye uygulanıyordu).
    */
   const tagHit = (x: RuneSide, y: RuneSide, ta: string, tb: string) =>
     (x.etiket[0] === ta && y.etiket.slice(0, 2).includes(tb)) || (y.etiket[0] === tb && x.etiket.slice(0, 2).includes(ta));
-  const ruleFor = (a: RuneSide, b: RuneSide, ikiTers = false) => {
+  const ruleFor = (a: RuneSide, b: RuneSide, ters = false) => {
     let best: { tur: EtkilesimTur; ifade: string; w: number } | null = null;
     for (const r of K.etkilesim.kurallar) {
       const hit = tagHit(a, b, r.a, r.b) || tagHit(a, b, r.b, r.a);
       if (!hit) continue;
-      if (ikiTers && (r.tur === 'destek' || r.tur === 'tamamlayici' || r.tur === 'donusum')) continue;
+      if (ters && (r.tur === 'destek' || r.tur === 'tamamlayici' || r.tur === 'donusum')) continue;
       const w = r.w ?? K.etkilesim.turAgirlik[r.tur];
       if (!best || w > best.w) best = { tur: r.tur, ifade: r.ifade, w };
     }
@@ -290,8 +325,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   };
   const pairs: Pair[] = [];
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    const tersMi = (k: number) => !!reversed[k] && !cards[k]!.tersOlmaz;
-    const r = ruleFor(S[i]!, S[j]!, tersMi(i) && tersMi(j));
+    const r = ruleFor(S[i]!, S[j]!, tersMi(i) || tersMi(j));
     const common = boyutlar.find((b) => S[i]!.boyut.includes(b) || S[j]!.boyut.includes(b)) ?? null;
     if (r) {
       const qb = boyutlar.find((b) => S[i]!.boyut.includes(b) && S[j]!.boyut.includes(b)) ?? common;
@@ -314,7 +348,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const a = ai >= 0 ? ai : n - 1;
     for (let x = 0; x < n && pairs.length < 2; x++) {
       if (x === a || pairs.some((p) => (p.i === Math.min(a, x) && p.j === Math.max(a, x)))) continue;
-      pairs.push({ i: Math.min(a, x), j: Math.max(a, x), tur: 'tamamlayici', ifade: `${S[a]!.tema} anlayışını ${S[x]!.tema} temasına uygulamak`, score: 0.5, boyut: boyutlar.find((b) => S[x]!.boyut.includes(b)) ?? null });
+      pairs.push({ i: Math.min(a, x), j: Math.max(a, x), tur: 'tamamlayici', ifade: `${yapici(a)} anlayışını ${S[x]!.tema} temasına uygulamak`, score: 0.5, boyut: boyutlar.find((b) => S[x]!.boyut.includes(b)) ?? null });
     }
   }
   pairs.sort((a, b) => b.score - a.score || a.i - b.i || a.j - b.j);
@@ -353,8 +387,18 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
    * pozisyondaysa koşula bağlı anlatılır. Pozisyon bölümü o runeyi zorlayıcı sunarken etkileşim bölümü "birbirini destekliyor"
    * demez; destek, gölge eğilimi fark edildiğinde ortaya çıkar. Bütün bölümler bu türü kullanır.
    */
-  const effTur = (p: Pair): Tur => ((p.tur === 'destek' || p.tur === 'tamamlayici') && (R[p.i] === 'zorluk' || R[p.j] === 'zorluk') ? 'kosullu' : p.tur);
-  const zOf = (p: Pair) => (R[p.i] === 'zorluk' ? p.i : p.j);
+  // Ters rune de böyledir (bulgu A): ters runeli tamamlayıcı ilişki koşula bağlı, iki ters rune gölge ilişkisidir; koşulun
+  // öznesi (Z) önce ters rune, sonra zorlayan pozisyondaki rune.
+  const effTur = (p: Pair): Tur => {
+    const t1 = tersMi(p.i), t2 = tersMi(p.j);
+    if (p.tur === 'destek' || p.tur === 'tamamlayici' || p.tur === 'donusum') {
+      if (t1 && t2) return 'golge';
+      if (t1 || t2 || (p.tur !== 'donusum' && (R[p.i] === 'zorluk' || R[p.j] === 'zorluk'))) return 'kosullu';
+    }
+    if (p.tur === 'dengeleyici' && t1 && t2) return 'golge';
+    return p.tur;
+  };
+  const zOf = (p: Pair) => (tersMi(p.i) ? p.i : tersMi(p.j) ? p.j : R[p.i] === 'zorluk' ? p.i : p.j);
   const pairOf = (i: number, j: number) => pairs.find((p) => (p.i === i && p.j === j) || (p.i === j && p.j === i)) ?? null;
   const interactCount = (i: number) => pairs.filter((p) => p.i === i || p.j === i).length;
 
@@ -383,7 +427,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   const adviceIx = firstRole('oneri') >= 0 ? firstRole('oneri') : firstRole('sonuc') >= 0 ? firstRole('sonuc') : (n > 1 ? n - 1 : 0);
   // Merkez pozisyonu yoksa en önemli öteki rune merkez sayılır (öneri runesiyle aynı olmasın; iki runelik açılımda ikisi de anılır)
   const center = firstRole('merkez') >= 0 ? firstRole('merkez') : (order.find((i) => i !== adviceIx) ?? order[0]!);
-  const challenge = [...cards.keys()].filter((i) => R[i] === 'zorluk' || (reversed[i] && !cards[i]!.tersOlmaz));
+  const challenge = [...cards.keys()].filter((i) => R[i] === 'zorluk' || tersMi(i));
 
   // ——— 1 · Rune yorumları (§7) ———
   const [LO, HI] = runeCardRange(n);
@@ -391,7 +435,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   let openerIx = 0;
   const links = new Set<string>();
   /** Soru konusunun adı (kalite §4): rune yorumlarının en az yarısı soruya bu adla bağlanır. */
-  const konuAd = sorusuz ? `${o.def.ad} açılımının amacı` : upperFirst(odak && o.askedArea !== 'genel' ? `${askedFrame.ad} alanında ${odak.ad}` : odakAd);
+  const konuAd = sorusuz ? `${acilimKok} açılımının amacı` : upperFirst(odak && o.askedArea !== 'genel' ? `${askedFrame.ad} alanında ${odak.ad}` : odakAd);
   // Yorumda soru konusu geçmiyorsa (ör. alan metni başka bir açılışla başlıyorsa) konuya bağlayan bir cümle eklenir
   // Kök: odak varsa odağın, yoksa sorunun konusunun adı; genel ve sık geçen sözcükler ("hayat", "genel") ayırt edici sayılmaz.
   // Soru genelse (odaksız) konu cümlesi zorlanmaz: her yorumda aynı genel ad tekrar ederdi.
@@ -401,7 +445,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   const kartMetinleri = cards.map((c, i) => {
     const s = S[i]!;
     const d = depth(i);
-    const ters = reversed[i] && !c.tersOlmaz;
+    const ters = tersMi(i);
     // Öneri rolünün bir kısmı öznesiz tavsiye cümlesidir ("… not etmek yararlı olabilir"): rune adı özne yapılmaz (denetçi bulgusu 4)
     const rol = s.rol[R[i]!]!;
     const advice = /yararlı olabilir$/u.test(rol.split(/[;.]/u)[0]!.trim());
@@ -426,7 +470,9 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       const vs = BUTUN[tt];
       const vi = butunUse.get(tt) ?? 0;
       butunUse.set(tt, vi + 1);
-      link = fillT(vs[vi % vs.length]!, { on: BUTUN_ON[i % BUTUN_ON.length]!, A: nm(i), B: nm(other), temaB: S[other]!.tema, ifade: bp.ifade });
+      // "{temaB} bu runenin aşırıya kaçan yanını yumuşatabilir": öteki rune tersse gölge teması dengeleyici sunulmaz
+      const vx = tt === 'dengeleyici' && tersMi(other) && vi % vs.length === 1 ? 2 : vi % vs.length;
+      link = fillT(vs[vx]!, { on: BUTUN_ON[i % BUTUN_ON.length]!, A: nm(i), B: nm(other), temaB: S[other]!.tema, ifade: bp.ifade });
     } else if (single) {
       // Tek runede soru bağı açıkça kurulur (soru konusunun adı yorumda geçer)
       link = `${basKisa} için bu rune en çok ${joinAd(bl)} ${plural(bl.length).konusuna} değiyor.`;
@@ -502,12 +548,19 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       used.add(key); chosen.push(c);
     }
     chosen.sort((a, b) => a.k - b.k);
+    // Bulgu A: destek ve öneri rolündeki ters rune yapıcı karşılığıyla anılır ("… yönünde bir yol gösteriyor"); desteklenen
+    // ya da beslenen taraf ters runeyse ilişki dengeleme olarak anlatılır (gölge tema desteklenmez)
+    const slotTema = (i: number) => ((R[i] === 'destek' || R[i] === 'oneri') && tersMi(i) ? yapici(i) : S[i]!.tema);
+    const dengeRel = K.roller.iliskiler.find((x) => x.tur === 'dengeler') ?? null;
     for (const c of chosen) {
-      const rel = K.roller.iliskiler[c.k]!;
+      let rel = K.roller.iliskiler[c.k]!;
+      let [ia, ib] = [c.ia, c.ib];
+      if (dengeRel && rel.tur === 'destekler' && tersMi(ia)) { rel = dengeRel; [ia, ib] = [ib, ia]; }
+      else if (dengeRel && rel.tur === 'besler' && tersMi(ib)) rel = dengeRel;
       const konu = o.konuCiftleri.find((x) => (x.ia === c.ia && x.ib === c.ib) || (x.ia === c.ib && x.ib === c.ia))?.konu
         ?? `${posName(c.ia)} ile ${posMid(c.ib)}`;
       const body = fillT(pick(rel.metin), {
-        A: nm(c.ia), B: nm(c.ib), posA: posMid(c.ia), posB: posMid(c.ib), PosA: posName(c.ia), PosB: posName(c.ib), temaA: S[c.ia]!.tema, temaB: S[c.ib]!.tema,
+        A: nm(ia), B: nm(ib), posA: posMid(ia), posB: posMid(ib), PosA: posName(ia), PosB: posName(ib), temaA: slotTema(ia), temaB: slotTema(ib),
       });
       // Pozisyon bölümü yalnız pozisyonların işlevsel ilişkisini anlatır; rune sembolizminin ilişkisi etkileşim bölümündedir (kalite §6)
       push(sonra, 'pozisyon', `${konu}: ${capTers(body)}`);
@@ -519,13 +572,17 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   // Rune sembolizminin kendi ilişkisi (kalite §6): pozisyon adları burada anılmaz; soru bağı en çok iki ilişkide, farklı boyutlarla
   let soruCumle = 0;
   for (const p of shown) {
-    const s1 = S[p.i]!, s2 = S[p.j]!;
     const tur = effTur(p);
     let t: string;
     if (tur === 'kosullu') {
       const z = zOf(p), y = z === p.i ? p.j : p.i;
-      t = fillT(pick(K.etkilesim.metin.kosullu!), { Z: nm(z), Y: nm(y), temaZ: S[z]!.tema, temaY: S[y]!.tema, riskZ: riskN(z) });
-    } else t = fillT(pick(K.etkilesim.metin[tur]!), { A: nm(p.i), B: nm(p.j), temaA: s1.tema, temaB: s2.tema, riskA: noun(s1.risk), riskB: noun(s2.risk) });
+      // Koşulun öznesi ters runeyse onun gölge teması "desteklenen" tema olarak anılmaz (bulgu A): ayrı kalıplar
+      t = fillT(pick(tersMi(z) ? K.etkilesim.metin.kosulluTers! : K.etkilesim.metin.kosullu!), { Z: nm(z), Y: nm(y), temaZ: S[z]!.tema, temaY: S[y]!.tema, riskZ: riskN(z), gucZ: S[z]!.guc });
+    } else {
+      // Dengeleyici kalıplarda B dengeleyen, A dengelenen runedir: ters rune dengeleyen yanda anılmaz (bulgu A)
+      const [a, b] = tur === 'dengeleyici' && tersMi(p.j) && !tersMi(p.i) ? [p.j, p.i] : [p.i, p.j];
+      t = fillT(pick(K.etkilesim.metin[tur]!), { A: nm(a), B: nm(b), temaA: S[a]!.tema, temaB: S[b]!.tema, riskA: noun(S[a]!.risk), riskB: noun(S[b]!.risk) });
+    }
     // Soru yoksa "sorunuzda …" cümlesi kurulmaz (denetim R4)
     const q = !sorusuz && p.boyut && !usedQ.has(p.boyut) && soruCumle < 2 ?` ${fillT(pick(K.etkilesim.metin.soru!), { boyut: dims[p.boyut]!.ad, Boyut: upperFirst(dims[p.boyut]!.ad) })}` : '';
     if (q) { usedQ.add(p.boyut!); soruCumle++; }
@@ -544,7 +601,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       return `${posName(i)} konumunda yer aldığı için ${acik}`;
     };
     const top = order.filter((i, k) => k < 2 || (k === 2 && R[i] === 'destek' && n >= 5)).slice(0, 3);
-    for (const [k0, i] of top.entries()) {
+    for (const i of top) {
       const why = [i === physCenter && R[i] === 'merkez' && o.def.duzen ? 'açılımın merkezinde yer aldığı için konunun özünü taşıyor' : reason(i)];
       const sh = shared(i);
       if (sh.length) why.push(`${sorusuz ? "açılımın amacıyla" : "soruyla"} en güçlü bağını ${joinAd(sh.slice(0, 2).map((b) => dims[b]!.ad))} üzerinden kuruyor`);
@@ -552,7 +609,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       const k = shown.filter((p) => p.i === i || p.j === i).length;
       if (k >= 2) why.push(`gösterilen ${k} etkileşimde yer alıyor`);
       if (mainGroup?.primary?.includes(i) && why.length < 3) why.push(`açılımın ana teması olan ${mainGroup.ad} başlığına katkı veriyor`);
-      push(sonra, 'baskin', `${capTers(nm(i))} (${posMid(i)}): ${upperFirst(joinTr(why))}. ${fillT(BASKIN_SON[k0 % BASKIN_SON.length]!, { T: upperFirst(S[i]!.tema), t: S[i]!.tema })}`);
+      push(sonra, 'baskin', `${capTers(nm(i))} (${posMid(i)}): ${upperFirst(joinTr(why))}. ${fillT(pick(BASKIN_SON), { T: upperFirst(S[i]!.tema), t: S[i]!.tema })}`);
     }
     if (domAett) {
       const inA = [...cards.keys()].filter((i) => cards[i]!.takim === domAett);
@@ -560,7 +617,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     }
     // Sembolik tema tekrarı ile fiziksel rune tekrarı ayrıdır (açılımda aynı rune iki kez çıkmaz)
     const g = groupScores().find((x) => x.runes.length >= 2);
-    if (g) push(sonra, 'baskin', `Açılımda aynı rune tekrarlanmıyor; ancak ${joinTr(g.runes.map(nm))} birlikte ${g.ad} temasını taşıyor. Bu, sembolik bir tema tekrarıdır.`);
+    if (g) push(sonra, 'baskin', `Açılımda aynı rune tekrarlanmıyor; ancak ${joinTr(g.runes.map(nm))} birlikte ${g.ad} temasını taşıyor. ${pick(TEKRAR)}`);
   }
 
   // ——— 6 · Açılımın baskın temaları (§11): kaynak rune, pozisyon, soru bağı, temalar arası ilişki ———
@@ -583,9 +640,10 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   }
   if (n >= 2) {
     const groups = groupScores();
-    // Her rune en az bir temada görünsün; yakın kavramlar aynı grupta toplandığından ayrı başlıkta tekrar etmez
+    // Her rune yalnız birincil temasının başlığında anılır (rune denetimi 06.12.2026, bulgu C: Ehwaz ve Fehu iki başlıkta
+    // birden sayılıyordu); başlığın puanı ikincil etiketlerle hesaplanmaya devam eder
     const pickG: typeof groups = [];
-    for (const g of groups) { if (pickG.length >= Math.min(5, n)) break; if (g.runes.some((i) => !pickG.some((x) => x.runes.includes(i))) || pickG.length < 2) pickG.push(g); }
+    for (const g of groups) { if (pickG.length >= Math.min(5, n)) break; if (g.primary.length) pickG.push({ ...g, runes: g.primary }); }
     const usedLink = new Set<string>();
     const usedRel = new Set<string>();
     pickG.forEach((g, k) => {
@@ -638,15 +696,15 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     if (single) {
       ss.push(`${basKisa} için ${cards[0]!.ad} runesinin mesajı, ${S[0]!.tema} temasını kendi koşullarınız içinde değerlendirmek olarak özetlenebilir.`);
       // Genel Özet runenin potansiyelini ve gölgesini anlatır; ana mesaj soru boyutuna odaklanır (iki bölüm birbirini kopyalamaz)
-      ss.push(`Bu okumada özellikle ${dims[dimOf(0)]!.ad} öne çıkıyor; mesajı bu başlık üzerinden düşünmek, ${S[0]!.tema} temasını somutlaştırabilir.`);
+      ss.push(`Bu okumada özellikle ${dims[dimOf(0)]!.ad} öne çıkıyor; mesajı bu başlık üzerinden düşünmek, ${yapici(0)} ${tersMi(0) ? 'yönünü' : 'temasını'} somutlaştırabilir.`);
       ss.push(`${upperFirst(oner0)}, bu mesajı gündelik hayatınıza taşımanın sade bir yolu olabilir.`);
     } else {
-      ss.push(`${basKisa} için açılımın ana mesajı, ${S[center]!.tema} ile ${S[adviceIx]!.tema} temalarını birbirine bağlamak olarak özetlenebilir.`);
+      ss.push(`${basKisa} için açılımın ana mesajı, ${yapici(center)} ile ${yapici(adviceIx)} ${tersMi(center) || tersMi(adviceIx) ? 'yönlerini' : 'temalarını'} birbirine bağlamak olarak özetlenebilir.`);
       ss.push(zi !== null
         ? `${capTers(nm(adviceIx))} ${S[adviceIx]!.guc} yönünde bir tutumu öne çıkarırken ${nm(zi)} ${noun(S[zi]!.risk)} eğilimine karşı dikkatli olmayı hatırlatıyor.`
         : `${capTers(nm(adviceIx))} ${S[adviceIx]!.guc} yönünde bir tutumu öne çıkarıyor; ${nm(center)} ise bu tutumun ${S[center]!.guc} ile desteklenebileceğini düşündürüyor.`);
       if (top2) ss.push(`${capTers(nm(top2.i))} ile ${nm(top2.j)} arasındaki ilişki de bu mesajı tamamlıyor: ${top2.ifade}.`);
-      ss.push(`Bu nedenle ${oner0} ve ${oner1}, ${odakAd} konusunda daha sürdürülebilir bir zemin oluşturabilir.`);
+      ss.push(`Bu nedenle ${oner0} ve ${oner1}, ${odakAd} konusunda ${pick(ZEMIN)}.`);
     }
     // Üst sınır 76: bağlaç çeşitlendirmesi sonradan birkaç sözcük ekleyebilir (hedef 40–80)
     if (wc(ss.join(' ')) > 76 && ss.length > 3) ss.splice(2, 1);
@@ -668,7 +726,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   if (qp && !single) {
     const t = effTur(qp);
     const [x, y] = t === 'kosullu' ? [zOf(qp), zOf(qp) === qp.i ? qp.j : qp.i] : [qp.i, qp.j];
-    addQ(['karsit', 'golge', 'dengeleyici', 'kosullu'].includes(t)
+    addQ(['karsit', 'golge', 'dengeleyici', 'kosullu'].includes(t) || tersMi(x) || tersMi(y)
       ? `${upperFirst(S[x]!.tema)} (${nm(x)}) ile ${S[y]!.tema} (${nm(y)}) arasında, bu sıralar hangisine daha çok alan tanıdığınızı fark ediyor musunuz?`
       : `${upperFirst(S[x]!.tema)} (${nm(x)}) ile ${S[y]!.tema} (${nm(y)}) gündelik hayatınızda hangi küçük adımda buluşabilir?`);
   }
@@ -693,7 +751,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const baglam = sorusuz ? 'açılımın amacı' : 'sorunuz';
     const yonNot = (i: number) => (cards[i]!.tersOlmaz
       ? `${cards[i]!.ad} yön bağımsız bir rune olduğundan anlamını yönden değil, konumdan ve ${sorusuz ? 'açılımın amacından' : 'sorunuzdan'} alıyor.`
-      : reversed[i] ? `${cards[i]!.ad} runesinin ters okunması, ${S[i]!.tema} temasının şimdilik daha içe dönük biçimde yaşandığını düşündürebilir; bunu bir uyarı değil, farkındalık daveti olarak okumak yararlı olabilir.`
+      : reversed[i] ? `${cards[i]!.ad} runesinin ters okunması, ${K.sozluk.get(cards[i]!.id)!.duz.tema} temasının şimdilik daha içe dönük biçimde yaşandığını düşündürebilir; bunu bir uyarı değil, farkındalık daveti olarak okumak yararlı olabilir.`
         : `${cards[i]!.ad} runesinin düz okunması tek başına olumlu bir sonuç anlamına gelmez; anlamını konum ve ${baglam} belirler.`);
     let temel: string;
     if (single) {
@@ -701,7 +759,9 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       P.push({ req: [`${cards[0]!.ad}, ${basMid} için ${S[0]!.tema} temasını öne çıkarıyor.`, `Bu soruda rune, ${S[0]!.guc} yönünde bir yaklaşımın yol gösterici olabileceğini düşündürüyor.`], opt: [o.K.sozluk.get(cards[0]!.id)!.modern, yonNot(0)] });
       P.push({ req: [`Gölge yönü ise ${riskN(0)} olabilir; bunu fark etmek, ${acc(takeFor(0))} kolaylaştırabilir.`], opt: [`${upperFirst(dims[dimOf(0)]!.ad)} konusu, ${cards[0]!.ad} için bu okumada üzerinde durmaya değer bir başlık.`] });
       // Öneri runenin kendi boyutundan; önceki cümleye nedensel bağlanmaz (denetim R5: "Bu yüzden" gerekçesiz kalıyordu)
-      P.push({ req: [`Gündelik hayatta ${takeFor(0)}, ${cards[0]!.ad} okumasının bu dönem için önerdiği yapıcı bir adım olabilir.`], opt: [`${upperFirst(posMid(0))} konumunda ${cards[0]!.ad}, ${S[0]!.tema} temasını gündelik kararlarınıza taşımayı öneriyor.`, `${upperFirst(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${de(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${cards[0]!.ad} okumasında göz önünde tutulabilecek bir başlık.`] });
+      // Öneri havuzu tükendiğinde dönen nötr öbek zaten "gündelik hayatınıza" der: "Gündelik hayatta" ile başlatılmaz (bulgu C)
+      const r3 = takeFor(0);
+      P.push({ req: [`${NOTR_RE.test(r3) ? upperFirst(r3) : `Gündelik hayatta ${r3}`}, ${cards[0]!.ad} okumasının bu dönem için önerdiği yapıcı bir adım olabilir.`], opt: [`${upperFirst(posMid(0))} konumunda ${cards[0]!.ad}, ${yapici(0)} ${tersMi(0) ? 'yönünü' : 'temasını'} gündelik kararlarınıza taşımayı öneriyor.`, `${upperFirst(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${de(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${cards[0]!.ad} okumasında göz önünde tutulabilecek bir başlık.`] });
       temel = `${upperFirst(emir(0))}; ${riskN(0)} karşısında uyanık kalmak bu adımı daha dengeli kılabilir.`;
     } else {
       // Sentez sırası (kalite §11, §13): atmosfer ve soruya yanıt → fırsatlar ve kaynaklar → dikkat edilecek konu →
@@ -710,9 +770,10 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       const ch = [...challenge].sort((x, y) => Number(R[y] === 'zorluk') - Number(R[x] === 'zorluk') || Number(x === m) - Number(y === m));
       const z = ch[0] ?? null;
       const BAL: readonly Tur[] = ['dengeleyici', 'kosullu', 'destek', 'tamamlayici'];
-      const balP = z === null ? null : [...shown, ...pairs].find((p) => (p.i === z || p.j === z) && BAL.includes(effTur(p)) && (p.i === z ? p.j : p.i) !== m) ?? null;
+      // Denge unsuru ters rune olmaz (bulgu A: "Ters Thurisaz bu noktada bir denge unsuru")
+      const balP = z === null ? null : [...shown, ...pairs].find((p) => (p.i === z || p.j === z) && BAL.includes(effTur(p)) && (p.i === z ? p.j : p.i) !== m && !tersMi(p.i === z ? p.j : p.i)) ?? null;
       const bal0 = z === null ? null : balP ? (balP.i === z ? balP.j : balP.i)
-        : ([...cards.keys()].find((i) => i !== z && i !== m && i !== a && R[i] === 'destek') ?? null);
+        : ([...cards.keys()].find((i) => i !== z && i !== m && i !== a && R[i] === 'destek' && !tersMi(i)) ?? null);
       // Küçük açılımda öneri runesi zaten kendi paragrafında anlatılır; aynı rune art arda üç cümlede anılmaz
       const bal = n <= 3 && bal0 === a ? null : bal0;
       const sup = [...cards.keys()].filter((i) => i !== m && i !== a && i !== z && i !== bal && (R[i] === 'destek' || R[i] === 'gecmis' || R[i] === 'merkez'));
@@ -723,14 +784,16 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       // P1: genel atmosfer, ana tema ve sorunun sembolik yanıtı
       P.push({
         req: [
-          sorusuz ? `Açılımın genel atmosferi ${S[m]!.tema} etrafında şekilleniyor; bu, ${o.def.ad} açılımının amacıyla doğrudan ilişkili.`
+          sorusuz ? `Açılımın genel atmosferi ${S[m]!.tema} etrafında şekilleniyor; bu, ${acilimKok} açılımının amacıyla doğrudan ilişkili.`
             : `Açılımın genel atmosferi, ${basMid} karşısında ${S[m]!.tema} etrafında şekilleniyor.`,
           `${upperFirst(posMid(m))} konumundaki ${nm(m)}, ${sorusuz ? 'bu açılımda' : 'bu soruya'} ${/m[ae]k$/u.test(S[m]!.guc) ? acc(S[m]!.guc) : `${S[m]!.guc} temasını`} öne çıkararak ${sorusuz ? 'yol gösteriyor; bu yön' : 'yanıt veriyor; bu yanıt'} özellikle ${dims[dimOf(m)]!.ad} söz konusu olduğunda belirginleşebilir.`,
         ],
         opt: [yonNot(m), o.K.sozluk.get(cards[m]!.id)!.modern,
           ...(domAett ? [`${AETT_AD[domAett]} öne çıktığı için ${o.aettAlan[domAett]} temaları da bu atmosferin bir parçası olarak okunabilir.`] : []),
           ...(eslik !== null
-          ? [`${capTers(nm(eslik))} ${de(cards[eslik]!.ad)} ${posMid(eslik)} konumundan bu ana temaya ${S[eslik]!.tema} yönüyle eşlik ediyor.`] : [])],
+          ? [tersMi(eslik)
+            ? `${capTers(nm(eslik))} ise ${posMid(eslik)} konumundan bu tabloya ${S[eslik]!.tema} eğilimiyle dikkat isteyen bir yan ekliyor.`
+            : `${capTers(nm(eslik))} ${de(cards[eslik]!.ad)} ${posMid(eslik)} konumundan bu ana temaya ${S[eslik]!.tema} yönüyle eşlik ediyor.`] : [])],
       });
       // P2: fırsatlar ve güçlü kaynaklar
       const p2: string[] = [], opt2: string[] = [];
@@ -741,11 +804,13 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
           ? (k % 2 === 0
             ? `${posName(i)} konumundaki ${nm(i)}, bugüne taşıdığınız ${S[i]!.tema} deneyiminin bugünkü tabloyu biçimlendirdiğini düşündürüyor.`
             : `${capTers(nm(i))} ${de(cards[i]!.ad)} ${posMid(i)} konumundan, ${S[i]!.tema} temasının önceki deneyimlerden bugüne uzanan bir etki olabileceğini gösteriyor.`)
-          : k === 0 ? `${capTers(nm(i))}, ${posMid(i)} konumundan ${S[i]!.tema} temasını bir imkân olarak öne çıkarıyor; ${takeFor(i)}, bu imkânı somutlaştırabilir.` // R5: runenin kendi boyutundan
+          // Bulgu A: ters runenin gölge teması imkân ya da kaynak olarak sunulmaz; yapıcı karşılığı (guc) anılır
+          : k === 0 ? `${capTers(nm(i))}, ${posMid(i)} konumundan ${tersMi(i) ? acc(S[i]!.guc) : `${S[i]!.tema} temasını`} bir imkân olarak öne çıkarıyor; ${takeFor(i)}, bu imkânı somutlaştırabilir.` // R5: runenin kendi boyutundan
             : k === 1 ? `${posName(i)} konumundaki ${nm(i)} ise ${S[i]!.guc} yönündeki gücünüzü hatırlatıyor; bunu ${dims[b]!.ad} konusunda değerlendirmek yararlı olabilir.`
-              : k === 2 ? `Elinizdeki kaynaklardan biri de ${nm(i)} runesinin getirdiği ${S[i]!.tema}.`
+              : k === 2 ? (tersMi(i) ? `${capTers(nm(i))} ${de(cards[i]!.ad)} ${S[i]!.guc} yönünde bir imkânı hatırlatıyor.` : `Elinizdeki kaynaklardan biri de ${nm(i)} runesinin getirdiği ${S[i]!.tema}.`)
                 : k === 3 ? `${capTers(nm(i))}, ${posMid(i)} konumunda ${S[i]!.guc} yönünde bir imkân sunuyor.`
-                  : `${capTers(nm(i))} ${de(cards[i]!.ad)} ${S[i]!.tema} temasıyla bu tabloyu zenginleştiriyor.`;
+                  : tersMi(i) ? `${capTers(nm(i))} ${de(cards[i]!.ad)} ${S[i]!.guc} yönünde bir imkânı tabloya katıyor.`
+                    : `${capTers(nm(i))} ${de(cards[i]!.ad)} ${S[i]!.tema} temasıyla bu tabloyu zenginleştiriyor.`;
         (k < 2 ? p2 : opt2).push(s);
       }
       if (p2.length) P.push({ req: p2, opt: opt2 });
@@ -773,7 +838,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       const p4: string[] = [], opt4: string[] = [];
       if (z !== null && bal !== null) {
         mentioned.add(bal);
-        p4.push(`${capTers(nm(bal))} bu noktada bir denge unsuru olarak öne çıkıyor; ${S[bal]!.tema}, ${S[z]!.tema} temasını daha sürdürülebilir bir yöne taşıyabilir.`);
+        p4.push(`${capTers(nm(bal))} bu noktada bir denge unsuru olarak öne çıkıyor; ${S[bal]!.tema}, ${S[z]!.tema} temasını ${pick(DENGE_YON)}.`);
         if (balP && effTur(balP) === 'kosullu') p4.push(`Bu denge, ${riskN(z)} fark edildiğinde daha kolay kurulabilir.`);
       }
       // Aynı ifadeli iki ilişki özette bir kez anılır
@@ -804,11 +869,23 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
         mentioned.add(s5);
         if (s5b >= 0) mentioned.add(s5b);
         // Öneriler o runenin kendi boyutundan (R5); "denemeyi deneyebilirsiniz" yinelemesi olmasın diye fiil kalıbı kullanılmaz (R8)
+        const t5 = tersMi(s5);
+        const yon5 = s5b >= 0 ? `${posName(s5b)} konumundaki ${nm(s5b)}, ${t5 ? `bu eğilimin ${S[s5b]!.guc} yoluyla dengelenebileceğini` : `bu yöne ${S[s5b]!.guc} yoluyla ulaşılabileceğini`} düşündürüyor.` : null;
+        // Bulgu A ve B: ters runenin gölge teması "desteklenecek yön" ya da "yol" olarak sunulmaz; "olası gelişim yönü" yalnız
+        // geleceğe dönük sonuç pozisyonlarında kullanılır
         P.push(R[s5] === 'sonuc'
-          ? { req: [`${capTers(nm(s5))} ise sürecin olası gelişim yönünü temsil ediyor. Süreç ${S[s5]!.tema} yönünde ilerleyebilir; bu belirlenmiş bir sonuç değil, bugünkü tutumlarınızın işaret ettiği bir olasılık.`], opt: [
-            ...(s5b >= 0 ? [`${posName(s5b)} konumundaki ${nm(s5b)}, bu yöne ${S[s5b]!.guc} yoluyla ulaşılabileceğini düşündürüyor.`] : []),
-            `${upperFirst(takeFor(s5))}, ${S[s5]!.tema} yönünü desteklemenin bir yolu olabilir.`] }
-          : { req: [`${posName(s5)} konumundaki ${nm(s5)} ise yolun ${S[s5]!.tema} üzerinden açılabileceğini gösteriyor.`], opt: [`${upperFirst(takeFor(s5))}, ${nm(s5)} runesinin önerisini gündelik hayata taşımanın bir yolu olabilir.`] });
+          ? { req: [GELISIM_POZ.has(o.positions[s5]!)
+            ? (t5
+              ? `${capTers(nm(s5))} ise sürecin olası gelişiminde ${S[s5]!.tema} eğiliminin belirginleşebileceğini düşündürüyor; bu belirlenmiş bir sonuç değil, bugünkü tutumlarınızla değişebilecek bir olasılık.`
+              : `${capTers(nm(s5))} ise sürecin olası gelişim yönünü temsil ediyor. Süreç ${S[s5]!.tema} yönünde ilerleyebilir; bu belirlenmiş bir sonuç değil, bugünkü tutumlarınızın işaret ettiği bir olasılık.`)
+            : (t5
+              ? `${posName(s5)} konumundaki ${nm(s5)} ise tablonun bütününde ${S[s5]!.tema} eğiliminin dikkat istediğini gösteriyor; bu belirlenmiş bir sonuç değil, fark edildikçe değişebilecek bir durum.`
+              : `${posName(s5)} konumundaki ${nm(s5)} ise tablonun bütününde ${S[s5]!.tema} temasını öne çıkarıyor; bu belirlenmiş bir sonuç değil, bugünkü tutumlarınızın işaret ettiği bir yön.`)], opt: [
+            ...(yon5 ? [yon5] : []),
+            t5 ? `${upperFirst(takeFor(s5))}, bu eğilimi yumuşatmanın bir yolu olabilir.` : `${upperFirst(takeFor(s5))}, ${S[s5]!.tema} yönünü desteklemenin bir yolu olabilir.`] }
+          : { req: [t5
+            ? `${posName(s5)} konumundaki ${nm(s5)} ise yolun ${S[s5]!.guc.replace(/m([ae])k$/u, (_m, v: string) => `m${v}kt${v}n`)} geçebileceğini gösteriyor.`
+            : `${posName(s5)} konumundaki ${nm(s5)} ise yolun ${S[s5]!.tema} üzerinden açılabileceğini gösteriyor.`], opt: [`${upperFirst(takeFor(s5))}, ${nm(s5)} runesinin önerisini gündelik hayata taşımanın bir yolu olabilir.`] });
       }
       // Anılmayan runeler bütünlük için seçmeli cümle olarak (kalite §5: hiçbir rune dışarıda kalmaz)
       for (const i of cards.keys()) if (!mentioned.has(i)) P[p4Ix]!.opt.push(`${capTers(nm(i))} ${de(cards[i]!.ad)} ${posMid(i)} konumunda ${S[i]!.tema} yönüyle tabloya ${pick(TABLO_SON)}`);
@@ -825,9 +902,9 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       const r0own = ma.find((x) => !usedRec.has(x)) ?? null;
       if (r0own) usedRec.add(r0own);
       const recs = [r0own ?? take(...otherDims), take(...otherDims), take(...otherDims)];
-      const sv = { N: N_AD[n] ?? String(n), A: nm(m), B: nm(b2), r0: recs[0]!, r1: recs[1]!, R1: upperFirst(recs[1]!), da1: de(recs[1]!), r2: recs[2]!, R2: upperFirst(recs[2]!), da2: de(recs[2]!), temaA: S[a]!.tema };
+      const sv = { N: N_AD[n] ?? String(n), A: nm(m), B: nm(b2), r0: recs[0]!, r1: recs[1]!, R1: upperFirst(recs[1]!), da1: de(recs[1]!), r2: recs[2]!, R2: upperFirst(recs[2]!), da2: de(recs[2]!), temaA: yapici(a) };
       // Öneri havuzu tükenince dönen nötr ifade sentezde tekrar edilmez: ikinci cümle ve kapanış cümlesi o durumda düşer
-      const notr = (x: string) => x.startsWith('bu farkındalığı küçük');
+      const notr = (x: string) => NOTR_RE.test(x);
       const bas6 = capTers(fillT(pick(r0own ? SENTEZ_BAS : SENTEZ_BAS_ADSIZ), sv)).split(/(?<=[.!?])\s+/);
       P.push({
         // Şablon iki cümledir; cümleler ayrı öğe olarak verilir (smooth() art arda aynı yüklemi cümle düzeyinde düzeltir)
@@ -835,7 +912,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
         opt: [
           ...(n >= 6 && mainGroup?.primary?.length ? [`${upperFirst(joinTr(mainGroup.primary.slice(0, 2).map(nm)))} ile belirginleşen ${mainGroup.ad} teması, ${lowerFirst(N_AD[n] ?? String(n))} runenin ortak çizgisi gibi okunabilir.`] : []),
           ...(notr(recs[2]!) || notr(recs[1]!) ? [] : [fillT(pick(SENTEZ_SON), sv)]),
-          ...(n >= 4 && b2 !== m ? [`${upperFirst(S[m]!.tema)} ile ${S[b2]!.tema} bu açılımın en belirgin iki yönü olduğundan, bu dönemde önceliği hangisine vereceğinizi seçmek yararlı olabilir.`] : []),
+          ...(n >= 4 && b2 !== m ? [`${upperFirst(yapici(m))} ile ${yapici(b2)} bu açılımın en belirgin iki yönü olduğundan, bu dönemde önceliği hangisine vereceğinizi seçmek yararlı olabilir.`] : []),
         ],
       });
       // Küçük açılımlarda (3 rune ve altı) olası gelişim cümlesi ilişkiler paragrafına katılır (paragraf dengesi)
@@ -920,5 +997,29 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     }
   }
 
-  return { kartMetinleri, cerceveEk, once, sonra, sorular: qs.slice(0, want), genelOzet };
+  // ——— Tema etiketi çeşitlemesi (rune denetimi 06.12.2026, bulgu D: "iletişimde tıkanma" bir okumada 8 kez geçiyordu) ———
+  // Okuma sırasıyla (rune yorumları, bölümler, sorular, Genel Özet) bir temanın her ikinci anılışı sözlükteki eş anlamlı adıyla
+  // yazılır. Yalnız küçük harfle geçen etiket değişir; cümle başındaki ve başlıklardaki ad korunur.
+  const sorular = qs.slice(0, want);
+  {
+    const labels = [...new Map(cards.map((_, i) => [S[i]!.tema, S[i]!.temaAlt] as const)).entries()].sort((a, b) => b[0].length - a[0].length);
+    const seen = new Map<string, number>();
+    // Etiketler düz sözcük öbekleridir (sözlük şeması); yine de düzenli ifade karakterleri kaçırılır
+    const re = new RegExp(labels.map(([t]) => t.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|'), 'gu');
+    const alt = new Map(labels);
+    // Tema grubu adları ("sabır ve bilinçli duraklama") korunur: içlerindeki rune teması değiştirilmez ve sayılmaz. Adı bir
+    // rune temasıyla aynı olan grup ("değişen koşullara uyum") korunmaz; orada eş anlamlı ad da doğru okunur.
+    // Etkileşim ifadeleri de korunur: içlerinde bir tema adı geçebilir ("köklere bağlı kalırken değişen koşullara uyum sağlamak")
+    const ifadeler = K.etkilesim.kurallar.map((x) => x.ifade).filter((x) => labels.some(([t]) => x.includes(t) && x !== t));
+    const grupAd = [...new Set([...K.etkilesim.temaGruplari.filter((g) => !alt.has(g.ad)).map((g) => g.ad), ...ifadeler].flatMap((x) => [x, upperFirst(x)]))].sort((a, b) => b.length - a.length);
+    const grupRe = new RegExp(`(${grupAd.map((x) => x.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|')})`, 'u');
+    const varyPart = (t: string) => t.replace(re, (m) => { const k = seen.get(m) ?? 0; seen.set(m, k + 1); return k % 2 === 1 ? alt.get(m)! : m; });
+    const vary = (t: string) => (labels.length ? t.split(grupRe).map((x, k) => (k % 2 === 1 ? x : varyPart(x))).join('') : t);
+    kartMetinleri.forEach((t, i) => { kartMetinleri[i] = vary(t); });
+    for (const x of [...once, ...sonra]) x.metin = vary(x.metin);
+    sorular.forEach((t, i) => { sorular[i] = vary(t); });
+    genelOzet.paragraflar = genelOzet.paragraflar.map(vary);
+    if (genelOzet.temelMesaj) genelOzet.temelMesaj = vary(genelOzet.temelMesaj);
+  }
+  return { kartMetinleri, cerceveEk, once, sonra, sorular, genelOzet };
 }

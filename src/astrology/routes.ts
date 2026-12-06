@@ -478,7 +478,7 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
     };
     // Sinastri talimatı (23.11.2026): tek merkezi veri yapısı. Bütün menüler bu yanıttan beslenir; ilişki türü hesabı değiştirmez.
     const model = synastryModel(a.result.chart, b.result.chart);
-    // Belirtilmemişse null: romantik varsayılan bağlam, ama "seçildi" cümlesi yazılmaz (eş oturum denetimi B2)
+    // Belirtilmemişse null: nötr bağlam (romantik dil yalnız romantik/evlilik açıkça seçildiyse; denetim 06.12.2026), "seçildi" cümlesi yazılmaz
     const iliski: Relation | null = query.data.iliski ?? null;
     const common = {
       surum: model.surum,
@@ -854,7 +854,7 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
     const year = Number(date.slice(0, 4));
     if (year < SKY_MIN_YEAR || year > SKY_MAX_YEAR) return badQuery(reply);
     const { iddialar: _claims, ...r } = weeklySignReading(signs, daily, sign, date, appTimeZone);
-    return { ...r, genelOzet: weeklySummary(astro, r) };
+    return { ...r, genelOzet: weeklySummary(astro, r, daily.evTema) };
   });
 
   // Ay takvimi: kişisel veri yok, oturum gerekmez. Varsayılan: uygulama saat dilimindeki bu ay.

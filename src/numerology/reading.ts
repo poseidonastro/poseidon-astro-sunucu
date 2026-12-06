@@ -21,9 +21,14 @@ export type Meaning = {
   readonly guclu: readonly string[];
   readonly gelisim: readonly string[];
   readonly iliski: string;
+  /** "İş yaşamında" (yetişkin) ya da "Okulda ve oyunda" (18 yaş altı); ekran bu başlığı gösterir. */
+  readonly isBaslik: string;
   readonly is: string;
   readonly soru: string;
 };
+
+/** Bu yaşın altında iş yaşamı metni yerine okul/oyun metni gösterilir (Vedik bölümdeki VEDIC_ADULT_AGE ile aynı sınır). */
+export const ADULT_AGE = 18;
 
 const steps = (s: readonly Step[]): StepView[] => s.map((x) => ({ etiket: x.label, islem: x.expr, deger: x.value }));
 
@@ -50,10 +55,12 @@ export function resultView(lib: NumerologyLibrary, r: NumResult): ResultView {
   };
 }
 
-/** Ana sayı yorumu (yaşam yolu, ifade). */
-export function meaning(lib: NumerologyLibrary, n: number, title: string): Meaning {
+/** Ana sayı yorumu (yaşam yolu, ifade). 18 yaş altında iş yaşamı metni okul/oyun metniyle değişir (denetim 06.12.2026-2, bulgu 2). */
+export function meaning(lib: NumerologyLibrary, n: number, title: string, age: number = ADULT_AGE): Meaning {
   const e = entry(lib, n);
-  return { baslik: `${title} ${n} · ${e.ad}`, genel: e.genel, guclu: e.guclu, gelisim: e.gelisim, iliski: e.iliski, is: e.is, soru: e.soru };
+  const minor = age < ADULT_AGE;
+  return { baslik: `${title} ${n} · ${e.ad}`, genel: e.genel, guclu: e.guclu, gelisim: e.gelisim, iliski: e.iliski,
+    isBaslik: minor ? 'Okulda ve oyunda' : 'İş yaşamında', is: minor ? e.isCocuk : e.is, soru: e.soru };
 }
 
 export const soulText = (lib: NumerologyLibrary, n: number) =>
@@ -72,7 +79,7 @@ export function soulPersonalityText(lib: NumerologyLibrary, soul: number, pers: 
 }
 
 export const yearText = (lib: NumerologyLibrary, year: number, n: number) =>
-  `${year} yılı, bu hesaplama sisteminde ${entry(lib, n).donem} temalarıyla ilişkilendirilen ${n}. kişisel yıl temasına karşılık gelir.`;
+  `${year} yılı, numeroloji geleneğinde ${entry(lib, n).donem} temalarıyla ilişkilendirilen ${n}. kişisel yıl temasına karşılık gelir.`;
 export const themeText = (lib: NumerologyLibrary, n: number) => `Sembolik tema: ${joinTr(entry(lib, n).anahtar)}.`;
 export const numberText = (lib: NumerologyLibrary, n: number) =>
   `${n} sayısı numeroloji geleneğinde ${joinTr(entry(lib, n).anahtar)} temalarıyla ilişkilendirilir.`;

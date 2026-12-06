@@ -67,16 +67,19 @@ describe('İlerletilmiş Haritalar yorum motoru', () => {
     }
   });
 
-  it('tek başına burç metni yok: nokta yorumu burç + rol + ev (saat biliniyorsa) birlikte; açı cümleleri orb ve yönü içerir', () => {
+  it('tek başına burç metni yok: nokta yorumu burç + rol + ev (saat biliniyorsa) birlikte; açı cümleleri yöntemi ve yönü içerir, orb/İP/SA kısaltması yok', () => {
     const { reading, state, acilar } = run(CASES[0]);
     const venus = state.noktalar.find((x) => x.key === 'venus')!;
     const t = reading.noktalar.venus!;
     assert.match(t, /İlerletilmiş Venüs/);
     assert.match(t, /ilişkiler, değerler/);
     assert.match(t, new RegExp(`${venus.natalEv}\\. evinde`));
-    const aspectTexts = reading.bolumler.slice(1, 7).flatMap((b) => b.metinler).filter((x) => /\(orb \d+°\d\d′, /.test(x));
+    const aspectTexts = reading.bolumler.slice(1, 7).flatMap((b) => b.metinler).filter((x) => /(açısı var|kavuşuyor) \((yaklaşıyor|ayrılıyor|tam)/.test(x));
     assert.ok(aspectTexts.length > 0 || acilar.length === 0);
-    for (const x of aspectTexts) assert.match(x, /^(İlerletilmiş|SA) /);
+    for (const x of aspectTexts) assert.match(x, /^(İlerletilmiş|Solar arkla ilerletilmiş) /);
+    // Denetim 06.12.2026: kullanıcı metninde "orb 0°23′" ya da İP/SA kısaltması yok (yöntem rozetleri ayrı alanda)
+    const all = [...reading.bolumler.flatMap((b) => b.metinler), ...Object.values(reading.noktalar)].join(' ');
+    assert.doesNotMatch(all, /\borb\b|(^|\s)(İP|SA)\s/u);
   });
 
   it('aynı veri aynı sonuç (belirlenimli); farklı tarih farklı içerik', () => {

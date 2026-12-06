@@ -1,4 +1,5 @@
 import type { DailyPacket } from '../../astrology/daily-engine.ts';
+import { passPosition } from '../../astrology/transit-analysis.ts';
 import { BANNED } from '../content/tarot.ts';
 import { ASPECT, fmtOrb, PLANET, POINT, SIGN, type DailyReading, type Item, type Summary } from './daily-reading.ts';
 
@@ -15,7 +16,7 @@ export type DailyIssue = { readonly kod: string; readonly yer: string; readonly 
 
 const PNAMES = Object.entries(PLANET);
 const POINTS = Object.entries(POINT).sort((a, b) => b[1].length - a[1].length);
-const ASPECT_WORDS: Record<string, string> = { kavuşum: 'conjunction', sekstil: 'sextile', kare: 'square', üçgen: 'trine', karşıt: 'opposition' };
+const ASPECT_WORDS: Record<string, string> = { kavuşum: 'conjunction', sekstil: 'sextile', altmışlık: 'sextile', kare: 'square', üçgen: 'trine', karşıt: 'opposition' };
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** §19 kalıpları: bir bölümde 2'den çok geçmemeli. */
 const KALIP = [/temasını öne çıkarıyor/giu, /gündemde olduğunu düşündürür/giu, /bu gezegen şunu simgeler/giu, /dengeyi destekliyor/giu, /enerjinizi bilinçli kullanın/giu, /bu konuya alan açın/giu, /uyumlu bir görünüm olarak okunur/giu, /bu temayı gündeme getiriyor/giu];
@@ -57,7 +58,7 @@ export function checkDaily(p: DailyPacket, r: DailyReading): DailyIssue[] {
     for (const s of text.split(/(?<=[.!?;])\s+/u)) {
       // Gezegen + (doğum haritanızdaki) nokta + açı → hesaplanmış transit olmalı
       for (const [pk, pn] of PNAMES) {
-        const re = new RegExp(`(^|[^\\p{L}])${esc(pn)}('\\p{L}+)?,?\\s+(şu sıralar\\s+)?(doğum haritanızdaki\\s+)?(${POINTS.map(([, v]) => esc(v)).join('|')})\\s+ile\\s+(kavuşum|sekstil|kare|üçgen|karşıt)`, 'u');
+        const re = new RegExp(`(^|[^\\p{L}])${esc(pn)}('\\p{L}+)?,?\\s+(şu sıralar\\s+)?(doğum haritanızdaki\\s+)?(${POINTS.map(([, v]) => esc(v)).join('|')})\\s+ile\\s+(kavuşum|sekstil|altmışlık|kare|üçgen|karşıt)`, 'u');
         const m = re.exec(s);
         if (!m) continue;
         const ptKey = POINTS.find(([, v]) => v === m[5])![0];
@@ -87,9 +88,18 @@ export function checkDaily(p: DailyPacket, r: DailyReading): DailyIssue[] {
     if (t) {
       const head = `${PLANET[t.transiting]}`;
       if (!x.baslik.startsWith(head) || !x.baslik.includes(ASPECT[t.type]!.ad)) add('baslik', yer, `Başlık kaynakla uyuşmuyor: ${x.baslik}`, t.id);
+      // Etiketsiz orb öğle 12:00 değeridir; "en dar orb" gün içindeki en küçük değerdir (burç denetimi B2)
       const orbShown = /(?<!dar )orb (\d+°\d{2}′)/u.exec(x.metin)?.[1];
-      const want = fmtOrb(t.kesinlesmeler.length ? 0 : t.transiting === 'moon' || (t.kapsam === 'hassas' && t.orbOgle > 1) ? t.orbEnKucuk : t.orbOgle);
-      if (orbShown && orbShown !== want && orbShown !== fmtOrb(t.orbEnKucuk)) add('orb-hatasi', yer, `Orb ${orbShown}, pakette ${want}`, t.id);
+      if (orbShown && orbShown !== fmtOrb(t.orbOgle)) add('orb-hatasi', yer, `Orb ${orbShown}, pakette öğle orbu ${fmtOrb(t.orbOgle)}`, t.id);
+      const darShown = /en dar orb (\d+°\d{2}′)/u.exec(x.metin)?.[1];
+      if (darShown && darShown !== fmtOrb(t.orbEnKucuk)) add('orb-hatasi', yer, `En dar orb ${darShown}, pakette ${fmtOrb(t.orbEnKucuk)}`, t.id);
+      // Evre tek kaynaktan (burç denetimi B3): "yaklaşıyor" ile "kesinleşme sonrası / geride bırakıyor" aynı maddede olmaz;
+      // "yaklaşıyor" yalnız orb daralırken ve (yavaş gezegende) bu geçişte ileride bir kesinleşme varken söylenir.
+      const yaklas = /kesinleşmeye yaklaş/u.test(x.metin);
+      if (yaklas && /kesinleşme sonrası|geride bırakıyor/u.test(x.metin)) add('faz-celiski', yer, `Aynı maddede yaklaşan ve geçmiş evre: ${x.metin.slice(0, 120)}`, t.id);
+      const noon = Date.parse(p.gun.ogle);
+      // İleride kesinleşme öğleyi içeren orb içi dönemde olmalı (burç denetimi 2): arada orb dışına çıkılan sonraki dönem sayılmaz
+      if (yaklas && (t.durum !== 'yaklasan' || (t.gecis && !passPosition(t.gecis, noon).ileride.length))) add('faz-hatasi', yer, `Orb daralmıyor ya da bu orb döneminde ileride kesinleşme yok: ${x.metin.slice(0, 120)}`, t.id);
       // Denetim G2 (§4): doğum saati bilinmiyorsa doğum Ay'ına kesinleşme saati verilmez
       if (t.yaklasik && /(?<!\d)([01]\d|2[0-3]):[0-5]\d(?!\d)/u.test(x.metin)) add('saatsiz-ay', yer, `Yaklaşık hedefe saat verilmiş: ${x.metin.slice(0, 100)}`, t.id);
       if (t.vade === 'uzun' && /yeni başlayan bir geçiş|bugün başlıyor/u.test(x.metin) && !p.evGecisleri.some((g) => g.body === t.transiting)) add('vade', yer, 'Uzun vadeli transit günlük olay gibi sunulmuş', t.id);

@@ -67,7 +67,7 @@ describe('Hesap silme web sayfası', () => {
     assert.match(page.body, /href="https:\/\/www\.poseidonastro\.com\/hesap-silme"/);
     assert.match(page.body, /destek@poseidonastro\.com/);
     assert.match(page.body, /Türkiye \(İstanbul\)/);
-    assert.match(page.body, /Sürüm: 5 · 04.12.2026/);
+    assert.match(page.body, /Sürüm: 6 · 06.12.2026/);
   });
 
   it('akış: Google ile açılmış hesap e-posta koduyla bulunur, onay metniyle kalıcı silinir; onay metni yanlışsa silinmez', async () => {

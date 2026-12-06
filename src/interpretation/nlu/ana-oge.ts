@@ -21,12 +21,35 @@ type Oge = {
   readonly konu: Topic;
   /** Öğenin konuya katkı ağırlığı (sözlük konu bulamazsa ya da zayıfsa). */
   readonly w?: number;
+  /** Kart cümlesinin başına gelen yer öbeği ("patronunuzla ilişkinizde"); yoksa "<öbek> konusunda". */
+  readonly yer?: string;
+  /** Öğe bir kişidir (patron, iş arkadaşı): kişi ilişkisi öbeği ("iş ortamınızdaki ilişkiler") ayrıca anılmaz. */
+  readonly kisi?: boolean;
+  /** Üçüncü şahıs iyelik ("okulu"): öğe soruda bir yakına aitse ("torunumun okulu") "torununuzun okulu" kurulur. */
+  readonly ucuncu?: string;
 };
 
-const O = (id: string, kok: string, ad: string, iyelik: string, tek: string, konu: Topic, w = 1.2): Oge => ({ id, kok, ad, iyelik, tek, konu, w });
+const O = (id: string, kok: string, ad: string, iyelik: string, tek: string, konu: Topic, w = 1.2, x: { yer?: string; kisi?: boolean; ucuncu?: string } = {}): Oge =>
+  ({ id, kok, ad, iyelik, tek, konu, w, ...x });
 
 /** Sıra önemli: çok sözcüklü kökler önce. */
 export const OGELER: readonly Oge[] = [
+  // Özgünlük talimatı (06.12.2026, madde 1): okuma sorunun nesnesini (patron, okul, spor …) açıkça anar
+  O('is-arkadasi', 'is arkadas', 'iş arkadaşı', 'iş arkadaşınız', 'iş arkadaşlarınızla ilişkiniz', 'kariyer', 1.2, { yer: 'İş arkadaşlarınızla ilişkinizde', kisi: true }),
+  O('is-gorusmesi', 'is gorusme|mulakat', 'iş görüşmesi', 'iş görüşmeniz', 'iş görüşmeniz', 'kariyer', 1.2, { yer: 'İş görüşmesi sürecinizde' }),
+  O('spor-salonu', 'spor salon', 'spor salonu', 'spor salonunuz', 'spor hedefiniz', 'kisisel-gelisim', 1.0, { yer: 'Spor hedefinizde' }),
+  O('patron', 'patron', 'patron', 'patronunuz', 'patronunuzla ilişkiniz', 'kariyer', 1.2, { yer: 'Patronunuzla ilişkinizde', kisi: true }),
+  O('yonetici', 'yonetici', 'yönetici', 'yöneticiniz', 'yöneticinizle ilişkiniz', 'kariyer', 1.2, { yer: 'Yöneticinizle ilişkinizde', kisi: true }),
+  O('mudur', 'mudur(?!luk)', 'müdür', 'müdürünüz', 'müdürünüzle ilişkiniz', 'kariyer', 1.2, { yer: 'Müdürünüzle ilişkinizde', kisi: true }),
+  O('terfi', 'terfi', 'terfi', 'terfiniz', 'terfi beklentiniz', 'kariyer', 1.2, { yer: 'Terfi beklentinizde' }),
+  O('staj', 'staj', 'staj', 'stajınız', 'staj süreciniz', 'kariyer', 1.2, { yer: 'Staj sürecinizde', ucuncu: 'stajı' }),
+  O('maas', 'maas', 'maaş', 'maaşınız', 'maaş beklentiniz', 'para', 1.2, { yer: 'Maaşınızla ilgili beklentinizde' }),
+  O('borc', 'borc', 'borç', 'borcunuz', 'borç meseleniz', 'para', 1.2, { yer: 'Borçlarınızla ilgili konuda' }),
+  O('sinav', 'sinav', 'sınav', 'sınavınız', 'sınav süreciniz', 'kisisel-gelisim', 1.2, { yer: 'Sınav sürecinizde', ucuncu: 'sınavı' }),
+  O('universite', 'universite', 'üniversite', 'üniversiteniz', 'üniversite hayatınız', 'kisisel-gelisim', 1.2, { yer: 'Üniversite hayatınızda', ucuncu: 'üniversitesi' }),
+  O('okul', 'okul(?! ?(taksit|ucret|masraf))', 'okul', 'okulunuz', 'okul hayatınız', 'kisisel-gelisim', 1.2, { yer: 'Okul hayatınızda', ucuncu: 'okulu' }),
+  O('spor', 'spor|fitness|pilates', 'spor', 'sporunuz', 'spor hedefiniz', 'kisisel-gelisim', 1.0, { yer: 'Spor hedefinizde' }),
+  O('dugun', 'dugun', 'düğün', 'düğününüz', 'düğün planınız', 'evlilik-aile', 1.2, { yer: 'Düğün planınızda', ucuncu: 'düğünü' }),
   O('ikinci-el-araba', 'ikinci el (araba|arac|otomobil)', 'ikinci el araba', 'ikinci el arabanız', 'araba seçiminiz', 'para'),
   O('evcil-hayvan', 'evcil hayvan', 'evcil hayvan', 'evcil hayvanınız', 'evcil hayvan sahiplenme isteğiniz', 'kisisel-gelisim'),
   O('youtube', 'youtube kanal', 'YouTube kanalı', 'YouTube kanalınız', 'YouTube kanalı fikriniz', 'kariyer'),
@@ -79,10 +102,10 @@ const EYLEMLER: readonly Eylem[] = [
 ];
 
 /** Birinci şahıs iyeliği ("arabam", "evimi", "kitabımızı") ve belirtme durumu ("evi", "arabayı"). */
-const POSS1 = /^(lar|ler)?(i|u)?m(iz)?(i|u|a|e|da|de|dan|den|la|le|in|un)?$/;
+const POSS1 = /^(lar|ler)?(i|u)?m(iz|uz)?(i|u|a|e|da|de|dan|den|la|le|in|un)?$/;
 const ACC = /^(lar|ler)?(y?i|y?u)$/;
 /** Kökten sonra gelebilecek ad çekimi (iyelik, durum, çoğul); "evlilik", "evet", "romantik" gibi başka sözcükler elenir. */
-const SUFFIX = /^(lar|ler)?((i|u)?m(iz)?|(i|u)?n(iz)?|s?(i|u))?(n?(i|u|a|e|da|de|ta|te|dan|den|tan|ten|in|un|la|le)|y(i|u|a|e|la|le|in|un)|ki)?$/;
+const SUFFIX = /^(lar|ler)?((i|u)?m(iz|uz)?|(i|u)?n(iz|uz)?|s?(i|u))?(n?(i|u|a|e|da|de|ta|te|dan|den|tan|ten|in|un|la|le)|y(i|u|a|e|la|le|in|un)|ki)?$/;
 
 const OGE_WORD = new RegExp(`^(?:${OGELER.map((o) => o.kok).join('|')})\\w*$`);
 /** Sözlükteki öğe sözcüğü (yazım düzeltmesi bu sözcükleri değiştirmez: "kitabimi" → "kitabini" olmasın). */
@@ -96,7 +119,20 @@ const BEL: Readonly<Record<string, string>> = {
   yazlık: 'yazlığı', dükkân: 'dükkânı', kitap: 'kitabı', köpek: 'köpeği',
 };
 
-export type AnaOge ={ readonly id: string; readonly np: string; readonly konu: Topic; readonly w: number };
+export type AnaOge = {
+  readonly id: string; readonly np: string; readonly konu: Topic; readonly w: number;
+  /** Kart cümlesine giriş öbeği, büyük harfle başlar ("Patronunuzla ilişkinizde", "Arabanızı satma düşünceniz konusunda"). */
+  readonly yer: string;
+  readonly kisi?: boolean;
+  /** Öğe soruyu soranın değil bir yakınının ("torununuzun okulu"): aile ilişkisi öbekte zaten anılır. */
+  readonly yakin?: boolean;
+};
+
+/** Öğenin sahibi olan yakın (birinci şahıs iyelikli: "torunumun okulu", "çocuğumu okula"); katlanmış metin. */
+const YAKIN: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\btorun(um|larim)/, 'torununuzun'], [/\bcocuklarim/, 'çocuklarınızın'], [/\bcocug(um)/, 'çocuğunuzun'], [/\bogl(um)/, 'oğlunuzun'],
+  [/\bkiz(im)/, 'kızınızın'], [/\bkardes(im|lerim)/, 'kardeşinizin'], [/\byegen(im)/, 'yeğeninizin'],
+];
 
 /**
  * Ana öğe: katlanmış metinde ilk eşleşen sözlük öğesi; eylem varsa "…-ı X-me düşünceniz", yoksa iyelikli ya da kısa öbek.
@@ -129,6 +165,15 @@ export function anaOgeOf(text: string): AnaOge | null {
     ? poss ? `${ek(o.iyelik, 'accusative', { proper: false })} ${verb.ad} ${verb.son ?? 'düşünceniz'}`
       : acc ? `${BEL[o.ad] ?? ek(o.ad, 'accusative', { proper: o.ad === 'Erasmus' })} ${verb.ad} ${verb.son ?? 'düşünceniz'}`
       : `${o.ad} ${verb.ad} ${verb.son ?? 'düşünceniz'}`
-    : poss ? o.iyelik : o.tek;
-  return { id: o.id, np, konu: o.konu, w: o.w ?? 1.2 };
+    : poss && !o.kisi ? o.iyelik : o.tek;
+  // Eylemli öbekte ("okulu bırakma düşünceniz") yer öbeği öbeğin kendisinden kurulur
+  const yer = !verb && o.yer ? o.yer : `${np.charAt(0).toLocaleUpperCase('tr')}${np.slice(1)} konusunda`;
+  // Denetçi 9b1d560: "Torunumu özel okula mı verelim" sorusunda okul soranın değil torunun; "okul hayatınız" denmez
+  const before = t.slice(0, best.at);
+  const yakin = o.ucuncu && !poss ? YAKIN.find(([re]) => re.test(before))?.[1] : undefined;
+  if (yakin) {
+    const ynp = `${yakin} ${o.ucuncu}`;
+    return { id: o.id, np: ynp, konu: o.konu, w: o.w ?? 1.2, yer: `${ynp.charAt(0).toLocaleUpperCase('tr')}${ynp.slice(1)} konusunda`, yakin: true };
+  }
+  return { id: o.id, np, konu: o.konu, w: o.w ?? 1.2, yer, ...(o.kisi ? { kisi: true } : {}) };
 }

@@ -10,7 +10,7 @@ import type { AppleSiwa } from './apple-siwa.ts';
 import { EmailLoginLockedError, RateLimitedError, requestEmailCode, verifyEmailCode } from './email-codes.ts';
 import type { EmailSender } from './email-sender.ts';
 import { InvalidIdTokenError, type IdTokenVerifier } from './oidc.ts';
-import { createSession, resolveSession, revokeSession, type SessionUser } from './sessions.ts';
+import { createSession, resolveSession, revokeAllSessions, revokeSession, type SessionUser } from './sessions.ts';
 import { findExistingUserByEmail, findOrCreateUser, type UserRef } from './users.ts';
 import { normalizeEmail } from './crypto.ts';
 import type { ReviewLogin } from './review-login.ts';
@@ -20,6 +20,10 @@ export type AuthDeps = {
   readonly db: Db;
   readonly secret: string;
   readonly sessionTtlDays: number;
+  /** "Beni hatırla" seçili oturumun kayan süresi (gün). Verilmezse 90. */
+  readonly rememberTtlDays?: number;
+  /** Oturumun açılıştan itibaren mutlak üst ömrü (gün). Verilmezse 90 (sessions.ts). */
+  readonly sessionMaxDays?: number;
   readonly emailSender: EmailSender;
   readonly google: IdTokenVerifier;
   readonly apple: IdTokenVerifier;
@@ -36,13 +40,23 @@ export type AuthDeps = {
   readonly webOrigins?: readonly string[];
   /** Yönetim paneline erişebilen hesapların e-posta adresleri (küçük harf). Boşsa panel kapalı. */
   readonly adminEmails?: readonly string[];
+  /**
+   * Üye e-posta listesi uçlarına (/v1/yonetim/uyeler*, /v1/yonetim/silinen*) izin verilen istemci IP'leri ya da aralıkları
+   * (ör. 203.0.113.5, 203.0.113.0/24). Boşsa bu uçlar kapalıdır (404). K68 IP katmanının uygulama içi karşılığı.
+   */
+  readonly adminIps?: readonly string[];
 };
 
+/** "Beni hatırla" (06.12.2026): isteğe bağlı; eski istemciler göndermez. */
+const Remember = { remember: z.boolean().optional() };
 const EmailBody = z.object({ email: z.email().max(254) });
 const VerifyBody = z.object({ email: z.email().max(254), code: z.string().regex(/^\d{6}$/) });
+const LoginVerifyBody = VerifyBody.extend(Remember);
 const IdTokenBody = z.object({ idToken: z.string().min(20).max(8192) });
+const GoogleBody = IdTokenBody.extend(Remember);
 /** Apple: sunucunun verdiği tek kullanımlık değer zorunlu; yetki kodu hesap silmede iptal için (H-14). */
 const AppleBody = IdTokenBody.extend({
+  ...Remember,
   nonce: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),
   authorizationCode: z.string().min(10).max(2048).optional(),
 });
@@ -87,7 +101,7 @@ function sessionResponse(token: string, user: UserRef) {
 /** İstekteki oturumu çözer; geçersizse 401 yanıtı gönderip null döner. */
 export async function requireUser(deps: AuthDeps, request: FastifyRequest, reply: FastifyReply): Promise<SessionUser | null> {
   const token = bearerToken(request);
-  const user = token ? await resolveSession(deps.db, token, deps.now()) : null;
+  const user = token ? await resolveSession(deps.db, token, deps.now(), deps.sessionMaxDays) : null;
   if (!user) {
     await unauthorized(reply);
     return null;
@@ -100,6 +114,18 @@ export async function requireUser(deps: AuthDeps, request: FastifyRequest, reply
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
   const isWebAppRequest = isWebAppRequestFor(deps.webOrigins ?? []);
+  /**
+   * Giriş oturumunun süresi ("Beni hatırla", docs/talimatlar/beni-hatirla.md):
+   * - remember=true → rememberTtlDays (90) gün, kayan (kullanıldıkça uzar; en çok günde bir yazma).
+   * - Her durumda açılıştan itibaren en çok sessionMaxDays (90) gün; sonra yeniden kod istenir (kullanıcı kararı 06.12.2026).
+   * - remember=false → sessionTtlDays (30) gün, sabit (bugünkü davranış).
+   * - alan yok (eski istemciler) → sessionTtlDays (30) gün; ilk süre bugünküyle aynıdır, kullanıldıkça uzar. Talimatın "Yayın"
+   *   bölümü: kayan uzatma tek başına mevcut telefon uygulamasında da yeniden kod isteğini azaltır.
+   */
+  const openSession = (userId: string, now: Date, remember: boolean | undefined) =>
+    remember === true
+      ? createSession(deps.db, userId, now, deps.rememberTtlDays ?? 90, { sliding: true, ...(deps.sessionMaxDays ? { maxDays: deps.sessionMaxDays } : {}) })
+      : createSession(deps.db, userId, now, deps.sessionTtlDays, { sliding: remember === undefined, ...(deps.sessionMaxDays ? { maxDays: deps.sessionMaxDays } : {}) });
   // E-posta ile giriş · 1. adım: kod iste. Hesabın var olup olmadığı yanıttan anlaşılmaz.
   app.post('/v1/auth/email/request', async (request, reply) => {
     const body = EmailBody.safeParse(request.body);
@@ -156,7 +182,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
 
   // E-posta ile giriş · 2. adım: kodu doğrula, oturum aç.
   app.post('/v1/auth/email/verify', async (request, reply) => {
-    const body = VerifyBody.safeParse(request.body);
+    const body = LoginVerifyBody.safeParse(request.body);
     if (!body.success) return invalidBody(reply);
     const now = deps.now();
     if (!(await checkEmailCode(request, reply, body.data.email, body.data.code, now))) return reply;
@@ -169,12 +195,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
       if (match === 'not_found') return webSignupDisabled(reply);
       if (match === 'ambiguous') return reply.status(409).send({ error: 'ACCOUNT_AMBIGUOUS', message: ACCOUNT_AMBIGUOUS_MESSAGE });
       await recordLastPlatform(deps.db, match.userId, platform, now);
-      const token = await createSession(deps.db, match.userId, now, deps.sessionTtlDays);
+      const token = await openSession(match.userId, now, body.data.remember);
       return reply.status(200).send(sessionResponse(token, match));
     }
     const user = await findOrCreateUser(deps.db, { provider: 'email', subject: email, email, emailVerified: true }, platform);
     await recordLastPlatform(deps.db, user.userId, platform, now);
-    const token = await createSession(deps.db, user.userId, now, deps.sessionTtlDays);
+    const token = await openSession(user.userId, now, body.data.remember);
     return reply.status(200).send(sessionResponse(token, user));
   });
 
@@ -209,7 +235,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
 
   // Google ile giriş. (Google'ın uygulama içi kütüphanesi tek kullanımlık değer desteklemez.)
   app.post('/v1/auth/google', async (request, reply) => {
-    const body = IdTokenBody.safeParse(request.body);
+    const body = GoogleBody.safeParse(request.body);
     if (!body.success) return invalidBody(reply);
     // Web sitesinde Google/Apple ile giriş yok (yalnız e-posta koduyla, mevcut hesaba)
     if (clientPlatform(request, deps.webOrigins ?? []) === 'web') return webSignupDisabled(reply);
@@ -218,7 +244,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     const platform = clientPlatform(request, deps.webOrigins ?? []);
     const user = await findOrCreateUser(deps.db, identity, platform);
     await recordLastPlatform(deps.db, user.userId, platform, deps.now());
-    const token = await createSession(deps.db, user.userId, deps.now(), deps.sessionTtlDays);
+    const token = await openSession(user.userId, deps.now(), body.data.remember);
     return reply.status(200).send(sessionResponse(token, user));
   });
 
@@ -253,13 +279,22 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
         request.log.warn({ reason: err instanceof Error ? err.message : 'bilinmiyor' }, 'Apple yetki kodu çevrilemedi');
       }
     }
-    const token = await createSession(deps.db, user.userId, now, deps.sessionTtlDays);
+    const token = await openSession(user.userId, now, body.data.remember);
     return reply.status(200).send(sessionResponse(token, user));
   });
 
   app.post('/v1/auth/logout', async (request, reply) => {
     const token = bearerToken(request);
     if (token) await revokeSession(deps.db, token, deps.now());
+    return reply.status(204).send();
+  });
+
+  // "Tüm cihazlardan çıkış" (06.12.2026): geçerli oturumla; kullanıcının bu cihaz dahil bütün oturumları iptal edilir.
+  // /v1/auth/* olduğundan giriş uç noktalarının IP hız sınırı uygulanır (security.ts).
+  app.post('/v1/auth/logout-all', async (request, reply) => {
+    const user = await requireUser(deps, request, reply);
+    if (!user) return reply;
+    await revokeAllSessions(deps.db, user.userId, deps.now());
     return reply.status(204).send();
   });
 

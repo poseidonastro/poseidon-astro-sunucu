@@ -13,7 +13,7 @@ import { SIGNS, type Sign } from '../../astrology/zodiac.ts';
  * Puan ağırlıkları tasarım kararıdır (EMPHASIS_VERSION ile sürümlenir); yorum metnini değil, sırayı etkiler.
  */
 
-export const EMPHASIS_VERSION = '0.1.0';
+export const EMPHASIS_VERSION = '0.2.0'; // 0.2.0: dominantElements/dominantModalities (eşitlik);
 
 export const PLANETS = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'] as const;
 export type Planet = (typeof PLANETS)[number];
@@ -74,6 +74,12 @@ export type NatalEmphasis = {
   /** Hiç temsil edilmeyen elementler (raporla aynı kural: ağırlıklı puan 0). */
   readonly lackingElements: ReadonlyArray<'ateş' | 'toprak' | 'hava' | 'su'>;
   readonly dominantModality: 'öncü' | 'sabit' | 'değişken';
+  /**
+   * En yüksek puanı paylaşan bütün elementler / nitelikler (denetim 06.12.2026: eşitlikte tek değer "baskın" diye yazılıyordu).
+   * Uzunluk 1 ise gerçek bir baskınlık var; 2+ ise eşitlik: yorum "eşit ağırlıkta" dili kullanır. Sıra sabit (ateş, toprak, hava, su).
+   */
+  readonly dominantElements: ReadonlyArray<'ateş' | 'toprak' | 'hava' | 'su'>;
+  readonly dominantModalities: ReadonlyArray<'öncü' | 'sabit' | 'değişken'>;
   /** 3+ kişisel/sosyal gezegenin aynı burçta ya da evde toplanması. */
   readonly stelliums: ReadonlyArray<{ readonly kind: 'burc' | 'ev'; readonly where: string; readonly planets: readonly Planet[] }>;
   /** Gezegenlerin ufkun altında (1–6. evler) / üstünde (7–12) dağılımı; saat bilinmiyorsa null. */
@@ -152,6 +158,12 @@ export function natalEmphasis(chart: NatalChart, opts: { readonly rulerSystem?: 
   if (asc) count('ascendant', asc);
   if (chart.angles) count('midheaven', chart.angles.midheaven.sign); // MC 1 puan (element/nitelik raporuyla aynı ağırlıklar)
   const top = <K extends string>(r: Record<K, number>) => (Object.entries(r) as Array<[K, number]>).sort((a, b) => b[1] - a[1])[0]![0];
+  // Eşitlik: yuvarlanmış puanlar üzerinden (ağırlıklar ondalıklı; kayan nokta farkı eşitliği bozmasın)
+  const tops = <K extends string>(r: Record<K, number>): K[] => {
+    const xs = Object.entries(r) as Array<[K, number]>;
+    const max = Math.max(...xs.map(([, v]) => round(v)));
+    return xs.filter(([, v]) => round(v) === max).map(([k]) => k);
+  };
 
   const stelliums: Array<{ kind: 'burc' | 'ev'; where: string; planets: Planet[] }> = [];
   const PERSONAL: readonly Planet[] = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn'];
@@ -187,6 +199,8 @@ export function natalEmphasis(chart: NatalChart, opts: { readonly rulerSystem?: 
     // Raporla aynı kural: puanlanan hiçbir gösterge (7 gezegen, Yükselen, MC) bulunmayan element eksiktir.
     lackingElements: (Object.entries(elements) as Array<[keyof typeof elements, number]>).filter(([, v]) => v === 0).map(([k]) => k),
     dominantModality: top(modalities),
+    dominantElements: tops(elements),
+    dominantModalities: tops(modalities),
     stelliums,
     hemisphere,
   };

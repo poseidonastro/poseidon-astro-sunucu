@@ -8,11 +8,13 @@ import { analyzeSpread, type Analysis } from './analysis.ts';
 import { loadMethodology, methodologyOf, type MethodologyFile } from './methodology.ts';
 import { buildSections, CHALLENGE, loadSectionTemplates, type SectionTemplates, type SectionTur } from './sections.ts';
 import { tarotSummary } from './summary.ts';
-import { questionLink } from './question-link.ts';
+import { questionLink, shortTopicPhrase } from './question-link.ts';
+import { alanOnce, anchorCardSentence, capHedges, comboSentence, firstSentences, flowText, integrative, linkSentence, naturalCardSentence, positionSentence, rolesOf, shortAnswer, egilimOf, kararKonu, varyPositionOpener, type ShortCard } from './short.ts';
 
 /** Yumuşak sıkıntı sinyalinde çerçevenin başına eklenen destek bilgisi (kriz mesajıyla aynı yardım hattı). */
 export const DESTEK_NOTU = 'Zor bir dönemden geçiyor olabilirsiniz ve bu duygularla yalnız değilsiniz. Kendinizi güvende hissetmiyorsanız 112\'yi arayın; güvendiğiniz biriyle ya da bir uzmanla konuşmak da iyi gelebilir.';
-import { astrologySection, cardSourceText, developmentSection, guidanceSection, loadSourceTemplates, supportNotes, type SourceTemplates } from './source-layer.ts';
+import { guideClash } from './guide-tone.ts';
+import { astrologySection, cardSourceText, developmentSection, guidanceItems, guidanceSection, loadSourceTemplates, supportNotes, type SourceTemplates } from './source-layer.ts';
 import { loadRuneKnowledge, type RuneKnowledge } from '../rune/knowledge.ts';
 import { buildRuneReading, type RuneBuilt } from '../rune/reading.ts';
 
@@ -39,7 +41,7 @@ const THEME_MIN = 0.5;
 export type DrawnCard = { readonly id: string; readonly ters: boolean };
 
 export type ReadingSection =
-  | { readonly tur: 'cerceve' | 'kultur' | 'kapanis' | 'egilim' | 'astroloji' | 'gelisim' | 'rehberlik' | 'ruh' | SectionTur; readonly metin: string }
+  | { readonly tur: 'cerceve' | 'cevap' | 'kultur' | 'kapanis' | 'egilim' | 'astroloji' | 'gelisim' | 'rehberlik' | 'ruh' | SectionTur; readonly metin: string }
   | { readonly tur: 'kart'; readonly baslik: string; readonly metin: string; readonly kart: string; readonly ters: boolean; readonly pozisyon: string }
   | { readonly tur: 'sorular'; readonly metin: readonly string[] };
 
@@ -58,6 +60,11 @@ export type Reading = {
   readonly analiz: Analysis;
   /** Genel Özet: her açılımda. Rune: ayrıca "Açılımın temel mesajı" satırı (rune düzeltme §16; tek runede yok). */
   readonly genelOzet?: { readonly paragraflar: readonly string[]; readonly temelMesaj?: string };
+  /**
+   * Ayrıntılı okuma (kullanıcı kararı 06.12.2026): `bolumler` kısa ana metindir (önce cevap); bütün bölümler ve Genel Özet
+   * burada. Bu alanı tanımayan uygulama sürümü yalnız kısa okumayı gösterir; kısa okuma tek başına eksiksizdir.
+   */
+  readonly ayrinti?: { readonly bolumler: readonly ReadingSection[]; readonly genelOzet?: { readonly paragraflar: readonly string[]; readonly temelMesaj?: string } };
   readonly surum: { readonly motor: string; readonly icerik: string };
 };
 
@@ -160,6 +167,50 @@ const SIMGELER = ['simgeler;', 'anlatır;', 'yansıtır;', 'çağrıştırır;']
 /** 12 ev giriş cümlesi çeşidi: evler arasında ortak sıra (her evin kendi dizisi olduğundan kayıt dizin üzerinden tutulur; denetçi P-4b). */
 const EV_IX_D = ['0', '1', '2', '3', '4', '5'] as const;
 const EV_IX_T = ['0', '1', '2', '3', '4', '5'] as const;
+/** Kısa cevapta açılışı olumlu yapamayan ağır kartlar (rakip kıyası 2. tur, bulgu 1). */
+// Runelerde Hagalaz (yıkıcı dolu), Thurisaz (diken, sıkıntı), Nauthiz (kısıt, ihtiyaç), Isa (donma, durgunluk); denetçi 9187b5d kritik bulgusu
+const HEAVY_CARDS: ReadonlySet<string> = new Set(['kule', 'olum', 'seytan', 'kiliclar-03', 'kiliclar-09', 'kiliclar-10', 'hagalaz', 'thurisaz', 'nauthiz', 'isa']);
+/** Para dışı sorularda kısa cevabın anahtar sözcüğü olarak seçilmeyen maddi kavramlar. */
+const ALAN_GIRIS = /^(Aile ilişkilerinde ya da evlilik planlarında|İş hayatında|Maddi konularda|Evlilik ya da aile konusunda|Aile ilişkilerinde|Ayrılık ya da barışma konusunda|Barışma ya da ayrılık konusunda|Barışma konusunda|Ayrılık konusunda|Ayrılık ve barışma konusunda|Bu ilişki konusunda|Eğitim hayatınızda|Eğitim sürecinde|Aile içinde),? /u;
+const SECENEK_NOTR: Readonly<Record<string, string>> = {
+  'secenek-a': 'Birinci etken', 'secenek-b': 'İkinci etken', 'secenek-a-gelisme': 'Birinci etkenin gidişi', 'secenek-b-gelisme': 'İkinci etkenin gidişi',
+};
+/** Seçenek dilini nötr etken diline çevirir ("Birinci seçenek konumunda" → "Birinci etken konumunda"). */
+const notrSecenek = (t: string) => t
+  .replace(/(Birinci|birinci|İkinci|ikinci) yolun olası gelişmesinde/gu, (_m, a: string) => `${a} etkenin gidişinde`)
+  .replace(/(Birinci|birinci|İkinci|ikinci) seçeneğin/gu, '$1 etkenin').replace(/(Birinci|birinci|İkinci|ikinci) seçenekte/gu, '$1 etkende')
+  .replace(/(Birinci|birinci|İkinci|ikinci) seçenek/gu, '$1 etken').replace(/bu seçenekte/gu, 'bu yönde').replace(/bu yolda/gu, 'bu yönde');
+/** Aşk ve ilişki dışındaki sorularda romantik anahtar ("romantik teklif") seçilmez (tek seferde düzeltme madde 4). */
+const OFF_LOVE = /romantik|aşk|sevgili|partner|flört|evlilik|cinsel/u;
+const LOVE_AREAS = new Set(['ask', 'ayrilik-barisma', 'evlilik-aile']);
+const LOVE_TXT = /bu ilişki|ilişkinizde|ilişkide|yakınlaşma|partner|sevgili|romantik|flört/iu;
+const keyFits = (k: string, area: string) => (area === 'para' || !OFF_MONEY.test(k)) && (LOVE_AREAS.has(area) || !OFF_LOVE.test(k));
+/** Hem güç hem zorlanma taşıyan kartlar: kısa cevapta destek tonu taşımaz. */
+const MIXED_CARDS = new Set(['asalar-09']);
+/** "X ihtiyacı" öbeği; anahtar zaten ihtiyaç bildiriyorsa ("dinlenme ihtiyacı") yinelenmez. */
+const ihtiyac = (k: string) => (/ihtiya[cç]/u.test(k) ? k : `${k} ihtiyacı`);
+/** Ters kartın destek rolünde anılan düz anahtarı: olumsuz anlamlı anahtarla ("ilgisizlik ihtiyacı") ihtiyaç öbeği kurulmaz. */
+const NEG_KEY = /ilgisizlik|içe kapanma|sarsıntı|en zor nokta|çatışma|kaygı|kırgınlık|kısıtlan/u;
+const tersIhtiyac = (c: Card): string | undefined => {
+  const d = c.anahtar.duz.find((k) => !NEG_KEY.test(k));
+  return d && tonT(c.temalar.duz) >= 0.3 ? ihtiyac(d.toLocaleLowerCase('tr')) : undefined;
+};
+/** Tema ağırlıklarından ton (−1 zorlayıcı … +1 destekleyici). */
+const tonT = (temalar: Readonly<Record<string, number>>) => {
+  let ch = 0, tot = 0;
+  for (const [t, w] of Object.entries(temalar)) { tot += w; if (CHALLENGE.has(t)) ch += w; }
+  return tot ? 1 - (2 * ch) / tot : 0;
+};
+/** Ters gelişi olumlu okunan kart (iyileşme; ters Kılıç Sekizlisi gibi sınırın aşılması + iyileşme): engel rolüne seçilmez. */
+const olumluTersOkuma = (o: readonly string[] | undefined) => !!o && (o[0] === 'iyilesme' || (o[0] === 'sinirin-asilmasi' && o.includes('iyilesme')));
+/** Kısa okumada eylem çağrısı ve yerinde kalma önerisi (kısa cevaptaki eğilimle çelişmesin; son tur madde 1). */
+const OFF_MONEY = /maddi|para|finans|gelir|kazanç|servet|bütçe/u;
+/** İş hayatı metninde okula taşınamayan, işe özgü sözcükler (eğitim sorusunda kariyer metni bunlarla kullanılmaz). */
+const JOB_SPECIFIC = /maaş|terfi|şirket|müşteri|girişim|ticaret|gelir|iş ?yeri|patron|yönetici|ekip|iş değiş|işe |işten|iş teklif|iş görüş|kariyer|meslek|para|maddi|ücret|kazanç|yatırım|işinizi|işiniz|(?<!\p{L})işin(?!\p{L})|iş yük|görev devr|konumun|iş arkadaş|iş ortam|iş birliğ|çalışma ortam|liderlik|otorite|yetki/u;
+/** Alan metinlerinin giriş öbeği; sorunun nesnesi varsa ilk eşleşen kart cümlesinde nesnenin yer öbeğiyle değişir. */
+const AREA_LEAD = /^(İş hayatında|Maddi konularda|Eğitim hayatınızda|Eğitim sürecinde|Aşkta|İlişkide|Aile ilişkilerinde|Aile içinde) /u;
+/** Konum ya da kart adıyla başlayan cümleye nesne öbeği eklenmez. */
+const POS_START = /^(Geçmişte|Şu anda|Şu sıralar|İleriye|Gidişata|Olası|Ters|Bu soruda|Sorunuz|Sorduğunuz)\b/u;
 
 export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread: Spread, drawn: readonly DrawnCard[]): Reading {
   if (analysis.status !== 'tamam') throw new ReadingInputError('Yalnızca yorumlanabilir sorular için yorum üretilir.');
@@ -178,7 +229,10 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   const kind: 'tarot' | 'rune' = cards.every((c) => c.arkana === 'rune') ? 'rune' : 'tarot';
   const meth = methodologyOf(methods(), lib, kind, spread);
   /** Kart bölümü başlığındaki konum adı: 12 ev açılımında kapsamlı ev başlığı (§11; kart üstündeki kısa ad korunur). */
-  const posTitle = (pos: string) => (meth.evler?.[pos] ? `${pos.slice(3)}. Ev · ${meth.evler[pos]!.baslik}` : P(pos).ad);
+  // Karar açılımı soruda iki seçenek yokken seçenek adıyla anılmaz (tek seferde düzeltme madde 5): nötr etken adları
+  const secenekYok = spread === 'karar' && !analysis.ikiSecenek;
+  const posAd = (pos: string) => (secenekYok && SECENEK_NOTR[pos]) || P(pos).ad;
+  const posTitle = (pos: string) => (meth.evler?.[pos] ? `${pos.slice(3)}. Ev · ${meth.evler[pos]!.baslik}` : posAd(pos));
   /** Her kartın çekilen yönü (temalar, anlamlar, düşünme sorusu). */
   const S = cards.map((c, i) => side(c, drawn[i]!.ters ? 'ters' : 'duz'));
 
@@ -188,6 +242,25 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   const asked = toArea(analysis.topics[0]?.topic);
   const area = asked === 'genel' && def.alan ? def.alan : asked;
   const second = analysis.topics[1] ? toArea(analysis.topics[1].topic) : null;
+  // Soru nesnesine uymayan alan metni seçilmez (son tur madde 3): kardeş küslüğünde "evlilik planları", yeni tanışılan kişide
+  // "miras, ailelerin onayı", spor hedefinde "mutlu aile tablosu", torunun okulunda "işin ve konumun sarsılması".
+  const offObj: RegExp | null = (() => {
+    const yakin = !!analysis.anaOge?.yakin;
+    const evlilikOk = area === 'evlilik-aile' ? analysis.subject !== 'aile' && !yakin : analysis.altKonu === 'evlilik-istegi' || analysis.subject === 'es';
+    const aileOk = area === 'evlilik-aile' || area === 'genel' || analysis.subject === 'aile' || yakin || evlilikOk;
+    const isOk = area === 'kariyer' || area === 'para' || area === 'genel' || analysis.subject === 'is-ortami';
+    const parts = [
+      ...(evlilikOk ? [] : ['evlilik', 'düğün', 'nişan', 'ailelerin onay', 'eşiniz']),
+      ...(area === 'para' || area === 'evlilik-aile' ? [] : ['miras']),
+      ...(aileOk ? [] : ['aile', 'yuva']),
+      ...(isOk ? [] : ['(?<!\\p{L})işin(?!\\p{L})', 'işinize', 'işinizi', 'iş hayat', 'iş yük', 'kariyer', 'maaş', 'terfi', 'meslek']),
+    ];
+    return parts.length ? new RegExp(parts.join('|'), 'iu') : null;
+  })();
+  const objOk = (t: string) => !offObj || !offObj.test(t);
+  /** Evlilik söz konusu değilse çift alan girişi tek alana iner ("Aile ilişkilerinde ya da evlilik planlarında" → "Aile ilişkilerinde"). */
+  const objLead = (t: string) => (offObj?.test('evlilik') ? t.replace(/Aile ilişkilerinde ya da evlilik planlarında|Evlilik ya da aile konusunda/u, 'Aile ilişkilerinde') : t);
+  const keyOk = (k: string) => keyFits(k, area) && objOk(k);
   const seed = createHash('sha256')
     .update([ENGINE_VERSION, lib.version, spread, area, second ?? '', analysis.type, analysis.reframe ?? '', ...drawn.map((d) => `${d.id}:${d.ters ? 1 : 0}`), ...(kind === 'rune' ? [`odak:${(analysis.odak ?? []).join(',')}`, analysis.soruYok ? 'sorusuz' : ''] : [])].join('|'))
     .digest();
@@ -271,7 +344,42 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
    */
   const [LO, HI] = methods().kartUzunlugu.find((x) => cards.length <= x.enCok)!.aralik;
   const wc = (t: string) => t.split(/\s+/).filter(Boolean).length;
-  const deepen = (c: Card, ters: boolean, intro: string | null, text0: string, side: (typeof S)[number]): string => {
+  /** Kısa okumadaki kart metni (2–3 cümle; 7+ kartta 2): konum cümlesi, sorudaki anlam, ters kartta yapıcı imkân. */
+  const shorts: string[] = [];
+  /** Kısa kart paragrafını tamamlamak için kartın aday cümleleri (alan metni, yapıcı imkân, odak). */
+  const pools: string[][] = [];
+  // 9+ kartta kart başına tek cümle (ters kartta yapıcı imkân cümlesiyle iki); rakip kıyası 2. tur, bulgu 8
+  const SHORT_N = cards.length >= 9 ? 1 : cards.length >= 7 ? 2 : 3;
+  const repeats = (kept: readonly string[], sn: string) => {
+    // Sözcük kökleri (ilk 5 harf) üzerinden 3 sözcüklük ortak dizi: "görünür hale gelmesi" ile "görünür hale geldiği" aynı fikir
+    const stem = (t: string) => normWords(t).map((x) => x.slice(0, 5));
+    const prev = ` ${kept.map((k) => stem(k).join(' ')).join(' | ')} `;
+    const w = stem(sn);
+    for (let k = 0; k + 3 <= w.length; k++) if (prev.includes(` ${w.slice(k, k + 3).join(' ')} `)) return true;
+    return false;
+  };
+  /** Aynı fikir farklı sözcük diziliminde: uzun sözcüklerin ilk 4 harfinden en az 3'ü ortak ("bu duyguyu tanımak, taşımayı kolaylaştırır" ~ "deneyimi tanımak … taşınabilir"). */
+  const sameIdea = (kept: readonly string[], sn: string) => {
+    const roots = (t: string) => new Set(normWords(t).filter((x) => x.length >= 5).map((x) => x.slice(0, 4)));
+    const prev = roots(kept.join(' '));
+    let n = 0;
+    for (const r of roots(sn)) if (prev.has(r)) n++;
+    return n >= 3;
+  };
+  const sents = (t: string | null | undefined) => (t ? t.split(/(?<=(?<!\d)[.!?…])\s+/u).filter(Boolean) : []);
+  /**
+   * Eğitim sorusu (kişisel gelişim + eğitim etiketi): kartın iş hayatı metni işe özgü değilse okul bağlamında okunur
+   * ("İş hayatında bir uzmandan öğrenmeyi …" → "Eğitim hayatınızda bir uzmandan öğrenmeyi …"); özgünlük talimatı madde 1.
+   * İşe özgü metin (maaş, terfi, şirket, ekip …) kişisel gelişim metnine bırakılır.
+   */
+  const egitim = area === 'kisisel-gelisim' && analysis.konuEtiketi === 'egitim';
+  const eduText = (s: (typeof S)[number], a: Area): string => {
+    const k = s.anlam.kariyer;
+    if (!egitim || a !== 'kisisel-gelisim' || !k?.startsWith('İş hayatında ') || JOB_SPECIFIC.test(k.slice(13))) return s.anlam[a];
+    // Soru bir yakının okulu ya da sınavıysa ("torununuzun okulu") iyeliksiz anılır (denetçi 9b1d560)
+    return `${analysis.anaOge?.yakin ? 'Eğitim sürecinde' : 'Eğitim hayatınızda'} ${k.slice(13)}`;
+  };
+  const deepen = (c: Card, ters: boolean, intro: string | null, text0: string, side: (typeof S)[number], i: number): string => {
     const d = lib.depth?.get(c.id);
     // Pozisyon cümlesi kartın ters geldiğini zaten söylüyorsa sonraki cümleler yeniden "Ters …" diye başlamaz (denetçi D3-2)
     const saidTers = !!intro && /(^|[^\p{L}])ters([^\p{L}]|$)/iu.test(intro);
@@ -290,9 +398,30 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     const text = (named ? unTers(text0).replace(new RegExp(`^(Ters )?${esc}(,)? `, 'u'), (_m, _t, comma: string | undefined) => `${conn()}${comma ?? ''} `) : unTers(text0))
       .replace(/ simgeler; /u, () => ` ${pickCycle(SIMGELER)} `);
     const base = intro ? `${intro} ${text}` : text;
-    if (!d) return base;
+    // Aynı fikri yineleyen cümle atlanır (4 sözcüklük ortak dizi; ör. konum cümlesi ile anlam cümlesi aynı ifadeyi taşıyorsa)
+    const head: string[] = [];
+    // 7+ kartta konum başlıkta yazılı; kalıp konum cümlesi kısa metne alınmaz (ters kartta yön bilgisi yapıcı imkân cümlesindedir)
+    // Zaman dışı konumlarda (engel, öneri, gizli etki …) sabit konum kalıbı yerine kart × konum cümlesi (özgünlük talimatı madde 2)
+    const k0 = (side.anahtar.find(keyOk) ?? side.anahtar[0] ?? '').toLocaleLowerCase('tr');
+    // Düz anlamı zorlayıcı kartta ("kaygı", "ilgisizlik") ihtiyaç öbeği kurulmaz (son tur madde 3)
+    const kp = ters && c.arkana !== 'rune' ? tersIhtiyac(c) : undefined;
+    const posSn = single || cards.length >= 7 || c.arkana === 'rune' ? null
+      : positionSentence(positions[i]!, ters ? `ters ${c.ad}` : c.ad, k0, kp, pickCycle);
+    const lead = single || cards.length >= 7 ? [] : posSn ? [posSn] : sents(intro);
+    for (const sn of [...lead, ...sents(single ? unTers(text0) : text)]) if (!repeats(head, sn)) head.push(sn);
+    // Son çare: kartın genel anlam metni (alan metni tek cümleyse ikinci cümle buradan gelir)
+    const yedek = sents(side.anlam.genel);
+    pools[i] = [...head];
+    if (!d) { pools[i]!.push(...yedek); shorts[i] = head.slice(0, SHORT_N).join(' '); return base; }
     const tr0 = ters && d.ters ? d.ters : null;
     const tr = tr0 ? { ...tr0, potansiyel: unTers(tr0.potansiyel), dikkat: unTers(tr0.dikkat), odak: unTers(tr0.odak) } : null;
+    // Ters kartta yapıcı imkân cümlesi kısa metinde de yer alır (ters kart otomatik olumsuz okunmaz); tek cümlelik düz metne potansiyel
+    const plus = tr ? sents(tr.potansiyel)[0] : head.length < 2 ? sents(d.duz.potansiyel)[0] : undefined;
+    const okPlus = !!plus && !repeats(head, plus) && !sameIdea(head, plus);
+    // Ters kartta yalnız ters okumanın cümleleri (düz anlam karışmaz)
+    pools[i]!.push(...(plus ? [plus] : []), ...(tr ? [...sents(tr.potansiyel), ...sents(tr.odak)] : [...sents(d.duz.potansiyel), ...sents(d.duz.odak)]), ...yedek);
+    shorts[i] = (SHORT_N === 1 ? (tr && okPlus ? [head[0]!, plus!] : head.slice(0, 1))
+      : okPlus ? [...head.slice(0, SHORT_N - 1), plus!] : head.slice(0, SHORT_N)).join(' ');
     // Ters kartta yapıcı imkân ve dikkat noktası birlikte (§6 ve §20: olumlu telkin zorlayıcı yönü gizlemez)
     const must = tr ? [tr.potansiyel, tr.dikkat] : [];
     // Her öğe farklı bir şey anlatır (arketip, potansiyel, gölge, ters okuma türü); aynı öğe iki kez eklenmez
@@ -336,7 +465,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     const pos = positions[i]!;
     const pdef = P(pos);
     // Pozisyonun kendi alanı varsa (ör. 10. ev → kariyer) kart o alanda okunur.
-    const text = S[i]!.anlam[pdef.alan ?? area];
+    const text = eduText(S[i]!, pdef.alan ?? area);
     // Şimdi pozisyonunun genel cümlesi alan metniyle büyük ölçüde örtüştüğü için yalnızca "genel" alanda kullanılır.
     const intro =
       single ? c.sembolAciklama
@@ -351,7 +480,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     sections.push({
       tur: 'kart',
       baslik: single ? `${c.ad}${ters ? ' (Ters)' : ''}` : `${posTitle(pos)} · ${c.ad}${ters ? ' (Ters)' : ''}`,
-      metin: runeBuilt ? runeBuilt.kartMetinleri[i]! : deepen(c, ters, intro, text, S[i]!),
+      metin: runeBuilt ? runeBuilt.kartMetinleri[i]! : deepen(c, ters, intro, text, S[i]!, i),
       kart: c.id,
       ters,
       pozisyon: pos,
@@ -359,7 +488,13 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   });
 
   // 2b) Evet/Hayır (K36-3): sembolik eğilim; cevap ya da olasılık değildir.
-  if (def.evetHayir && lib.tendency) {
+  // Rune (rune denetimi 06.12.2026, bulgu B: "Hayatımda neler oluyor?" gibi genel soruda "Temkin öneren tema" çıkıyordu):
+  // eğilim bölümü evet/hayır ya da karar sorusunda, karar odaklı soruda ya da kendi konusunu adlandırmayan (açılımın karar
+  // amacıyla okunan, ör. "Bu adımı atarken hangi koşulları göz önünde bulundurmalıyım?") soruda gösterilir; konusu belli
+  // açık uçlu sorularda ve sorusuz okumada gösterilmez.
+  const egilimSorusu = kind !== 'rune' || (!analysis.soruYok && (analysis.type === 'evet-hayir-gelecek' || analysis.type === 'karar'
+    || (analysis.odak ?? []).includes('karar') || (analysis.topics[0]?.topic === 'genel' && analysis.confidence < 0.5)));
+  if (def.evetHayir && lib.tendency && egilimSorusu) {
     const t = lib.tendency;
     const c0 = cards[0]!;
     const kind = t.temkinli.includes(c0.id) ? 'temkin' : t.kosullu.includes(c0.id) || drawn[0]!.ters ? 'kosul' : 'destek';
@@ -445,6 +580,8 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   // 8) Kişisel farkındalık soruları (§16): kartların kendi soruları ve açılımdan türeyen sorular; sayı kart sayısına göre
   const want = single ? 2 : cards.length <= 3 ? 3 : 5;
   const questions = runeBuilt ? [...runeBuilt.sorular] : [...new Set([S[0]!.soru, ...(single ? [] : [S[S.length - 1]!.soru]), ...built.sorular])].slice(0, want);
+  // Kısa okumanın öneri adayları (kaynak katmanından; kart sırası)
+  let guideItems: Array<{ i: number; kart: string; t: string; alts?: readonly string[] }> = [];
   // Kaynak katmanı (K95; Tarot bilgi tabanı talimatı §6–§9): yalnız tarotta, kaynak bilgi tabanı yüklüyse.
   if (kind === 'tarot' && lib.source) {
     const src = lib.source;
@@ -459,7 +596,15 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     const future = positions.map((p, i) => (FUTURE.has(p) || (cards.length > 1 && p === lastTime) ? i : -1)).filter((i) => i >= 0);
     const ctx = {
       src, T: sourceTemplates(), cards, positionNames: positions.map((p) => posTitle(p)), positionIds: positions, used: new Set<string>(), futurePositions: future, area,
-      keywords: S.map((x) => x.anahtar), reversed: drawn.map((d) => d.ters), pick: pickCycle, fill: (t: string, v: Record<string, string | number>) => t.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k] ?? `{${k}}`)), overlaps,
+      keywords: S.map((x) => x.anahtar), reversed: drawn.map((d) => d.ters), pick: pickCycle,
+      tersOneri: cards.map((c, i) => {
+        if (!drawn[i]!.ters) return null;
+        const o = lib.depth?.get(c.id)?.ters?.odak;
+        // Ters odak metninin öneri cümlesi (ikinci cümle); kart metninde zaten varsa tekrar edilmez
+        const s = o?.split(/(?<=[.!?])\s+/).at(-1) ?? null;
+        const kart = sections.find((x) => x.tur === 'kart' && x.kart === c.id)?.metin as string | undefined;
+        return s && !(kart ?? '').includes(s.slice(0, 40)) ? s : null;
+      }), fill: (t: string, v: Record<string, string | number>) => t.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k] ?? `{${k}}`)), overlaps,
     };
     for (let k = 0; k < sections.length; k++) {
       const x = sections[k]!;
@@ -478,10 +623,19 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
       sections[k] = { ...x, metin };
     }
     for (const kind2 of ['destek', 'dikkat'] as const) {
-      const at = sections.findIndex((x) => x.tur === kind2);
-      const note = supportNotes(ctx, kind2, at >= 0 ? sections[at]!.metin as string : '');
-      // Yalnız var olan bölüme eklenir (kısa açılımlarda ayrı destek/dikkat bölümü açılmaz).
-      if (note && at >= 0) sections[at] = { tur: kind2, metin: `${sections[at]!.metin as string} ${note}` };
+      const at = sections.map((x) => x.tur).lastIndexOf(kind2);
+      if (at < 0) continue;
+      const existing = sections.filter((x) => x.tur === kind2).map((x) => x.metin as string).join(' ');
+      // Yalnız var olan bölüme (kısa açılımlarda ayrı destek/dikkat bölümü açılmaz). Not, aynı kartın paragrafı varsa ona eklenir;
+      // yoksa kart adıyla başlayan ayrı paragraf olur (başka kartın paragrafına yapışmaz).
+      const extra: ReadingSection[] = [];
+      for (const n of supportNotes(ctx, kind2, existing)) {
+        const ad = cards[n.i]!.ad;
+        const own = sections.findIndex((x) => x.tur === kind2 && (x.metin as string).startsWith(`${ad} (`));
+        if (own >= 0) sections[own] = { tur: kind2, metin: `${sections[own]!.metin as string} ${n.raw}` };
+        else extra.push({ tur: kind2, metin: n.named });
+      }
+      sections.splice(sections.map((x) => x.tur).lastIndexOf(kind2) + 1, 0, ...extra);
     }
     // Tek kartta yeni bölüm açılmaz (§9); astrolojik karşılık kart yorumunun içindedir.
     const astro = single ? null : astrologySection(ctx);
@@ -490,6 +644,29 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
       const after = Math.max(...['kart', 'egilim', 'pozisyon', 'karsit-ev', 'etkilesim'].map((t) => turs.lastIndexOf(t)));
       sections.splice(after + 1, 0, { tur: 'astroloji', metin: astro });
     }
+    // Kısa okumada her kart için tek cümlelik öneri. Danışanın bir kusuru varmış gibi başlayan cümle ("Bahane üretmek yerine…")
+    // soruya bağlanmadığından atlanır; kartın sonraki öneri cümlesi kullanılır (denetçi 6660665, madde 7)
+    // Rakip kıyası 2. tur (bulgu 6): uygulaması zor ya da soruya yabancı öneri cümleleri ("bir burs ya da bağışla…", "içsel devriminizi") da atlanır.
+    const PRESUME = /\b(bahane|kibir|kibre|tembel|bencil|inat|suçla|şikâyet etmek yerine|kaçmak yerine|burs|bağış|içsel devrim|hayvanlara|doğaya)/iu;
+    const CONNECTOR = /^(Yine de|Ancak|Ama|Bu yüzden|Bu nedenle|Öte yandan),?\s+/u;
+    const oneAdvice = (t: string) => {
+      const ss = t.split(/(?<=[.!?])\s+/u);
+      const k = ss.findIndex((s) => !PRESUME.test(s));
+      if (k <= 0) return k === 0 ? ss[0]! : firstSentences(t, 1);
+      // İlk cümle atlandıysa bağlaç ("Yine de …") düşer
+      return upperFirst(ss[k]!.replace(CONNECTOR, ''));
+    };
+    // Kısa okumada anahtar nitelik şablonundan kurulan öneri kullanılmaz ("… üzerine düşünürken kendinize karşı nazik olmak",
+    // "Sezgiyi duymamak ve gizlenen duygular konularını …"; rakip kıyası 2. tur, bulgu 4–5). Ters kartta kartın kendi ters öneri cümlesi alınır.
+    const tersOwn = (id: string) => lib.depth?.get(id)?.ters?.odak.split(/(?<=[.!?])\s+/).at(-1) ?? null;
+    guideItems = guidanceItems(ctx).flatMap((x) => {
+      const t = !x.sablon ? x.t : x.ters ? tersOwn(x.c.id) : null;
+      if (!t) return [];
+      // Öneri adayları: kartın öneri metnindeki bütün uygun cümleler (ilki varsayılan; eğilimle çelişirse sonraki denenir)
+      const alts = t.split(/(?<=[.!?])\s+/u).filter((sn) => !PRESUME.test(sn)).map((sn) => upperFirst(sn.replace(CONNECTOR, '')));
+      const first = oneAdvice(t);
+      return [{ i: x.i, kart: x.ters ? `ters ${x.c.ad}` : x.c.ad, t: first, alts: [first, ...alts.filter((sn) => sn !== first)] }];
+    });
     const dev = single ? null : developmentSection(ctx), guide = single ? null : guidanceSection(ctx);
     const before = sections.findIndex((x) => x.tur === 'ana-mesaj');
     const extra = [...(dev ? [{ tur: 'gelisim' as const, metin: dev }] : []), ...(guide ? [{ tur: 'rehberlik' as const, metin: guide }] : [])];
@@ -549,24 +726,282 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     })
     : null;
 
+  // Kısa okuma (kullanıcı kararı 06.12.2026): önce cevap → kartlar → bütünleştirici paragraf → öneri → çekince
+  const FUT = new Set(['olasi-gelisme', 'sonuc', 'gelecek', 'yakin-gelecek', 'olasi-sonuc']);
+  const lastT = meth.zamanSirali ? meth.zaman.at(-1) : undefined;
+  const tonOf = (i: number) => {
+    const v0 = tonT(S[i]!.temalar);
+    // Karma kartlar (Asa Dokuzlusu: dayanıklılık + yorgunluk) "elverişli" diye sunulmaz (tek seferde düzeltme madde 7)
+    const v = MIXED_CARDS.has(cards[i]!.id) ? Math.min(v0, 0.2) : v0;
+    // Ağır kartlar (Kule, Ölüm, Şeytan, Kılıç Üçlüsü/Dokuzlusu/Onlusu) düz gelse de açılışı "destekleyici" yapmaz (rakip kıyası 2. tur, bulgu 1)
+    if (!drawn[i]!.ters) return HEAVY_CARDS.has(cards[i]!.id) ? Math.min(v, -0.3) : v;
+    // Ters kart kısa cevapta destek tonu taşımaz (denetçi 5f388a2 kritik bulgusu: ters Ölüm "olumlu eğilim" diye sunuluyordu).
+    // İyileşme okumasında koşullu, sorgulama ve içe yönelimde nötr, öteki ters okumalarda (gecikme, direnç, gölge…) zorlayıcı.
+    const ok = lib.depth?.get(cards[i]!.id)?.ters?.okuma[0];
+    return Math.min(v, olumluTersOkuma(lib.depth?.get(cards[i]!.id)?.ters?.okuma) ? 0.2 : ok === 'sorgulama' || ok === 'ice-yonelim' ? 0 : -0.3);
+  };
+  const shortCards: ShortCard[] = cards.map((c, i) => ({
+    ad: c.ad, ters: drawn[i]!.ters, ton: tonOf(i), ...(HEAVY_CARDS.has(c.id) ? { agir: true } : {}), gelecek: FUT.has(positions[i]!) || (cards.length > 1 && positions[i] === lastT),
+    // Sorunun alanına yabancı anahtar ("aşk sorusunda Tılsım Beşlisi ile gelen maddi zorlanma") seçilmez (rakip kıyası 2. tur, bulgu 6)
+    key: (S[i]!.anahtar.find(keyOk) ?? S[i]!.anahtar[0] ?? topThemeOf(i)?.ad ?? c.ad).toLocaleLowerCase('tr'),
+    // Ters kart destek konumunda anılırsa gölge teması değil, düz anlamına duyulan ihtiyaç ("ters Ölüm ile gelen dönüşüm ihtiyacı")
+    // Düz anlamı zorlayıcı kartta ("ilgisizlik") ihtiyaç öbeği kurulmaz (tek seferde düzeltme madde 7)
+    ...(drawn[i]!.ters && tersIhtiyac(c) ? { keyPos: tersIhtiyac(c)! } : {}),
+    // Ters gelişi iyileşme okunan kart (ters Kılıç Sekizlisi: özgürleşme) engel rolüne seçilmez
+    ...(drawn[i]!.ters && olumluTersOkuma(lib.depth?.get(c.id)?.ters?.okuma) ? { olumluTers: true } : {}),
+  }));
+  const topic = shortTopicPhrase(analysis, asked === 'genel' && def.alan ? def.alan : asked, second && second !== area ? second : null);
+  const kisa: ReadingSection[] = [];
+  if (analysis.destekNotu) kisa.push({ tur: 'cerceve', metin: DESTEK_NOTU });
+  kisa.push({ tur: 'cevap', metin: shortAnswer(analysis, topic, shortCards, pickCycle, kind === 'rune' ? 'rune' : 'kart') });
+  let yerDone = false;
+  let leadSeen = false;
+  for (const x of sections) {
+    if (x.tur !== 'kart') continue;
+    const i = cards.findIndex((c) => c.id === x.kart);
+    const kt = runeBuilt ? firstSentences(runeBuilt.kartMetinleri[i]!, 2) : shorts[i]!;
+    const ks = sents(kt).map((sn) => naturalCardSentence(sn, pickCycle));
+    // Soru nesnesine uymayan cümle atılır (son tur madde 3); paragrafta uygun cümle kalmazsa kartın öteki cümlelerinden biri alınır
+    if (!runeBuilt) {
+      for (let k = 0; k < ks.length; k++) ks[k] = objLead(ks[k]!);
+      if (ks.some((sn) => !objOk(sn))) {
+        const keep = ks.filter(objOk);
+        const alt = [...(pools[i] ?? []), ...sents(S[i]!.anlam.genel)].map((sn) => objLead(naturalCardSentence(sn, pickCycle))).filter((sn) => objOk(sn) && !keep.includes(sn));
+        const fb = keep.length ? keep : alt.slice(0, 1);
+        if (fb.length) { ks.length = 0; ks.push(...fb); }
+      }
+    }
+    // Konum cümlesi olmayan kart paragrafı kartın adıyla ve soruya bağlanarak açılır (tek kart; rune metni kendi kurgusunda)
+    // Tek kartta paragraf, kartı soruya bağlayan kısa bir cümleyle açılır; kısa cevapta anılan ilk anahtar yerine kartın ikinci
+    // anahtarı kullanılır (yeni bilgi). Sözlük tanımı gibi duran cümle ikinci sıraya geçer (denetçi eadffd4 notu 3).
+    if (single && !runeBuilt && ks[0]) {
+      const kart = drawn[i]!.ters ? `ters ${cards[i]!.ad}` : cards[i]!.ad;
+      const keys = S[i]!.anahtar.filter(keyOk);
+      const low0 = ks[0].toLocaleLowerCase('tr');
+      const k2 = keys.slice(1).map((k) => k.toLocaleLowerCase('tr')).find((k) => !low0.includes(k) && k !== shortCards[0]!.key);
+      if (k2) {
+        const lead = pickCycle(['Sorunuz açısından {kart}, en çok {k} temasına işaret ediyor.', 'Bu soruda {kart} öncelikle {k} yanını öne çıkarıyor.', 'Sorduğunuz konuda {kart} en belirgin biçimde {k} temasını taşıyor.']);
+        // Sonraki cümle kartın adıyla başlıyorsa ad yinelenmez ("Kılıç İkilisi, iki seçenek …" → "İki seçenek …")
+        const nm = new RegExp(`^(Ters )?${cards[i]!.ad}, `, 'u');
+        if (nm.test(ks[0])) { const r = ks[0].replace(nm, ''); ks[0] = r.charAt(0).toLocaleUpperCase('tr') + r.slice(1); }
+        ks.unshift(lead.replace('{kart}', kart).replace('{k}', k2).replace(/en çok çok /u, 'öncelikle çok '));
+      } else ks[0] = anchorCardSentence(ks[0], drawn[i]!.ters ? `Ters ${cards[i]!.ad}` : cards[i]!.ad, pickCycle);
+    }
+    if (!runeBuilt && ks[0]) ks[0] = varyPositionOpener(ks[0], pickCycle);
+    // Akışa sokulamayan "Kart, … simgeleyebilir." cümlesinde özne kartın adı olur
+    if (!runeBuilt) for (let k = 0; k < ks.length; k++) ks[k] = ks[k]!.replace(/^(Söz konusu kart|Bu kart|Kart), /u, `${drawn[i]!.ters ? `Ters ${cards[i]!.ad}` : cards[i]!.ad}, `);
+    // Tek cümleye düşen kart paragrafı (ters bildirimi atıldığında) kartın kendi metninden ikinci bir cümleyle tamamlanır
+    // (özgünlük talimatı madde 5: tek cümleyle geçilen kart olmasın)
+    if (!runeBuilt && flowText(ks, () => '').split(/(?<=(?<!\d)[.!?…])\s+/u).filter(Boolean).length < 2) {
+      const TERS_NOTE = /\bters (geldi|duruyor|çıktı)\b/u;
+      // Teknik dil ("düz geldiğinde", "Kartın mesajı,") tamamlama cümlesinde kullanılmaz ya da sadeleşir
+      const META = /\b(düz|ters) (geldiğinde|gelişte|konumda)\b|\bkonumunda\b/u;
+      const plain = (sn: string) => naturalCardSentence(sn, pickCycle).replace(/^(Kartın|Runenin) (düz |ters )?mesajı, /u, 'Asıl mesaj, ');
+      const cand = (pools[i] ?? []).map((sn) => objLead(plain(sn))).filter((sn) => !META.test(sn) && objOk(sn));
+      const add = cand
+        .find((sn) => !TERS_NOTE.test(sn) && !ks.includes(sn) && !repeats(ks, sn) && !sameIdea(ks, sn))
+        // Aynı fikir süzgeci uzun cümlelerde katı kalabilir; ikinci turda yalnız birebir tekrar süzülür
+        ?? cand.find((sn) => !TERS_NOTE.test(sn) && !ks.includes(sn) && !repeats(ks, sn));
+      if (add) ks.push(add);
+    }
+    // Sorunun nesnesi (patron, okul, spor …) ilk uygun kart cümlesinde açıkça anılır (özgünlük talimatı madde 1):
+    // alan girişi ("İş hayatında") nesnenin yer öbeğiyle değişir; giriş yoksa cümlenin başına eklenir
+    const yer = analysis.anaOge?.yer;
+    if (!runeBuilt && yer && !yerDone) {
+      let k = ks.findIndex((sn) => AREA_LEAD.test(sn));
+      if (k >= 0) ks[k] = ks[k]!.replace(AREA_LEAD, `${yer} `);
+      else {
+        // "… konumunda X ters geldi" bildirimi flowText'te atılır; öbek ona eklenmez
+        k = ks.findIndex((sn) => !POS_START.test(sn) && !/\bters (geldi|duruyor|çıktı)\b|konumunda/u.test(sn));
+        if (k >= 0) {
+          const sn = ks[k]!;
+          const keep = sn.startsWith(cards[i]!.ad) || /^\p{Lu}{2}/u.test(sn);
+          ks[k] = `${yer} ${keep ? sn : sn.charAt(0).toLocaleLowerCase('tr') + sn.slice(1)}`;
+        }
+      }
+      if (k >= 0) yerDone = true;
+    }
+    // İkinci kart paragrafı, ilk iki kartı adıyla bağlayan tek geçiş cümlesiyle açılır (2–8 kart; 9+ kartta kısalık önceliklidir)
+    // Kart çifti kuralı (ciftler.json) yalnız çiftteki ikinci kartın paragrafına konur (denetçi 9b1d560: çiftte olmayan kartın
+    // paragrafına düşmesin; kart sadakati). İlk iki kart çift değilse 2. paragraf birleşim ya da geçiş cümlesiyle açılır.
+    const pairAt = pairHits[0] ? Math.max(cards.findIndex((c) => c.id === pairHits[0]!.a), cards.findIndex((c) => c.id === pairHits[0]!.b)) : -1;
+    if (!runeBuilt && cards.length <= 8 && (i === 1 || i === pairAt)) {
+      // Öncelik: kart çifti kuralı > birleşim (ağır + umutlu, aynı takım, iki Büyük Arkana) > geçiş cümlesi (özgünlük talimatı madde 3)
+      const cc = (j: number) => ({ ...shortCards[j]!, agir: HEAVY_CARDS.has(cards[j]!.id), arkana: cards[j]!.arkana, takim: cards[j]!.takim ?? null });
+      const link = i === pairAt ? pairHits[0]!.metin : comboSentence(cc(0), cc(1), pickCycle) ?? linkSentence(shortCards[0]!, shortCards[1]!, pickCycle, ks[0]);
+      if (link) ks.unshift(link);
+    }
+    // Kart paragrafı en çok 3 cümle (kısa okuma yapısı): geçiş cümlesi eklenince fazlası sondan atılır; nesne öbeği taşıyan cümle kalır
+    const nSent = () => flowText(ks, () => '').split(/(?<=(?<!\d)[.!?…])\s+/u).filter(Boolean).length;
+    // Alan girişi ("Barışma ya da ayrılık konusunda", "İş hayatında") okuma başına bir kez; sonrakilerde atılır (tek seferde düzeltme madde 8)
+    if (!runeBuilt) for (let k = 0; k < ks.length; k++) {
+      const m = ALAN_GIRIS.exec(ks[k]!);
+      if (!m) continue;
+      if (!leadSeen) { leadSeen = true; continue; }
+      const r = ks[k]!.slice(m[0].length);
+      ks[k] = r.charAt(0).toLocaleUpperCase('tr') + r.slice(1);
+    }
+    // 9+ kartta en çok 2 cümle (tek seferde düzeltme madde 8)
+    const maxS = cards.length >= 9 ? 2 : 3;
+    while (nSent() > maxS && ks.length > (maxS === 2 ? 1 : 2)) {
+      let j = ks.length - 1;
+      while (j > 0 && yer && ks[j]!.startsWith(yer)) j--;
+      ks.splice(j, 1);
+    }
+    kisa.push({ ...x, metin: secenekYok ? notrSecenek(flowText(ks, pickCycle)) : flowText(ks, pickCycle) });
+  }
+  if (single && cards[0]!.kultur) kisa.push({ tur: 'kultur', metin: cards[0]!.kultur });
+  const anaMesaj = sections.find((x) => x.tur === 'ana-mesaj')?.metin as string | undefined;
+  // Tarot kısa okumasında Ana Tema bölümü yok (tek seferde düzeltme madde 1); rune ana mesajı öneriyi taşıdığı için kalır
+  if (!single && runeBuilt) {
+    const strongIn = (t: string) => cards.map((_, i) => i).filter((i) => (S[i]!.temalar[t] ?? 0) >= 0.7);
+    const top = ranked[0];
+    const tc = top ? strongIn(top[0]) : [];
+    const heavy = top ? [...cards.keys()].sort((a, b) => (S[b]!.temalar[top[0]] ?? 0) - (S[a]!.temalar[top[0]] ?? 0))[0]! : 0;
+    const sonIx = lastT && cards.length >= 3 ? positions.indexOf(lastT) : -1;
+    const bag = runeBuilt ? (anaMesaj ? firstSentences(anaMesaj, 3) : null) : integrative({
+      ortak: top && tc.length >= 2 ? { a: shortCards[tc[0]!]!, b: shortCards[tc[1]!]!, tema: themeName(top[0]) } : null,
+      // Kartın o temadaki ağırlığı zayıfsa (< 0,7) tema o karta atfedilmez (rakip kıyası 2. tur: Kılıç Kraliçesi "içsel güç ve sabır")
+      agirlik: top ? { c: shortCards[heavy]!, tema: themeName(top[0]), zayif: (S[heavy]!.temalar[top[0]] ?? 0) < 0.7 } : null,
+      gerilim: best ? { a: shortCards[best.a]!, b: shortCards[best.b]!, ta: themeName(best.ta), tb: themeName(best.tb) } : null,
+      // Son konumun kartı ağırlık merkezinde zaten anılıyorsa yinelenmez
+      son: sonIx >= 0 && !(tc.length < 2 && sonIx === heavy) ? shortCards[sonIx]! : null,
+      anaMesaj: anaMesaj ?? null,
+      konu: topic,
+    }, pickCycle);
+    // Rune: öneri ana mesajın sonunda (rune görünümünde "kart" başlığı kullanılmaz)
+    const runeOneri = runeBuilt ? runeBuilt.genelOzet.temelMesaj ?? null : null;
+    // 7+ kartta bütünleştirici paragraf iki cümleyi geçmez (rakip kıyası 2. tur, bulgu 8)
+    // Denetçi eadffd4 notu 4: 3 kartta da ana mesaj en çok iki cümle
+    const metin = [bag && (!runeBuilt || cards.length >= 7) ? firstSentences(bag, 2) : bag, runeOneri].filter(Boolean).join(' ');
+    if (metin) kisa.push({ tur: 'ana-mesaj', metin: flowText(sents(metin), pickCycle) });
+  }
+  // 3+ kartlı tarotta Rehberlik'ten önce tek cümlelik bağlama cümlesi (son tur madde 5, holdout bulgusu): kart adı anmaz,
+  // soru konusuna döner, açılımın baskın iki temasını birlikte söyler. Eski uzun Ana Tema paragrafı değildir.
+  const kararNp = kararKonu(analysis, topic);
+  const TK = kararNp ?? `${upperFirst(topic)} konusunda`;
+  let bagLen = 0;
+  if (!runeBuilt && cards.length >= 3) {
+    const said = kisa.filter((x) => x.tur === 'cevap').map((x) => (x.metin as string).toLocaleLowerCase('tr')).join(' ');
+    const names = ranked.map(([id]) => themeName(id)).filter((n, k, a) => a.indexOf(n) === k);
+    const fresh = names.filter((n) => !said.includes(n.toLocaleLowerCase('tr')));
+    const [t1, t2] = fresh.length >= 2 ? fresh : names;
+    if (t1) {
+      // İki tema "ve/ile" ile bağlanmaz (tema adı "ilerleme ve hareket" gibi "ve" taşıyabilir); şablonlar okumalar arasında dağılır
+      const bh = createHash('sha256').update(['bag', topic, ...drawn.map((d) => `${d.id}:${d.ters ? 1 : 0}`)].join('|')).digest()[0]!;
+      const tpl = t2
+        ? ((xs: readonly string[]) => xs[bh % xs.length]!)([
+          '{TK} kartlar bir araya geldiğinde öne çıkan çizgi {t1}, onu tamamlayan tema ise {t2}.',
+          '{TK} okumanın ağırlık merkezi {t1}; {t2} bu temanın nasıl yaşandığını renklendiriyor.',
+          '{TK} açılımın bütününe bakıldığında önce {t1}, ardından {t2} göze çarpıyor.',
+          '{TK} kartların ortak sesi {t1} yönünde; bu sese eşlik eden tema {t2}.',
+          '{TK} tablonun merkezinde {t1} duruyor, kenarında ise {t2}.',
+          '{TK} okumayı bir arada tutan tema {t1}; onun yanında belirginleşen tema ise {t2}.',
+        ])
+        : '{TK} açılımın bütünü {t1} temasında toplanıyor.';
+      const metin = tpl.replace('{TK}', TK).replace('{t1}', t1).replace('{t2}', t2 ?? '');
+      bagLen = metin.length + 1;
+      kisa.push({ tur: 'ana-mesaj', metin });
+    }
+  }
+  if (!runeBuilt) {
+    // 1–2 somut öneri: önce kısa cevaptaki destek kartı, sonra dikkat kartı
+    const roles = rolesOf(shortCards);
+    const pickIx = [shortCards.indexOf(roles.pos), ...(roles.neg && !single ? [shortCards.indexOf(roles.neg)] : [])];
+    const want = single ? 1 : 2;
+    // Aşk dışı sorularda ilişki çerçeveli öneri ve soru ("Bir yakınlaşma söz konusuysa…", "Bu ilişkide…") seçilmez (tek seferde düzeltme madde 4)
+    const offLove = (t: string) => !LOVE_AREAS.has(area) && LOVE_TXT.test(t);
+    // Öneri kısa cevaptaki eğilimle çelişmez (son tur madde 1): "beklemekten yana" iken eylem çağrısı, "adım atmaktan yana" iken
+    // yerinde kalma önerisi seçilmez; kartın öteki öneri cümlesine bakılır. Soru nesnesine uymayan öneri de seçilmez (madde 3).
+    const eg = egilimOf(analysis, shortCards);
+    // 6. tur (Ek 2 madde 1): sınıflandırma guide-tone.ts'te; "Acele etmek yerine süreci izleyin" gibi bekleme önerileri de yakalanır
+    const fitG = (t: string) => !offLove(t) && objOk(t) && !guideClash(eg, t);
+    const guides = guideItems.flatMap((g) => { const t = (g.alts ?? [g.t]).find(fitG); return t ? [{ ...g, t }] : []; });
+    const chosen = pickIx.map((i) => guides.find((g) => g.i === i)).filter((x): x is (typeof guideItems)[number] => !!x);
+    for (const g of guides) if (chosen.length < want && !chosen.includes(g)) chosen.push(g);
+    // Kartların kendi öneri cümlesi yoksa (yalnız şablon öneri vardı) destek kartının anahtarından tek öneri kurulur
+    if (!chosen.length) {
+      const c = roles.pos;
+      const i = shortCards.indexOf(c);
+      const t = c.ters && c.keyPos
+        ? `${upperFirst(c.keyPos.replace(/ihtiyacı$/u, 'ihtiyacınıza'))} sakin bir zaman ayırmak yol gösterici olabilir.`
+        : eg === 'bekle'
+          ? `${upperFirst(c.key)} temasını netleştirmeye zaman ayırmak, sonraki adımı daha sağlam bir zemine oturtabilir.`
+          : `${upperFirst(c.key)} temasını gündelik hayatta küçük ve somut adımlarla desteklemek yol gösterici olabilir.`;
+      chosen.push({ i, kart: c.ters ? `ters ${c.ad}` : c.ad, t });
+    }
+    // Öneri, kartı parantez içinde anar; "X şunu hatırlatıyor:" ve "X açısından:" kalıpları yapay bulundu (denetçi 73543a9, rakip kıyası 2. tur)
+    const lines = chosen.map((g) => `${g.t.replace(/[.!]$/u, '')} (${g.kart}).`);
+    // Öz-yansıtma sorusu (rakip kıyası 3. tur talimatı, madde 4): destek kartının kendi sorusu; kalıp sorular ("Gündelik hayatınızda …
+    // en çok nerede", "Şu sıralar … ne anlama geliyor") kullanılmaz
+    const GENERIC_Q = /^Gündelik hayatınızda|^Şu sıralar .* ne anlama geliyor|konumunun işaret ettiği|arasındaki farkı/u;
+    const posIx = shortCards.indexOf(roles.pos);
+    // Aynı kart her okumada aynı soruyu getirmesin (denetçi eadffd4 notu 5): dikkat kartı varsa iki kartın sorusu dönüşümlü seçilir
+    const negIx = roles.neg && !single ? shortCards.indexOf(roles.neg) : -1;
+    // Kapanış sorusu kart + soru konusuna göre seçilir (son tur madde 2: aynı soru farklı okumalarda birebir yinelenmesin): adaylar
+    // kartların kendi soruları; seçim konu + kartlardan türeyen sırayla, konulu soruda soru konu öbeğiyle açılır.
+    // Soru da eğilimle çelişmez (6. tur): "beklemekten yana" iken "atabileceğiniz ilk adım ne olabilir?" seçilmez
+    const qOk = (q: string | undefined): q is string => !!q && !GENERIC_Q.test(q) && !offLove(q) && objOk(q) && !guideClash(eg, q);
+    const order = [posIx, ...(negIx >= 0 ? [negIx] : []), ...cards.keys()].filter((k, j, a) => a.indexOf(k) === j);
+    const own = [...new Set(order.map((k) => S[k]?.soru).filter(qOk))].slice(0, 3);
+    const qh = createHash('sha256').update([area, topic, ...drawn.map((d) => `${d.id}:${d.ters ? 1 : 0}`)].join('|')).digest();
+    const own0 = own.length ? own[qh[0]! % own.length] : questions.find(qOk);
+    // Konulu soruda kartın sorusu konu öbeğiyle açılır ("Maddi durumunuz açısından devrilen kupaların …"); genel soruda olduğu gibi kalır
+    const qLead = asked === 'genel' && !kararNp ? null : kararNp ?? `${upperFirst(topic)} açısından`;
+    const soru = own0 && qLead && !/karar/iu.test(own0) ? `${qLead} ${own0.charAt(0).toLocaleLowerCase('tr')}${own0.slice(1)}` : own0;
+    // Soru, kısa okumanın uzunluk sınırını aşacaksa eklenmez (tek kart ~1000 karakter)
+    const used = kisa.reduce((t, x) => t + (typeof x.metin === 'string' ? x.metin.length : 0), 0) + lines.join(' ').length
+      + (sections.find((x) => x.tur === 'kapanis')?.metin.length ?? 0);
+    const budget = (cards.length === 1 ? 1080 : cards.length <= 3 ? 2550 : cards.length <= 5 ? 3650 : 5150) + bagLen;
+    if (soru) {
+      const q = `${pickCycle(['Kendinize şunu sorabilirsiniz:', 'Üzerine düşünmek için bir soru:', 'Bu okumadan yanınıza alabileceğiniz soru:'])} ${soru}`;
+      if (used + q.length + 1 <= budget) lines.push(q);
+    }
+    if (lines.length) kisa.push({ tur: 'rehberlik', metin: lines.join(' ') });
+  } else if (single) {
+    // Tek rune: öneri "ana mesaj" bölümünde (rune görünümünde "Kartların Size Rehberliği" başlığı kullanılmaz)
+    const r0 = runeBuilt.genelOzet.temelMesaj ?? (runeBuilt.sonra.find((x) => x.tur === 'destek')?.metin as string | undefined);
+    if (r0) kisa.push({ tur: 'ana-mesaj', metin: firstSentences(r0, 2) });
+  }
+  // Okuma bütününde "olabilir / düşündürür" en çok ikişer kez (çerçeve ve kapanış hariç)
+  {
+    const ix = kisa.map((x, k) => (['cevap', 'kart', 'ana-mesaj', 'rehberlik'].includes(x.tur) && typeof x.metin === 'string' ? k : -1)).filter((k) => k >= 0);
+    const capped = capHedges(ix.map((k) => kisa[k]!.metin as string), pickCycle);
+    // Alan kalıbı ("Ayrılık ya da barışma …") okuma başına bir kez; çekimli biçimler dahil (6. tur, Ek 2 madde 2)
+    const once = alanOnce(capped);
+    ix.forEach((k, j) => { kisa[k] = { ...kisa[k]!, metin: once[j]! } as ReadingSection; });
+  }
+  kisa.push(sections.find((x) => x.tur === 'kapanis')!);
+
   return {
     acilim: spread,
     acilimAd: def.ad,
     alan: area,
     // Yön bağımsız rune (rune düzeltme §4): ekranda ve PDF'te "Yön Bağımsız" etiketi; tarot kartlarında alan yok
-    kartlar: cards.map((c, i) => ({ id: c.id, ad: c.ad, numara: c.numara, isaret: c.isaret ?? null, ters: drawn[i]!.ters, pozisyon: positions[i]!, pozisyonAd: P(positions[i]!).ad, ...(c.tersOlmaz ? { yonBagimsiz: true as const } : {}) })),
-    bolumler: sections,
+    kartlar: cards.map((c, i) => ({ id: c.id, ad: c.ad, numara: c.numara, isaret: c.isaret ?? null, ters: drawn[i]!.ters, pozisyon: positions[i]!, pozisyonAd: posAd(positions[i]!), ...(c.tersOlmaz ? { yonBagimsiz: true as const } : {}) })),
+    bolumler: kisa,
     temalar: ranked.slice(0, 5).map(([id, s]) => ({ id, ad: themeName(id), puan: Math.round(s.puan * 100) / 100 })),
     metodoloji: { tur: meth.tur, amac: meth.amac, zamanSirali: meth.zamanSirali },
     analiz,
-    ...(genelOzet ? { genelOzet } : {}),
+    ayrinti: { bolumler: sections, ...(genelOzet ? { genelOzet } : {}) },
     // Talimat §18: yorum ekranının sonunda atıf ve açıklama notu (yalnız kaynak tabanlı tarotta).
     ...(kind === 'tarot' && lib.source ? { kaynakNotu: { atif: sourceTemplates().atif, aciklama: sourceTemplates().aciklamaNotu } } : {}),
     surum: { motor: ENGINE_VERSION, icerik: lib.version },
   };
 }
 
-/** Yorumun tüm metni (dil denetimi ve testler için). */
+/** Ayrıntılı okuma (bütün bölümler ve Genel Özet; kısa okumadan önceki biçim). Kabul denetimi ve ayrıntı testleri için. */
+export function fullReading(r: Reading): Reading {
+  if (!r.ayrinti) return r;
+  const { ayrinti, ...rest } = r;
+  return { ...rest, bolumler: ayrinti.bolumler, ...(ayrinti.genelOzet ? { genelOzet: ayrinti.genelOzet } : {}) };
+}
+
+/** Ayrıntılı yorum (eski biçim): testler ve araçlar için. */
+export const interpretFull = (lib: TarotLibrary, analysis: QuestionAnalysis, spread: Spread, drawn: readonly DrawnCard[]): Reading =>
+  fullReading(interpret(lib, analysis, spread, drawn));
+
+/** Yorumun tüm metni (dil denetimi ve testler için): kısa okuma. Ayrıntı için readingText(fullReading(r)). */
 export function readingText(r: Reading): string[] {
   return r.bolumler.flatMap((s) => (s.tur === 'sorular' ? [...s.metin] : [s.metin]));
 }

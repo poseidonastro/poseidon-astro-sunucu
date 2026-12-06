@@ -11,7 +11,8 @@ import type { Body } from '../ephemeris/swiss.ts';
  *   gizlenmez, yanıtta ve ekranda açıkça yazılır).
  * - Lunasyon (Yeni Ay, Dolunay, tutulma) noktasının natal noktalara açısı: ışıkların arka plan sınırı (2°).
  * - Yalnız ana açılar (kavuşum, sekstil, kare, üçgen, karşıt). Minör açılar günlük yorumda kullanılmaz.
- * Bu değerler POSEIDON ASTRO'nun kontrollü ürün politikasıdır; evrensel astroloji kuralı olarak sunulmaz.
+ * Bu değerler POSEIDON ASTRO'nun kontrollü ürün politikasıdır; evrensel astroloji kuralı olarak sunulmaz. `aciklama` kullanıcıya
+ * gösterilir: iç sürüm kodu (`surum`) içermez (burç denetimi 06.12.2026).
  */
 export const DAILY_ORB_POLICY = {
   surum: 'gunluk-orb-1',
@@ -22,7 +23,7 @@ export const DAILY_ORB_POLICY = {
   lunasyon: 2,
   acilar: ['conjunction', 'sextile', 'square', 'trine', 'opposition'] as const,
   aciklama:
-    'POSEIDON ASTRO günlük orb politikası (gunluk-orb-1): 1° içindeki açılar hassas etki; 1° dışında, Jüpiter ve Satürn için 2,5°, öteki gezegenler için 2° içindeki açılar arka plan etkisi olarak değerlendirilir. Bu bir ürün yöntemidir, evrensel kural değildir; orb değerleri gerçekleşme ihtimali değildir.',
+    'Günlük yorumda 1° içindeki açılar hassas etki; 1° dışında, Jüpiter ve Satürn için 2,5°, öteki gezegenler için 2° içindeki açılar arka plan etkisi olarak değerlendirilir. Bu bir ürün yöntemidir, evrensel kural değildir; orb değerleri gerçekleşme ihtimali değildir.',
 } as const;
 
 /** Transit gezegenin arka plan orb üst sınırı. */

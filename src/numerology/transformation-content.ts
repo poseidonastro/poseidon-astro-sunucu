@@ -7,7 +7,7 @@ import { z } from 'zod';
  * Dönüşüm Yılları içerik kütüphanesi (K92-A kural tabanlı, K93, K94; talimat docs/talimatlar/donusum-yillari.md §20–§27).
  * Dosyalar: backend/content/numeroloji/donusum/n1.json … n9.json (sayı başına) ve ortak.json (birleştirici kalıpları).
  * Her sayı dosyası talimat §20'deki 17 başlığın sayıya özgü metinlerini taşır; yaşa bağlı başlıklar dört yaş evresine ayrılır
- * (çocukluk 0–12, gençlik 13–24, yetişkinlik 25–54, olgunluk 55+). İlişki başlıkları (yaşam yolu, kişisel yıl, zirve/mücadele),
+ * (çocukluk 0–12, gençlik 13–24, yetişkinlik 25–54, olgunluk 55+). İlişki başlıkları (yaşam yolu, kişisel yıl, zirve/zorluk),
  * yılın genel yorumu ve bütün yaşamın Genel Yorum'u kod tarafından bu kayıtlardan kurallarla birleştirilir.
  * "kaynak" alanı yalnız iç kayıttır; kullanıcıya gösterilmez (K93).
  */

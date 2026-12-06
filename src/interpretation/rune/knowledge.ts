@@ -24,6 +24,8 @@ export type EtkilesimTur = (typeof TUR)[number];
 
 const Side = z.object({
   tema: z.string().min(3),
+  /** Temanın eş anlamlı ikinci adı: okuma içinde aynı etiketin art arda tekrarını önler (rune denetimi 06.12.2026, bulgu D). */
+  temaAlt: z.string().min(3),
   etiket: z.array(z.string()).min(1).max(3),
   boyut: z.array(z.string()).min(1).max(4),
   guc: z.string().min(5),
@@ -58,7 +60,7 @@ const Etkilesim = z.object({
   etiketAd: z.record(z.string(), z.string()),
   turAgirlik: z.record(z.enum(TUR), z.number()),
   kurallar: z.array(z.object({ a: z.string(), b: z.string(), tur: z.enum(TUR), ifade: z.string().min(8), w: z.number().optional() }).strict()),
-  metin: z.object({ ...Object.fromEntries(TUR.map((t) => [t, z.array(z.string().min(20)).min(1)])), oneri: z.array(z.string()).min(1), soru: z.array(z.string()).min(1), kosullu: z.array(z.string().min(20)).min(1) } as Record<string, z.ZodArray<z.ZodString>>).strict(),
+  metin: z.object({ ...Object.fromEntries(TUR.map((t) => [t, z.array(z.string().min(20)).min(1)])), oneri: z.array(z.string()).min(1), soru: z.array(z.string()).min(1), kosullu: z.array(z.string().min(20)).min(1), kosulluTers: z.array(z.string().min(20)).min(1) } as Record<string, z.ZodArray<z.ZodString>>).strict(),
   temaGruplari: z.array(z.object({ id: z.string(), ad: z.string(), etiketler: z.array(z.string()).min(1) }).strict()),
 }).strict();
 
@@ -69,7 +71,8 @@ const SoruModeli = z.object({
   aciklama: z.string(),
   boyutlar: z.record(z.string(), Boyut),
   odaklar: z.record(z.enum(ODAKLAR), Frame.extend({ metin: z.string().nullable() }).strict()),
-  alanlar: z.record(z.string(), Frame.strict()),
+  /** disla: bu alandaki sorularda runelerin boyutlarından çıkarılan (konu dışı) boyutlar (rune denetimi 06.12.2026, bulgu B). */
+  alanlar: z.record(z.string(), Frame.extend({ disla: z.array(z.string()).optional() }).strict()),
   cerceve: z.object({ uyumsuz: z.array(z.string()).min(1), sorusuz: z.array(z.string()).min(1) }).strict(),
 }).strict();
 
@@ -96,6 +99,7 @@ export function loadRuneKnowledge(lib: TarotLibrary): RuneKnowledge {
   for (const r of etkilesim.kurallar) for (const t of [r.a, r.b]) if (!tags.has(t)) issues.push(`kuralda bilinmeyen etiket: ${t}`);
   const dims = new Set(Object.keys(soru.boyutlar));
   for (const fr of [...Object.values(soru.odaklar), ...Object.values(soru.alanlar)]) for (const b of fr.boyutlar) if (!dims.has(b)) issues.push(`bilinmeyen boyut: ${b}`);
+  for (const fr of Object.values(soru.alanlar)) for (const b of fr.disla ?? []) if (!dims.has(b)) issues.push(`bilinmeyen dışlanan boyut: ${b}`);
   for (const c of lib.cards) {
     const e = sozluk.get(c.id);
     if (!e) { issues.push(`sözlükte yok: ${c.id}`); continue; }

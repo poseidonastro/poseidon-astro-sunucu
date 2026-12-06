@@ -32,6 +32,8 @@ const auth: AuthDeps | undefined =
         db,
         secret: config.AUTH_SECRET,
         sessionTtlDays: config.SESSION_TTL_DAYS,
+        rememberTtlDays: config.SESSION_REMEMBER_DAYS,
+        sessionMaxDays: config.SESSION_MAX_DAYS,
         profileLimits: { free: config.PROFILE_LIMIT_FREE, premium: Math.max(config.PROFILE_LIMIT_PREMIUM, config.PROFILE_LIMIT_FREE) },
         emailSender: emailSenderFromConfig(config, () => app.log, Math.round(EMAIL_CODE_TTL_MS / 60_000)).sender,
         google: createGoogleVerifier({ audiences: splitList(config.GOOGLE_CLIENT_IDS) }),
@@ -40,6 +42,7 @@ const auth: AuthDeps | undefined =
         usage: usageRecorder(config.USAGE_TRACKING, () => new Date()),
         webOrigins: splitList(config.WEB_APP_ORIGINS),
         adminEmails: splitList(config.ADMIN_EMAILS).map((e) => e.toLowerCase()),
+        adminIps: splitList(config.ADMIN_ALLOWED_IPS),
         review: reviewLoginFromEnv(config.REVIEW_LOGIN_EMAIL, config.REVIEW_LOGIN_CODE),
         appleSiwa:
           config.APPLE_TEAM_ID && config.APPLE_SIWA_KEY_ID && config.APPLE_SIWA_PRIVATE_KEY_FILE

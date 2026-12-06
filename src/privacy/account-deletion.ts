@@ -14,6 +14,8 @@ export async function deleteAccount(
   db: Db, userId: string, now: Date, secret: string,
   /** Silmeden hemen önce, kullanıcı satırı kilitliyken yeniden denetlenecek koşul (hareketsiz hesap: tam o anda giriş yapılmış olabilir). */
   guard?: (tx: Db) => Promise<boolean>,
+  /** Silme nedeni (yönetim paneli sayımı): DELETE /v1/me → kullanıcı isteği; günlük bakım → hareketsizlik. */
+  reason: 'kullanici' | 'hareketsizlik' = 'kullanici',
 ): Promise<string[]> {
   let revocations: string[] = [];
   await db.transaction(async (tx) => {
@@ -26,7 +28,7 @@ export async function deleteAccount(
       [userId],
     );
     const list = emails.rows.map((r) => r.email);
-    await recordDeletionProof(tx, userId, list, now, secret);
+    await recordDeletionProof(tx, userId, list, now, secret, reason);
     await tx.query('delete from users where id = $1', [userId]);
     if (list.length) await tx.query('delete from email_login_codes where email = any($1::text[])', [list]);
   });

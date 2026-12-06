@@ -19,11 +19,16 @@ import { versionLabel } from '../privacy/version-label.ts';
  * taslak-5 (04.12.2026, avukat onayı): Destek Merkezi web formu için §2 "Destek yazışmaları" satırı "Destek talepleri (e-posta veya
  * web sitesindeki destek formu)" olarak genişletildi ve §7 saklama satırına "ve destek formuyla iletilen talepler" eklendi. Başka değişiklik yok.
  *
+ * taslak-6 (06.12.2026, kullanıcı talimatı "Beni hatırla", docs/talimatlar/beni-hatirla.md §5): yalnız §7 "Oturumlar" satırı değişti —
+ * oturum anahtarının cihazda saklandığı (zorunlu depolama) ve "Beni hatırla" seçilirse son kullanımdan itibaren en çok 180 gün geçerli
+ * olduğu eklendi (config.ts SESSION_REMEMBER_DAYS ile aynı). Avukat incelemesi koordinatör/kullanıcı kararına bırakıldı.
+ * Aynı gün kullanıcı kararı ("beni hatırla 3 ay bir sıfırlansın"): süre 90 gün, açılıştan itibaren mutlak sınır (SESSION_MAX_DAYS).
+ *
  * Sürüm, aydınlatma gösterim kaydına (POST /v1/me/aydinlatma, consents.privacy_notice) yazılır.
  */
-export const PRIVACY_POLICY_VERSION = 'taslak-5';
-/** Sürümün avukat onay tarihi (sayfada sürümle birlikte gösterilir; §12). */
-export const PRIVACY_POLICY_DATE = '04.12.2026';
+export const PRIVACY_POLICY_VERSION = 'taslak-6';
+/** Sürümün yürürlük tarihi (sayfada sürümle birlikte gösterilir; §12). taslak-5'e kadar avukat onay tarihi; taslak-6 kullanıcı talimatı tarihi. */
+export const PRIVACY_POLICY_DATE = '06.12.2026';
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 const TITLE = 'Poseidon Astro · Gizlilik Politikası ve KVKK Aydınlatma Metni';
@@ -119,7 +124,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ['Hesap, giriş yöntemleri, doğum profilleri, ayarlar, onay ve gösterim kayıtları, abonelik ve iade kayıtları', 'Hesabınız açık olduğu sürece; profili siz silince profil, hesabı silince hepsi kalıcı olarak silinir. Hesabınızda 2 yıl boyunca hiçbir işlem yapılmazsa kayıtlı e-posta adresinize bildirim gönderilir ve hesabınız silinir.'],
               ['E-posta giriş kodu', '10 dakika geçerli, ardından günlük temizlikte silinir'],
               ['Giriş denemesi sayaçları', '24 saat'],
-              ['Oturumlar', '30 gün geçerli; bitiş veya çıkıştan 30 gün sonra silinir'],
+              ['Oturumlar', 'Oturum anahtarı cihazınızda (uygulamada cihazın güvenli deposunda, web sitesinde tarayıcıda) saklanır. Oturum son kullanımdan itibaren en çok 30 gün geçerlidir; giriş ekranında "Beni hatırla" seçilirse en çok 90 gün açık kalır, sonra yeniden kod istenir. Hiçbir oturum açılıştan itibaren 90 günü aşmaz; bitiş veya çıkıştan 30 gün sonra silinir'],
               ['Kullanım kayıtları', '12 ay; hesabınız silindiğinde derhal silinir'],
               ['Sunucu günlükleri (IP, istek yolu)', "Her hizmet için 50 MB'lık sınır dolunca en eski kayıtlar silinir (süre trafiğe bağlıdır)"],
               ['Hesap silme ispat kaydı (silinen hesabın rastgele kimliği, e-posta adresinin geri çevrilemez özeti, onay geçmişi)', '3 yıl, sonra otomatik silinir'],

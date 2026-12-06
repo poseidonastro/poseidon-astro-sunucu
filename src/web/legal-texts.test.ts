@@ -55,7 +55,7 @@ function replaceLastCell(html: string, firstCell: string, to: string): string {
 }
 
 describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
-  it('gizlilik politikası taslak-5 (taslak-4 + destek formu): taslak-3 onaylı metin + avukatın son hâldeki farkları + kullanıcı onaylı iki kullanım kaydı satırı; adres ortamdan', () => {
+  it('gizlilik politikası taslak-6 (taslak-5 + Beni hatırla oturum satırı; taslak-4 + destek formu): taslak-3 onaylı metin + avukatın son hâldeki farkları + kullanıcı onaylı iki kullanım kaydı satırı; adres ortamdan', () => {
     const approved = approvedPublic('gizlilik-politikasi-onay-taslagi-2026-12-01.html');
     let body = replaceOnce(approved.body, '{{VERI_SORUMLUSU_ADRESI}}', CONTACT.address);
     body = replaceLastCell(body, 'Apple, Google (giriş)', 'KVKK m.9/6-b');
@@ -69,6 +69,8 @@ describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
     // taslak-5 (04.12.2026, avukat onayı): Destek Merkezi web formu; yalnız şu iki satır değişti.
     body = replaceOnce(body, '<td>Destek yazışmaları</td><td>E-posta adresiniz ve yazdıklarınız</td>', '<td>Destek talepleri (e-posta veya web sitesindeki destek formu)</td><td>E-posta adresi, talep kategorisi, kullanılan platform ve uygulama sürümü, konu ve mesaj; giriş yapılmışsa talebin hesapla ilişkisi</td>');
     body = replaceOnce(body, '<td>Destek e-postaları</td>', '<td>Destek e-postaları ve destek formuyla iletilen talepler</td>');
+    // taslak-6 (06.12.2026, kullanıcı talimatı "Beni hatırla"): yalnız §7 "Oturumlar" satırının süre hücresi değişti.
+    body = replaceLastCell(body, 'Oturumlar', 'Oturum anahtarı cihazınızda (uygulamada cihazın güvenli deposunda, web sitesinde tarayıcıda) saklanır. Oturum son kullanımdan itibaren en çok 30 gün geçerlidir; giriş ekranında "Beni hatırla" seçilirse en çok 90 gün açık kalır, sonra yeniden kod istenir. Hiçbir oturum açılıştan itibaren 90 günü aşmaz; bitiş veya çıkıştan 30 gün sonra silinir');
 
     const served = servedPublic(privacyPolicyHtml(CONTACT));
     assert.equal(visibleText(served.h1), visibleText(approved.h1));

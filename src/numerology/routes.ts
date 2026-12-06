@@ -15,10 +15,11 @@ import { numerologySummaries } from './summary.ts';
 import { buildContext, loadTransformationReadingLibrary, transformationOverview, yearReading, type TransformationLibrary } from './transformation-reading.ts';
 import { TRANSFORMATION_METHOD, transformationYears } from './transformation.ts';
 import { existsSync } from 'node:fs';
-import { currentVedicYear, destinyNumber, psychicNumber, VEDIC_METHOD } from './vedic.ts';
+import { psychicNumber, VEDIC_METHOD } from './vedic.ts';
+import { vedicReading, vedicRelation } from './vedic-reading.ts';
 import { loadVedicLibrary, VEDIC_CONTENT_DIR, type VedicLibrary } from './vedic-content.ts';
 import {
-  challengeText, entry, joinTr, meaning, numberText, personalityText, pinnacleText, relationshipText, resultView, soulPersonalityText, soulText, themeText, yearText,
+  ADULT_AGE, challengeText, entry, joinTr, meaning, numberText, personalityText, pinnacleText, relationshipText, resultView, soulPersonalityText, soulText, themeText, yearText,
 } from './reading.ts';
 
 /**
@@ -49,6 +50,8 @@ export function registerNumerologyRoutes(app: FastifyInstance, deps: AuthDeps, a
   const trDate = (d: CivilDate) => `${String(d.day).padStart(2, '0')}.${String(d.month).padStart(2, '0')}.${d.year}`;
   const iso = (d: CivilDate) => `${d.year}-${String(d.month).padStart(2, '0')}-${String(d.day).padStart(2, '0')}`;
   const premium = (userId: string) => isPremium(db, userId, deps.now());
+  /** Bugünkü tam yaş. 18 yaş altında yetişkin temaları (iş yaşamı) okul/oyun metniyle değişir (reading.ts ADULT_AGE). */
+  const ageOn = (b: CivilDate, d: CivilDate) => d.year - b.year - (d.month < b.month || (d.month === b.month && d.day < b.day) ? 1 : 0);
   const bad = (reply: FastifyReply, message = 'Geçersiz istek.') => reply.status(400).send({ error: 'BAD_REQUEST', message });
 
   /** Oturum + profil sahipliği + doğum tarihi. Hata durumunda yanıtı gönderip null döner. */
@@ -68,7 +71,6 @@ export function registerNumerologyRoutes(app: FastifyInstance, deps: AuthDeps, a
   type P = { Params: { profileId: string } };
   // Vedik numeroloji (K99): içerik dosyaları yoksa (geliştirme sırasında) uç nokta 503 döner; Pisagor menüleri etkilenmez.
   const vlib: VedicLibrary | null = existsSync(new URL('sayilar.json', VEDIC_CONTENT_DIR)) ? loadVedicLibrary() : null;
-  const vedicRelation = (a: number, b: number) => (vlib ? { sayilar: [a, b], metinler: [vlib.sayilar[String(a)]!.iliskiler[String(b)]!, ...(a === b ? [] : [vlib.sayilar[String(b)]!.iliskiler[String(a)]!])] } : null);
   const view = (r: NumResult) => resultView(lib, r);
 
   // Rehber ve sayı anlamları. K106 (29.11.2026 kullanıcı kararı): numerolojinin tamamı Premium; Rehber de oturum ve Premium ister.
@@ -92,7 +94,8 @@ export function registerNumerologyRoutes(app: FastifyInstance, deps: AuthDeps, a
     if (!(await premium(p.userId))) return premiumRequired(reply, 'Yaşam yolu');
     const r = lifePath(p.birth);
     const v = view(r);
-    return { profil: { etiket: p.label, dogumTarihi: iso(p.birth) }, sonuc: v, anlam: meaning(lib, r.value, 'Yaşam yolu'), genelOzet: ozet.yasamYolu(r.value, r.master, v.karmik?.ad ?? null), surum };
+    const age = ageOn(p.birth, today());
+    return { profil: { etiket: p.label, dogumTarihi: iso(p.birth) }, sonuc: v, anlam: meaning(lib, r.value, 'Yaşam yolu', age), genelOzet: ozet.yasamYolu(r.value, r.master, v.karmik?.ad ?? null, age < ADULT_AGE), surum };
   });
 
   // 2–3 · İsim sayıları (Premium, K11). Ad saklanmaz.
@@ -102,6 +105,7 @@ export function registerNumerologyRoutes(app: FastifyInstance, deps: AuthDeps, a
     const p = await loadProfile(request, reply, request.params.profileId);
     if (!p) return reply;
     if (!(await premium(p.userId))) return premiumRequired(reply, 'İsim numerolojisi');
+    const age = ageOn(p.birth, today());
     try {
       const analyze = (raw: string) => {
         const name = parseName(raw);
@@ -111,7 +115,7 @@ export function registerNumerologyRoutes(app: FastifyInstance, deps: AuthDeps, a
         return {
           ad: name.original,
           hesaplananAd: name.normalized,
-          ifade: { sonuc: view(ex), anlam: meaning(lib, ex.value, 'İfade sayısı') },
+          ifade: { sonuc: view(ex), anlam: meaning(lib, ex.value, 'İfade sayısı', age) },
           ruhArzusu: soul ? { sonuc: view(soul), metin: soulText(lib, soul.value) } : null,
           kisilik: pers ? { sonuc: view(pers), metin: personalityText(lib, pers.value) } : null,
           birlikte: soul && pers ? soulPersonalityText(lib, soul.value, pers.value) : null,
@@ -191,7 +195,6 @@ export function registerNumerologyRoutes(app: FastifyInstance, deps: AuthDeps, a
    * gelir, saklanmaz ve loga yazılmaz.
    */
   const transformName = (raw: string | undefined) => (raw?.trim() ? parseName(raw) : null);
-  const ageOn = (b: CivilDate, d: CivilDate) => d.year - b.year - (d.month < b.month || (d.month === b.month && d.day < b.day) ? 1 : 0);
   app.post<P>('/v1/profiles/:profileId/numerology/donusum', async (request, reply) => {
     const body = TransformBody.safeParse(request.body ?? {});
     if (!body.success) return bad(reply);
@@ -243,8 +246,12 @@ export function registerNumerologyRoutes(app: FastifyInstance, deps: AuthDeps, a
     const full = true; // K105: menü tamamen Premium
     const sources: Array<{ anahtar: string; ad: string; r: NumResult }> = [{ anahtar: 'yasam-yolu', ad: 'Yaşam yolu', r: lifePath(p.birth) }];
     if (full) sources.push({ anahtar: 'dogum-gunu', ad: 'Doğum günü', r: birthdayNumber(p.birth) });
-    const usta = sources.filter((s) => s.r.master).map((s) => ({ kaynak: s.ad, sayi: s.r.value, metin: entry(lib, s.r.value).genel }));
-    const karmik = sources.filter((s) => s.r.karmic !== null).map((s) => ({ kaynak: s.ad, sayi: s.r.karmic!, ...lib.karmic[String(s.r.karmic)]! }));
+    // Denetim 06.12.2026 (bulgu 5): aynı usta/karmik sayı yaşam yolu ve doğum gününde birlikte çıkarsa tek kayıt; kaynaklar birlikte anılır
+    const byNumber = (xs: Array<{ ad: string; n: number }>) => [...new Set(xs.map((x) => x.n))].map((n) => ({
+      kaynak: joinTr(xs.filter((x) => x.n === n).map((x, i) => (i === 0 ? x.ad : x.ad.toLocaleLowerCase('tr-TR')))), sayi: n,
+    }));
+    const usta = byNumber(sources.filter((s) => s.r.master).map((s) => ({ ad: s.ad, n: s.r.value }))).map((u) => ({ ...u, metin: entry(lib, u.sayi).genel }));
+    const karmik = byNumber(sources.filter((s) => s.r.karmic !== null).map((s) => ({ ad: s.ad, n: s.r.karmic! }))).map((k) => ({ ...k, ...lib.karmic[String(k.sayi)]! }));
     return {
       genelOzet: ozet.ozel({ usta, karmik }),
       tespitler: sources.map((s) => ({ kaynak: s.anahtar, ad: s.ad, sonuc: view(s.r) })),
@@ -263,15 +270,11 @@ export function registerNumerologyRoutes(app: FastifyInstance, deps: AuthDeps, a
     if (!p) return reply;
     if (!(await premium(p.userId))) return premiumRequired(reply, 'Vedik numeroloji');
     if (!vlib) return reply.status(503).send({ error: 'NOT_READY', message: 'Bu bölüm hazırlanıyor.' });
-    const d = psychicNumber(p.birth);
-    const k = destinyNumber(p.birth);
-    const y = currentVedicYear(p.birth, today());
-    const S = (n: number) => vlib.sayilar[String(n)]!;
+    // Denetim 06.12.2026: metin kişinin hesaplanan değerlerine bağlanır ve yaşa göre süzülür (vedic-reading.ts)
+    const now = today();
     return {
       profil: { etiket: p.label },
-      dogumGunu: { ...d, gezegenMetni: S(d.sayi).gezegen, metin: S(d.sayi).dogumGunu, bilesikMetin: d.bilesik ? vlib.bilesik[String(d.bilesik)]?.metin ?? null : null, gelisim: S(d.sayi).gelisim, takvim: S(d.sayi).takvim },
-      kader: { sayi: k.sayi, gezegen: k.gezegen, gezegenMetni: k.sayi === d.sayi ? null : S(k.sayi).gezegen, metin: S(k.sayi).kader },
-      yil: { ...y, metin: S(y.sayi).yil },
+      ...vedicReading(vlib, p.birth, now, ageOn(p.birth, now)),
       yontem: 'Doğum günü sayısı ayın gününden, kader sayısı doğum tarihinin bütün rakamlarından, yıl sayısı ay, gün, yılın son iki hanesi ve doğum gününün o yıl denk geldiği günün sayısından hesaplanır; usta sayı kullanılmaz. Yıl sayısı doğum gününden bir sonraki doğum gününe kadar geçerlidir.',
       surum: { ...surum, vedik: VEDIC_METHOD, vedikIcerik: vlib.version },
     };
@@ -325,7 +328,9 @@ export function registerNumerologyRoutes(app: FastifyInstance, deps: AuthDeps, a
       kisi2: { etiket: rows[0]!.label, yasamYolu: view(lb) },
       yorum: relationshipText(lib, la.value, lb.value, q.data.tur),
       // Vedik bakış (K99): iki kişinin doğum günü sayılarının ilişkisi (her iki yönden); içerik yoksa null
-      vedik: vedicRelation(psychicNumber(a.birth).sayi, psychicNumber(bBirth).sayi),
+      // Denetim 06.12.2026 (bulgu 1): türden bağımsız, hükümsüz metin; seçilen tür giriş cümlesinde; 18 yaş altı varsa yaşa göre süzülür
+      vedik: vlib ? vedicRelation(vlib, psychicNumber(a.birth).sayi, psychicNumber(bBirth).sayi, { id: q.data.tur, ad: lib.relationTypes[q.data.tur].ad },
+        Math.min(ageOn(a.birth, today()), ageOn(bBirth, today()))) : null,
       genelOzet: ozet.iliski({ e1: a.label, e2: rows[0]!.label, a: la.value, b: lb.value, tur: lib.relationTypes[q.data.tur].ad }),
       surum,
     };

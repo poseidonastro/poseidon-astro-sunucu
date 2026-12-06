@@ -85,9 +85,16 @@ describe('Tarot uç noktaları', () => {
       const r = (await post('/v1/tarot/acilim', { soru, acilim })).json();
       assert.equal(r.analiz.durum, 'tamam', soru);
       assert.ok(r.yorum, soru);
-      const ozet = r.yorum.genelOzet.paragraflar.join(' ');
+      // Ayrıntılı okumada Genel Özet soruya bağlanır; kısa okuma soruya cevapla açılır (kullanıcı kararı 06.12.2026)
+      const ozet = r.yorum.ayrinti.genelOzet.paragraflar.join(' ');
       assert.match(ozet.split(/(?<=[.!?])\s+/u)[0], pattern, `${soru}: ${ozet}`);
-      const body = r.yorum.bolumler.filter((b: { tur: string }) => b.tur !== 'kapanis').map((b: { metin: string }) => b.metin).join(' ') + ' ' + ozet;
+      assert.equal(r.yorum.bolumler[0].tur, 'cevap', soru);
+      assert.equal(r.yorum.genelOzet, undefined, 'eski sürüm uzun özeti göstermez');
+      const cevap = r.yorum.bolumler[0].metin as string;
+      if (/düşünüyor/u.test(soru)) assert.match(cevap, /bilemez|okunamaz/u, cevap);
+      if (/ne zaman/iu.test(soru)) assert.match(cevap, /zamanlama (göstermez|bildirmez)/u, cevap);
+      const all = [...r.yorum.bolumler, ...r.yorum.ayrinti.bolumler];
+      const body = all.filter((b: { tur: string }) => b.tur !== 'kapanis').map((b: { metin: string }) => b.metin).join(' ') + ' ' + ozet;
       assert.ok(!TIME.test(body.replace(/zamanlama (göstermez|bildirmez|sorusu|göstermediği)|zamanlamayı merak|Zamanlama (kartlarla|runelerle) belirlenemez|bir zamana dönük|bir zaman belirtmek yerine|zamanlamaya dönük/giu, '')), `${soru}: ${body.match(TIME)?.[0]}`);
       assert.ok(!CERT.test(body), `${soru}: ${body.match(CERT)?.[0]}`);
       assert.ok(!r.mesaj, soru);
@@ -164,7 +171,10 @@ describe('Tarot uç noktaları', () => {
       assert.equal(y.acilim, s.id);
       assert.equal(y.acilimAd, s.ad);
       assert.equal(y.kartlar.length, s.kartSayisi);
-      assert.deepEqual(y.kartlar.map((k: { pozisyonAd: string }) => k.pozisyonAd), s.pozisyonlar.map((p) => p.ad));
+      // Karar açılımı, soruda iki seçenek yoksa nötr etken adlarıyla gösterilir (tek seferde düzeltme madde 5)
+      const notr = s.id === 'karar' && !analyzeQuestion(q).ikiSecenek;
+      const NOTR = ['Durum', 'Birinci etken', 'İkinci etken', 'Birinci etkenin gidişi', 'İkinci etkenin gidişi'];
+      assert.deepEqual(y.kartlar.map((k: { pozisyonAd: string }) => k.pozisyonAd), notr ? NOTR : s.pozisyonlar.map((p) => p.ad));
     }
     const twelve = (await app.inject({ method: 'GET', url: '/v1/tarot/kartlar' })).json().kartlar.slice(0, 12).map((k: { id: string }) => ({ id: k.id, ters: false }));
     const own = await app.inject({ method: 'POST', url: '/v1/tarot/yorumla', payload: { soru: q, acilim: 'astrolojik', kartlar: twelve }, headers: { authorization: `Bearer ${ptoken}` } });
@@ -274,7 +284,7 @@ describe('Rune uç noktaları', () => {
     const day2 = (await post('/v1/rune/acilim', { konu: 'genel', acilim: 'gunun-runu' })).json();
     assert.deepEqual(day1.yorum.kartlar, day2.yorum.kartlar, 'aynı gün aynı rune');
     const yn = (await postP('/v1/rune/acilim', { soru: 'Bu adımı atarken hangi koşulları göz önünde bulundurmalıyım?', acilim: 'tek' })).json();
-    assert.match(yn.yorum.bolumler.find((b: { tur: string }) => b.tur === 'egilim').metin, /^Sembolik eğilim: (Destekleyen|Koşullara bağlı|Temkin öneren) tema..*cevabı veya olasılık değildir/);
+    assert.match(yn.yorum.ayrinti.bolumler.find((b: { tur: string }) => b.tur === 'egilim').metin, /^Sembolik eğilim: (Destekleyen|Koşullara bağlı|Temkin öneren) tema..*cevabı veya olasılık değildir/);
     assert.equal((await post('/v1/rune/acilim', { konu: 'genel', acilim: 'ask-hayatim' })).statusCode, 403, 'K107: ücretsizde yalnız günlük açılımlar');
     const ask = (await postP('/v1/rune/acilim', { konu: 'genel', acilim: 'ask-hayatim' })).json();
     assert.equal(ask.yorum.alan, 'ask', 'soru genel ise açılımın alanı');

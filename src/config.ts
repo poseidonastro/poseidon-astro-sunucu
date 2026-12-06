@@ -16,6 +16,10 @@ const EnvSchema = z.object({
   /** E-posta kodlarının HMAC anahtarı. En az 32 karakter, rastgele. Giriş için zorunlu. */
   AUTH_SECRET: z.string().min(32, 'AUTH_SECRET en az 32 karakter olmalı').optional(),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** "Beni hatırla" seçili oturumun kayan süresi (gün; son kullanımdan itibaren). Gizlilik politikası §7'deki süreyle aynı olmalı. */
+  SESSION_REMEMBER_DAYS: z.coerce.number().int().min(1).max(365).default(90),
+  /** Oturumun açılıştan itibaren mutlak üst ömrü (gün); kayan uzatma aşamaz (kullanıcı kararı 06.12.2026: 3 ayda bir yeniden kod). */
+  SESSION_MAX_DAYS: z.coerce.number().int().min(1).max(365).default(90),
   /** K104: toplam doğum profili sınırları (1 kişisel + ek profiller). Kodda sabit değil; sunucu yapılandırmasıyla değişir. */
   PROFILE_LIMIT_FREE: z.coerce.number().int().min(1).max(100).default(5),
   PROFILE_LIMIT_PREMIUM: z.coerce.number().int().min(1).max(500).default(20),
@@ -59,6 +63,8 @@ const EnvSchema = z.object({
   WEB_APP_ORIGINS: z.string().default(''),
   /** Yönetim paneline girebilecek hesapların e-posta adresleri (virgülle). Kişisel veri: yalnız sunucu ortamında. Boşsa panel kapalı. */
   ADMIN_EMAILS: z.string().default(''),
+  /** Üye e-posta listesine erişebilecek IP'ler / aralıklar (virgülle, ör. 203.0.113.5/32). Kişisel veri: yalnız sunucu ortamında. Boşsa liste kapalı. */
+  ADMIN_ALLOWED_IPS: z.string().default(''),
   /** Yalnızca geliştirme: giriş kodlarının ayrıca yazılacağı dosya (uçtan uca test). Üretimde dev gönderici zaten çalışmaz. */
   DEV_EMAIL_OUTBOX: z.string().min(1).optional(),
   /** Resend API anahtarı (yalnızca gönderme yetkili). Verilirse giriş kodları Resend ile gönderilir; üretimde zorunlu. */

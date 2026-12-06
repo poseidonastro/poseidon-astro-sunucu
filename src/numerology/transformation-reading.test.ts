@@ -214,3 +214,64 @@ describe('Dönüşüm Yılları · tekrar eden metin yok (talimat §19; denetçi
     }
   });
 });
+
+describe('Dönüşüm Yılları · denetim 06.12.2026 (birleştirme ve dil)', () => {
+  it('eşit sıklıkta sayılar keyfi düşürülmez; "en sık iki sayı" cümleleri eşitlikte yazılmaz (P4: 1, 2, 4, 7, 8 dörder kez)', () => {
+    const o = transformationOverview(buildContext({ year: 1986, month: 3, day: 13 }, lib, t), NOW, null);
+    const top = o.repeats.numbers.filter((x) => x.count === o.repeats.numbers[0]!.count).map((x) => x.number);
+    assert.ok(top.length >= 3, 'örnek profilde en sık sayılar eşit');
+    const ps = o.repeats.paragraflar.join('\n');
+    assert.match(ps, new RegExp(`${top.slice(0, -1).join(', ')} ve ${top.at(-1)} sayıları dönüşüm yıllarınızda eşit sıklıkta`));
+    assert.doesNotMatch(ps, /En sık görülen dönüşüm sayınız|birlikte öne çıkar \(\d+ ve \d+ kez\)|en sık görülen iki sayıdan/);
+    const ozet = o.general.find((s) => s.id === 'tekrar')!.paragraflar[0]!;
+    for (const n of top) assert.ok(new RegExp(String.raw`(?<!\d)${n} \(\d+ kez\)`).test(ozet), `genel özette ${n} anılır`);
+  });
+
+  it('aynı karmik sayı iki çekirdek sayıda: bir kez yazılır, kaynaklar birlikte anılır', () => {
+    const o = transformationOverview(buildContext({ year: 1986, month: 3, day: 13 }, lib, t), NOW, parseName('Doğan Öğütçü'));
+    const k = o.general.find((s) => s.id === 'usta-karmik')!.paragraflar.join(' ');
+    assert.match(k, /Yaşam yolu ve doğum günü 13\/4/);
+    assert.equal(k.match(/13\/4/g)!.length, 1);
+  });
+
+  it('yıl sayısı zirve sayısıyla aynıysa tema kendine eklenmez; zirve tek sözlükle anılır; "mücadele" değil "zorluk"', () => {
+    const birth = { year: 2016, month: 1, day: 17 };
+    const ctx = buildContext(birth, lib, t);
+    const ty = transformationYears(birth).years.find((y) => y.year === 2034)!;
+    const r = yearReading(ctx, ty, NOW);
+    assert.equal(r.number, r.pinnacle.value, 'örnek: yıl sayısı = zirve sayısı (9)');
+    const d = r.sections.find((s) => s.id === 'dongu')!;
+    assert.equal(d.baslik, 'Zirve ve Zorluk Döngüleriyle İlişkisi');
+    const p = d.paragraflar.join(' ');
+    assert.match(p, /bu yılın sayısı da zirve sayınız gibi 9 olduğu için/);
+    assert.doesNotMatch(p, /temaları, zirvenin .* temalarıyla/);
+    for (const b of PROFILES) {
+      const c = buildContext(parseDate(b), lib, t);
+      const o = transformationOverview(c, NOW, null);
+      const all = JSON.stringify(o) + JSON.stringify(c.years.map((y) => yearReading(c, y, NOW)));
+      assert.doesNotMatch(all, /mücadele sayı|Mücadele Döngü|mücadele dönem|; mücadele \d/, b);
+      // Bir sayının adı (sayilar.json) ve dönüşüm tema öbeği aynı cümlede yan yana verilmez ("6 (Denge ve sorumluluk) … kalp ile akıl")
+      assert.doesNotMatch(all, /Zirve sayınız \d+ \(|yaşam yolu sayınız \d+ \(|\d+ sayısı \([A-ZÇĞİÖŞÜ]/u, b);
+    }
+  });
+
+  it('hesap ve yöntem dili yorumda yok; yıl ile "de" eki sabit yazılmaz', () => {
+    for (const b of PROFILES) {
+      const c = buildContext(parseDate(b), lib, t);
+      const all = JSON.stringify(transformationOverview(c, NOW, null)) + JSON.stringify(c.years.map((y) => yearReading(c, y, NOW)));
+      assert.doesNotMatch(all, /aritmetiğ|yıl rakamlarını toplayarak|İndirgeme zinciri/u, b);
+      assert.doesNotMatch(all, /\d{4} (de|da) \d/u, b);
+    }
+    // Ardışık iki dönüşüm yılı aynı sayıyı taşıyorsa geçiş notu yılın ekini doğru kurar
+    for (let y = 1940; y < 2020; y++) {
+      const birth = { year: y, month: 6, day: 15 };
+      const ys = transformationYears(birth).years;
+      const i = ys.findIndex((x, j) => j > 0 && x.number === ys[j - 1]!.number);
+      if (i < 0) continue;
+      const note = yearReading(buildContext(birth, lib, t), ys[i]!, NOW).notes[2]!;
+      assert.match(note, new RegExp(`${ys[i]!.number} sayısı bir önceki dönüşüm yılınızda, ${ys[i - 1]!.year} yılında da görüldüğü için`));
+      return;
+    }
+    assert.fail('ardışık aynı sayılı örnek bulunamadı');
+  });
+});

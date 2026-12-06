@@ -23,13 +23,15 @@ export async function recordDeletionProof(
   emails: readonly string[],
   now: Date,
   secret: string,
+  /** Silme nedeni (0045): kullanıcı isteği ya da hareketsizlik. Yönetim panelinde sayılır. */
+  reason: 'kullanici' | 'hareketsizlik' = 'kullanici',
 ): Promise<void> {
   const { rows } = await tx.query<{ id: string }>(
-    `insert into deletion_log (subject_ref, email_hashes, scope, deleted_at, retain_until)
-     select public_id, $2::text[], 'account', $3::timestamptz, $3::timestamptz + make_interval(years => $4)
+    `insert into deletion_log (subject_ref, email_hashes, scope, deleted_at, retain_until, reason)
+     select public_id, $2::text[], 'account', $3::timestamptz, $3::timestamptz + make_interval(years => $4), $5
        from users where id = $1
      returning id`,
-    [userId, emails.map((e) => proofEmailHash(secret, e)), now, PROOF_RETENTION_YEARS],
+    [userId, emails.map((e) => proofEmailHash(secret, e)), now, PROOF_RETENTION_YEARS, reason],
   );
   const deletionId = rows[0]?.id;
   if (!deletionId) throw new Error('silme kaydı yazılamadı: kullanıcı bulunamadı');

@@ -43,8 +43,12 @@ const SIGN_TR: Record<string, string> = {
   aries: 'Koç', taurus: 'Boğa', gemini: 'İkizler', cancer: 'Yengeç', leo: 'Aslan', virgo: 'Başak',
   libra: 'Terazi', scorpio: 'Akrep', sagittarius: 'Yay', capricorn: 'Oğlak', aquarius: 'Kova', pisces: 'Balık',
 };
-/** Romantik bağlam: belirtilmemiş (null; referans ekrandaki varsayılan "Partnerim"), romantik ve evlilik. "Genel karşılaştırma" nötrdür (eş oturum denetimi B2). */
-const ROMANTIC = new Set<Relation | null>([null, 'romantik', 'evlilik']);
+/**
+ * Romantik bağlam yalnız kullanıcı ilişki türünü romantik ya da evlilik olarak AÇIKÇA seçtiyse. Belirtilmemişse (null) nötr dil:
+ * denetim 06.12.2026 — ilişki türü seçilmeyen, aralarında 43 yaş olan bir çifte "Aşk ve Romantik Çekim" yazılıyordu. Çiftin
+ * ne tür bir ilişkisi olduğu bilinmeden romantik çerçeve varsayılmaz (aile, arkadaş, iş ortağı da olabilir).
+ */
+const ROMANTIC = new Set<Relation | null>(['romantik', 'evlilik']);
 /** Romantik ya da fiziksel çekim dili içeren çift metinleri: arkadaşlık, aile ve iş bağlamında nötr kurulumla değiştirilir (Codex bulgusu). */
 const ROMANTIC_PAIRS = new Set(['venus-mars', 'venus-ascendant', 'mars-ascendant', 'venus-uranus', 'venus-neptune', 'venus-pluto', 'moon-neptune', 'mars-mars', 'mars-pluto', 'moon-venus', 'sun-venus']);
 const MENU_ORDER: readonly MenuId[] = ['ask', 'duygusal', 'iletisim', 'evlilik', 'karmik'];
@@ -423,7 +427,7 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
       tur: 'ozet', baslik: 'Temel dinamik', kaynak: top.map((x) => x.id),
       metin: `Kişisel gezegenler ve eksenler arasında ${cnt('destekleyici')} destekleyici, ${cnt('zorlayici')} zorlayıcı ve ${cnt('yogun') + cnt('notr')} kavuşum niteliğinde açı var. `
         + `En belirgin göstergeler: ${top.map((x) => `${N[x.a.nokta]?.ad}–${N[x.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[x.type]}`).join(', ')}.`
-        + (tight ? ` En dar açı ${N[tight.a.nokta]?.ad}–${N[tight.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[tight.type]} (orb ${fmtOrb(tight.orb)}).` : ''),
+        + (tight ? ` Tam açıya en yakın temas ${N[tight.a.nokta]?.ad}–${N[tight.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[tight.type]}.` : ''),
     });
   }
   if (sup.length) genel.push({ tur: 'ozet', baslik: 'Güçlü destekleyici göstergeler', metin: sup.map((x) => `${acilar[x.id]!.baslik}: ${acilar[x.id]!.kisa}`).join('\n'), kaynak: sup.map((x) => x.id) });
@@ -434,7 +438,7 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
   for (const [k, mm] of areaMenus) {
     const strongest = m.acilar.find((x) => mm.gostergeler.includes(x.id) && !x.kusaksal);
     const label = k === 'ask' && !romantic ? 'Yakınlık ve sıcaklık' : k === 'evlilik' && !romantic ? 'Uzun vadeli iş birliği' : G.alan[k];
-    areaLines.push(`${label}: ${(G['alan-durum'] as Record<Balance, string>)[mm.denge]}${strongest ? ` (en belirgin: ${N[strongest.a.nokta]?.ad}–${N[strongest.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[strongest.type]}, orb ${fmtOrb(strongest.orb)})` : ''}. Ayrıntı: ${mm.baslik}.`);
+    areaLines.push(`${label}: ${(G['alan-durum'] as Record<Balance, string>)[mm.denge]}${strongest ? ` (en belirgin: ${N[strongest.a.nokta]?.ad}–${N[strongest.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[strongest.type]})` : ''}. Ayrıntı: ${mm.baslik}.`);
     if (mm.denge === 'zor' || mm.denge === 'dengeli') work.push((G.oneri as Record<string, string>)[k]!);
   }
   genel.push({ tur: 'ozet', baslik: 'Alanlara göre görünüm', metin: areaLines.join('\n') });

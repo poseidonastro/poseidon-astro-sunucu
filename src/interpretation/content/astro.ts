@@ -42,6 +42,11 @@ const SummaryFile = z
     asalet: keyed(['yonetim', 'yucelim', 'zarar', 'dusus'] as const, Variants),
     'geri-hareket': Variants,
     'saat-bilinmiyor': Variants,
+    /** Saatsiz harita, Ay gün boyu aynı burçta (moonDayRange.burcDegisiyor = false). */
+    'saat-bilinmiyor-ay-sabit': Variants,
+    /** Eşitlik (denetim 06.12.2026): {elementler}/{nitelikler} ve {temalar}; "baskın" denmez. */
+    'element-esit': z.array(z.string().min(10).refine((t) => t.includes('{elementler}') && t.includes('{temalar}'))).min(2),
+    'nitelik-esit': z.array(z.string().min(10).refine((t) => t.includes('{nitelikler}') && t.includes('{temalar}'))).min(2),
     'premium-not': Variants,
     kapanis: Variants,
     /** Talimat 7/8: Tepe Noktası (MC) burcu — meslek ve yönelim. */
@@ -212,7 +217,7 @@ const GenelOzetFile = z.object({
   'prog-faz': z.record(z.string().regex(/^[a-z-]+$/), Phrase),
   'sinastri-nokta': keyed(['ascendant', 'midheaven', 'northNode', 'chiron'] as const, Phrase),
   'sinastri-konu': z.record(z.string().regex(/^[a-z-]+$/), Phrase),
-  natal: keyed(['giris', 'giris-ayni', 'yukselen', 'yukselen-ayni', 'saat-yok', 'denge', 'denge-kisa', 'yonetici', 'yerlesim', 'yerlesim-ayni', 'yerlesim-ortak', 'destek', 'destek-tek', 'destek-yalin', 'kavusum', 'kavusum-tek', 'kavusum-yalin', 'zorlayici', 'zorlayici-tek', 'zorlayici-yalin', 'formasyon', 'eksik', 'mc', 'mc-ayni', 'kapanis'] as const, Variants),
+  natal: keyed(['giris', 'giris-ayni', 'yukselen', 'yukselen-ayni', 'saat-yok', 'denge', 'denge-kisa', 'yonetici', 'yerlesim', 'yerlesim-ayni', 'yerlesim-ortak', 'destek', 'destek-tek', 'destek-yalin', 'kavusum', 'kavusum-tek', 'kavusum-yalin', 'zorlayici', 'zorlayici-tek', 'zorlayici-yalin', 'formasyon', 'eksik', 'mc', 'mc-ayni', 'kapanis', 'denge-esit', 'nitelik-tek', 'nitelik-esit', 'kapanis-esit', 'kapanis-kisa'] as const, Variants),
 }).strict();
 export type GenelOzetLibrary = z.infer<typeof GenelOzetFile>;
 
@@ -229,7 +234,12 @@ export const NatalEkFile = z.object({
   dugumEksen: keyed(['1-7', '2-8', '3-9', '4-10', '5-11', '6-12'] as const, NodePair),
   dugumBurc: keyed(['koc-terazi', 'boga-akrep', 'ikizler-yay', 'yengec-oglak', 'aslan-kova', 'basak-balik'] as const, NodePair),
   kironEv: keyed(H12, Long),
-  dispozitor: z.object({ son: z.array(Long).min(1), dongu: z.array(Long).min(1), karsilikli: z.array(Long).min(1) }).strict(),
+  /** coklu: birden çok gezegen kendi burcunda (ayrı son dispozitörler); dongu yalnız gerçek ≥ 3'lü döngüde. */
+  dispozitor: z.object({ son: z.array(Long).min(1), dongu: z.array(Long).min(1), karsilikli: z.array(Long).min(1), coklu: z.array(Long).min(2) }).strict(),
+  /** Aynı ev ≥ 2 kez anlatıldıktan sonra ev yöneticisi / Chiron bölümünün kısa bağlantı cümlesi ({ev}, {konu}). */
+  evTekrar: z.array(z.string().min(60).max(300).refine((t) => t.includes('{ev}') && t.includes('{konu}'))).min(3),
+  /** Burç ve ev metninin tonu ters düştüğünde eklenen bağlayıcı cümle. */
+  evKarsitlik: z.array(z.string().min(40).max(240)).min(3),
   /** Açı türünün kendi işlevi (kare ile karşıt, üçgen ile altmışlık mevcut metinlerde birleşik; K97). */
   aciTuru: keyed(['conjunction', 'sextile', 'square', 'trine', 'opposition'] as const, z.array(Long).min(1)),
   /** Gezegen dağılım modelleri (astroloji ek kaynağı 06.1A; motor: astrology/distribution.ts). Odak kalıpları sap/dış/öncü gezegen için. */

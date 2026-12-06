@@ -45,6 +45,8 @@ export const loadSectionTemplates = (file = new URL('../../../content/tarot/bolu
 /** Dikkat isteyen (zorlayıcı) temalar: destek/dikkat ayrımı ve Genel Özet. */
 export const CHALLENGE: ReadonlySet<string> = new Set(['belirsizlik', 'yanilsama', 'asirilik', 'bagimlilik', 'durgunluk', 'eksiklik', 'kararsizlik', 'duygu-bastirma', 'ayrilik', 'kontrol',
   'catisma', 'hile', 'kaygi', 'sert-soz', 'kiskanclik', 'atalet', 'iletisim-kopuklugu', 'sonen-isik']);
+/** Bir temanın kartta "belirgin" sayıldığı en düşük ağırlık (ortak tema ve tema listeleri). */
+const STRONG = 0.7;
 export type SectionTur = 'dagilim' | 'pozisyon' | 'karsit-ev' | 'etkilesim' | 'baskin' | 'temalar' | 'destek' | 'dikkat' | 'ana-mesaj';
 export type BuiltSection = { readonly tur: SectionTur; readonly metin: string };
 
@@ -121,12 +123,16 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
   const names = (is: readonly number[]) => joinTr(is.map(name));
   const tema = (i: number) => o.topTheme[i]?.ad ?? null;
   // Temayla örtüşen nitelik atlanır ("içsel güç ve sabır temasıyla …; içsel güç ve sabır …" tekrarı olmasın)
+  /** Kartın zorlayıcı temalarının toplam ağırlığı (Asa Onlusu: bağımlılık 0,5 + aşırılık 0,5 → "dayanak" diye sunulmaz). */
+  const challengeWeight = (i: number) => Object.entries(o.themesOf[i] ?? {}).reduce((s, [id, w]) => s + (CHALLENGE.has(id) ? w : 0), 0);
   const nitelik = (i: number, k = 2, haric = '') => {
     const all = (o.reversed[i] && cards[i]!.anahtar.ters ? cards[i]!.anahtar.ters : cards[i]!.anahtar.duz).map(lower);
     const h = haric.toLocaleLowerCase('tr-TR');
     const keep = h ? all.filter((x) => !h.includes(x.toLocaleLowerCase('tr-TR')) && !x.toLocaleLowerCase('tr-TR').includes(h)) : all;
     return joinTr((keep.length ? keep : all).slice(0, k));
   };
+  /** Temayı belirgin taşıyan kartlar (ağırlık >= 0,7). */
+  const strong = (id: string, is: readonly number[]) => is.filter((i) => (o.themesOf[i]?.[id] ?? 0) >= STRONG);
   const once: BuiltSection[] = [];
   const sonra: BuiltSection[] = [];
   // Cümle başındaki "ters X" kart adı büyük harfle başlar ("Ters Kılıç Sekizlisi …")
@@ -218,7 +224,9 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     const items: string[] = [...o.pairTexts.slice(0, 2)];
     const g = o.gerilim;
     if (g && items.length < 3) items.push(say(T.dikkat, 'karsit', { kartA: name(g.a), kartB: name(g.b), temaA: o.themeName(g.ta), temaB: o.themeName(g.tb) }));
-    const shared = o.ranked.find((t) => t.kartlar.length >= 2);
+    // Ortak tema yalnız iki kartta da belirginse (ağırlık >= 0,7): zayıf ortaklık "aynı temada buluşuyor" diye sunulmaz
+    // (rakip kıyası bulgusu 06.12.2026: Kupa Şövalyesi 0,6 + Savaş Arabası "ilerleme ve hareket")
+    const shared = o.ranked.map((t) => ({ id: t.id, kartlar: strong(t.id, t.kartlar) })).find((t) => t.kartlar.length >= 2);
     if (shared && items.length < 3) items.push(say(T.etkilesim, 'destek', { kartA: name(shared.kartlar[0]!), kartB: name(shared.kartlar[1]!), tema: o.themeName(shared.id) }));
     if (!o.rune && n >= 4 && items.length < 3) {
       const minors = cards.map((c, i) => ({ c, i })).filter((x) => x.c.takim && SUIT_ELEMENT[x.c.takim]);
@@ -259,7 +267,17 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
 
   // 6 · Açılımın baskın temaları (§14): sembolik temalar ve onları taşıyan kartlar
   if (n >= 2) {
-    const top = o.ranked.filter((t) => t.kartlar.length >= 1).slice(0, 3);
+    // Aynı kart birden çok temanın tek taşıyıcısı olarak anılmaz (rakip kıyası bulgusu: Kılıç Kralı hem birinci hem ikinci tema)
+    const top: Array<{ id: string; kartlar: readonly number[] }> = [];
+    const named = new Set<number>();
+    for (const t of o.ranked) {
+      if (top.length >= 3) break;
+      const ks = strong(t.id, t.kartlar).length ? strong(t.id, t.kartlar) : t.kartlar;
+      if (!ks.length) continue;
+      if (top.length && ks.every((i) => named.has(i))) continue;
+      top.push({ id: t.id, kartlar: ks });
+      ks.slice(0, 3).forEach((i) => named.add(i));
+    }
     top.forEach((t, k) => {
       const key = k === 0 ? (t.kartlar.length >= 2 ? 'ana' : 'ana-tek') : k === 1 ? 'ikinci' : 'ucuncu';
       push(sonra, 'temalar', say(T.temalar, key, { tema: o.themeName(t.id), kartlar: names(t.kartlar.slice(0, 3)) }));
@@ -279,7 +297,7 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
       if (rev) {
         if (ok && POSITIVE_READ.has(ok)) destek.push(say(T.destek, 'ters', { ...vars, okuma: T.tersOkumaAd[ok]! }));
         else dikkat.push(say(T.dikkat, 'ters', { ...vars, okuma: ok ? T.tersOkumaAd[ok]! : 'içe dönük bir süreç' }));
-      } else if (t && CHALLENGE.has(t.id)) dikkat.push(say(T.dikkat, 'duz', vars));
+      } else if (t && (CHALLENGE.has(t.id) || challengeWeight(i) >= 0.8)) dikkat.push(say(T.dikkat, 'duz', vars));
       else if (t) destek.push(say(T.destek, 'kart', vars));
     });
     for (const x of destek.slice(0, 3)) push(sonra, 'destek', x);

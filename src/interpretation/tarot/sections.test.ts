@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { BANNED, loadRuneLibrary, loadTarotLibrary, type TarotLibrary } from '../content/tarot.ts';
 import { analyzeQuestion } from '../nlu/analyze.ts';
-import { drawCardsSeeded, interpret, type Reading } from './engine.ts';
+import { drawCardsSeeded, interpretFull as interpret, type Reading } from './engine.ts';
 
 /** Tarot yeniden yapılandırma §7–9, §12, §14–16, §25: açılım bölümleri (K73-B ile rune dahil). */
 const QUESTIONS = ['İlişkimde nelere dikkat etmeliyim?', 'Kariyerimde hangi konulara odaklanmalıyım?', 'Maddi durumumu nasıl düzenleyebilirim?', 'Şu anki durumumu anlamak istiyorum.'];

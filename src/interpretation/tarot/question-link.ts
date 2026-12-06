@@ -12,7 +12,7 @@ const TOPIC_NP: Record<Area, string | null> = {
   kariyer: 'iş hayatınız', para: 'maddi durumunuz', 'kisisel-gelisim': 'iç dünyanız ve kişisel gelişiminiz', genel: null,
 };
 const SUBJECT_NP: Record<QuestionAnalysis['subject'], string | null> = {
-  kendisi: null, partner: 'partnerinizle ilişkiniz', es: 'eşinizle ilişkiniz', 'eski-partner': 'eski partnerinizle bağınız',
+  kendisi: null, partner: 'partnerinizle ilişkiniz', es: 'eşinizle ilişkiniz', 'eski-partner': 'eski partnerinizle aranızdaki durum',
   aile: 'ailenizle ilişkiniz', 'is-ortami': 'iş ortamınızdaki ilişkiler', arkadas: 'arkadaşlarınızla ve yakın çevrenizle ilişkileriniz',
 };
 /** Kişinin doğal konusu: kişi ilişkisi bu konudaysa konu adı ayrıca anılmaz ("eşinizle ilişkiniz ve evlilik hayatınız" tekrarı olmasın). */
@@ -33,8 +33,8 @@ const ODAK_NP: Record<string, string> = {
  * çekilişlerde kalıp gibi tekrarlanmaz (denetçi G-3). İlk aday tercih edilen birleşimdir; özet, sonraki cümleyle aynı sözcükle
  * başlamayan ya da bitmeyen adayı seçer (§20). `rnd`: çekilişe bağlı sabit baytlar.
  */
-export function questionLink(a: QuestionAnalysis, area: Area, second: Area | null, nesne: 'kart' | 'rune', rnd: Uint8Array): readonly string[] | null {
-  if (a.soruYok) return null;
+/** Sorunun konusu, kişisi ve odağı tek isim öbeği olarak ("iş hayatınız, özellikle de değişim isteğiniz"). Soru metni kullanılmaz. */
+export function topicPhrase(a: QuestionAnalysis, area: Area, second: Area | null): string {
   // Evlenme isteği ("evlenecek miyim") aşk metinleriyle okunur; özette evlilik isteği olarak anılır
   const topic = a.altKonu === 'evlilik-istegi' ? 'evlilik isteğiniz ve aşk hayatınız' : areaNp(area, a.konuEtiketleri?.[0] ?? a.konuEtiketi);
   // "Karar" odağı soru türüyle zaten anılır; konu yerine geçmez ("karar ile ilgili bir karar" tekrarı olmasın)
@@ -53,9 +53,66 @@ export function questionLink(a: QuestionAnalysis, area: Area, second: Area | nul
   const extra = subj ? (subjArea !== area || (a.subject === 'arkadas' && topic !== areaNp('kisisel-gelisim', 'arkadaslik')) ? topic : topic2) : null;
   const withSubj = subj ? (extra ? `${subj} ve ${extra}` : subj) : null;
   const base = oge
-    ? (subj ? `${oge} ve ${subj}` : topic2 && second !== a.anaOge!.konu ? `${oge} ile ${topic2}` : oge)
+    // Yakına ait öğe ("torununuzun okulu") aile ilişkisini zaten taşır; aile öbeği ayrıca eklenmez (denetçi 9b1d560)
+    ? (a.anaOge!.yakin ? oge
+      : subj && !a.anaOge!.kisi ? `${oge} ve ${subj}`
+      // Kişi öğesi (patron) kişi ilişkisi öbeğinin yerini alır; sorunun ana alanı öğenin alanı değilse o da anılır
+      // ("Patronum maaşıma zam yapar mı" → "patronunuzla ilişkiniz ve maddi durumunuz")
+      : a.anaOge!.kisi && topic && area !== a.anaOge!.konu ? `${oge} ve ${topic}` : topic2 && second !== a.anaOge!.konu ? `${oge} ile ${topic2}` : oge)
     : withSubj ?? (topic && topic2 ? `${topic} ile ${topic2}` : topic) ?? odak ?? 'hayatınızın şu anki akışı';
-  const core = odak && odak !== base ? `${base}, özellikle de ${odak}` : base;
+  return odak && odak !== base ? `${base}, özellikle de ${odak}` : base;
+}
+
+/** Ana öğenin kapsadığı eğitim etiketi: okul, sınav, tez … eğitim alanının kendisidir ("okulunuz ve eğitim hayatınız" olmasın). */
+const OGE_EGITIM = new Set(['sinav', 'universite', 'okul', 'yuksek-lisans', 'dil-kursu', 'erasmus', 'tez', 'burs']);
+/**
+ * Alanını adıyla taşıyan öğeler (maaş → para, patron → iş, düğün → evlilik). Soyut ya da nesne öğeleri ("arabanızı satma
+ * düşünceniz", "telefon meseleniz") alanı kapsamaz; alan öbeği hep eklenir (denetçi 87c2b2b madde c).
+ */
+const OGE_KAPSAR = new Set([...OGE_EGITIM, 'is-arkadasi', 'is-gorusmesi', 'patron', 'yonetici', 'mudur', 'terfi', 'staj', 'maas', 'borc', 'dugun']);
+
+/**
+ * Kısa cevabın konu öbeği (denetçi 73543a9 bulgusu A; e1fe8b8 ve 66d95d9 alan kuralı). Kural ALANA göre kurulur, en çok iki alan:
+ * - alanını adıyla taşıyan ana öğe (maaş, patron, okul …) ya da kişi öbeği (eşinizle ilişkiniz) bir alan sayılır ve o alanı kapsar;
+ * - kapsamayan nesne öğesi (ev, kedi, doğum günü) alan sayılmaz: öğe + iki NLU alanı anılır;
+ * - alanlar NLU sırasıyla eklenir (birincil, ikincil, öbür konular); aynı alanın iki söyleyişi olmaz.
+ */
+export function shortTopicPhrase(a: QuestionAnalysis, area: Area, second: Area | null): string {
+  const core = topicPhrase(a, area, second);
+  if (a.anaOge?.yakin || a.altKonu === 'evlilik-istegi') return core;
+  const subj = SUBJECT_NP[a.subject];
+  const head = a.anaOge?.np ?? subj;
+  if (!head) return core;
+  const at = core.indexOf(', özellikle de ');
+  const odak = at < 0 ? '' : core.slice(at);
+  const etiketler = a.konuEtiketleri?.length ? a.konuEtiketleri : [a.konuEtiketi ?? undefined];
+  const units: { area: Area; et?: 'egitim' | 'arkadaslik' }[] = [];
+  for (const t of [area, ...(second ? [second] : []), ...a.topics.map((x) => x.topic)]) {
+    if (t === 'genel') continue;
+    for (const et of t === 'kisisel-gelisim' ? etiketler : [undefined]) {
+      if (!units.some((u) => u.area === t && u.et === et)) units.push({ area: t, ...(et ? { et } : {}) });
+    }
+  }
+  const ogeEt = a.anaOge && OGE_EGITIM.has(a.anaOge.id) ? 'egitim' : undefined;
+  // Başı oluşturan öbeğin kapsadığı alan: kapsayan öğe ya da kişi öbeğinin doğal alanı
+  const kapsar: Area | null = a.anaOge ? (OGE_KAPSAR.has(a.anaOge.id) ? a.anaOge.konu : null) : SUBJECT_AREA[a.subject];
+  const covered = (u: (typeof units)[number]) => kapsar !== null && u.area === kapsar
+    && (u.area !== 'kisisel-gelisim' || !a.anaOge || (ogeEt !== undefined && u.et === ogeEt));
+  const room = kapsar !== null ? 1 : 2;
+  const nps = units.filter((u) => !covered(u)).map((u) => areaNp(u.area, u.et)).filter((x): x is string => !!x)
+    // Aynı alanın etiketli ve etiketsiz söyleyişi birlikte anılmaz
+    .filter((np, i, all) => all.indexOf(np) === i).slice(0, room);
+  if (!nps.length) return `${head}${odak}`;
+  const parts = [head, ...nps];
+  const hasVe = parts.some((p) => p.includes(' ve '));
+  const joined = parts.length === 2 ? `${parts[0]} ${hasVe ? 'ile' : 've'} ${parts[1]}`
+    : `${parts[0]}, ${parts[1]} ${hasVe ? 'ile' : 've'} ${parts[2]}`;
+  return `${joined}${odak}`;
+}
+
+export function questionLink(a: QuestionAnalysis, area: Area, second: Area | null, nesne: 'kart' | 'rune', rnd: Uint8Array): readonly string[] | null {
+  if (a.soruYok) return null;
+  const core = topicPhrase(a, area, second);
   const Core = `${core.charAt(0).toLocaleUpperCase('tr')}${core.slice(1)}`;
   const kn = nesne === 'kart' ? 'kartlar' : 'runeler';
   const knGen = nesne === 'kart' ? 'kartların' : 'runelerin';
@@ -109,9 +166,13 @@ export function questionLink(a: QuestionAnalysis, area: Area, second: Area | nul
     `açılımdaki ${kn} birkaç temayı öne çıkarıyor ve özet bunları bir arada değerlendiriyor`,
     `bu özet o soruyu açılımdaki ${knGen} sembolleri üzerinden ele alıyor`,
     `özet, açılımdaki ${knGen} ortak çizgilerini topluyor`,
+    `aşağıdaki özet, ${knGen} öne çıkardığı temaları tek tabloda derliyor`,
   ]];
-  const ia = (rnd[0] ?? 0) % A.length, ib = (rnd[1] ?? 0) % B.length;
+  // Ana öğe varsa ("evi kiraya verme düşünceniz") öbek cümle başında büyük harfle değil, cümle içinde aynen anılır
+  const A1 = a.anaOge ? A.filter((t) => !t.startsWith(Core)) : A;
+  const A2 = A1.length ? A1 : A;
+  const ia = (rnd[0] ?? 0) % A2.length, ib = (rnd[1] ?? 0) % B.length;
   const out: string[] = [];
-  for (let j = 0; j < B.length; j++) for (let i = 0; i < A.length; i++) out.push(`${A[(ia + i) % A.length]}; ${B[(ib + j) % B.length]}.`);
+  for (let j = 0; j < B.length; j++) for (let i = 0; i < A2.length; i++) out.push(`${A2[(ia + i) % A2.length]}; ${B[(ib + j) % B.length]}.`);
   return out;
 }

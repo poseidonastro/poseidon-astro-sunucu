@@ -147,4 +147,103 @@ describe('giriş API uç noktaları', () => {
     assert.equal((await me()).statusCode, 401);
     assert.equal((await me('a'.repeat(43))).statusCode, 401);
   });
+
+  describe('"Beni hatırla" (06.12.2026)', () => {
+    const DAY = 24 * 60 * 60_000;
+    const login = async (email: string, extra: object = {}) => {
+      assert.equal((await post('/v1/auth/email/request', { email })).statusCode, 202);
+      const res = await post('/v1/auth/email/verify', { email, code: sent.at(-1)!.code, ...extra });
+      assert.equal(res.statusCode, 200, res.body);
+      return res.json().token as string;
+    };
+    const lastSession = async () =>
+      (await db.query<{ expires_at: Date | string; created_at: Date | string; sliding_days: number | null }>(
+        'select expires_at, created_at, sliding_days from sessions order by id desc limit 1',
+      )).rows[0]!;
+    const lifetimeDays = (s: { expires_at: Date | string; created_at: Date | string }) =>
+      (new Date(s.expires_at).getTime() - new Date(s.created_at).getTime()) / DAY;
+
+    it('remember=true: 90 gün', async () => {
+      await login('h1@example.com', { remember: true });
+      const s = await lastSession();
+      assert.equal(lifetimeDays(s), 90);
+      assert.equal(s.sliding_days, 90);
+    });
+
+    it('remember=false: 30 gün, sabit (bugünkü davranış); süresi dolunca 401', async () => {
+      const token = await login('h2@example.com', { remember: false });
+      const s = await lastSession();
+      assert.equal(lifetimeDays(s), 30);
+      assert.equal(s.sliding_days, null);
+      clock = new Date(clock.getTime() + 20 * DAY);
+      assert.equal((await me(token)).statusCode, 200);
+      assert.equal(new Date((await lastSession()).expires_at).getTime(), new Date(s.expires_at).getTime(), 'sabit oturum uzamaz');
+      clock = new Date(clock.getTime() + 10 * DAY);
+      assert.equal((await me(token)).statusCode, 401);
+    });
+
+    it('eski istemci (remember yok): ilk süre bugünkü gibi 30 gün; kullanıldıkça uzar', async () => {
+      const token = await login('h3@example.com');
+      const s = await lastSession();
+      assert.equal(lifetimeDays(s), 30);
+      assert.equal(s.sliding_days, 30);
+      clock = new Date(clock.getTime() + 20 * DAY);
+      assert.equal((await me(token)).statusCode, 200);
+      assert.equal(new Date((await lastSession()).expires_at).getTime(), clock.getTime() + 30 * DAY);
+      clock = new Date(clock.getTime() + 25 * DAY); // ilk 30 günü aştı, son kullanımdan 25 gün sonra hâlâ geçerli
+      assert.equal((await me(token)).statusCode, 200);
+      clock = new Date(clock.getTime() + 31 * DAY); // son kullanımdan 30 günden uzun süre sonra
+      assert.equal((await me(token)).statusCode, 401);
+    });
+
+    it('remember=true oturum açılıştan 90 gün sonra yeniden kod ister (kullanıcı kararı: 3 ayda bir); 89. gün geçerli, 91. gün 401', async () => {
+      const token = await login('h4@example.com', { remember: true });
+      clock = new Date(clock.getTime() + 60 * DAY);
+      assert.equal((await me(token)).statusCode, 200);
+      clock = new Date(clock.getTime() + 29 * DAY); // 89. gün
+      assert.equal((await me(token)).statusCode, 200);
+      assert.ok(lifetimeDays(await lastSession()) <= 90, 'kayan uzatma sınırı aşmaz');
+      clock = new Date(clock.getTime() + 2 * DAY); // 91. gün
+      assert.equal((await me(token)).statusCode, 401);
+    });
+
+    it('eski istemcinin kayan oturumu da açılıştan 90 gün sonra sona erer', async () => {
+      const token = await login('h7@example.com');
+      for (let d = 0; d < 80; d += 20) { clock = new Date(clock.getTime() + 20 * DAY); assert.equal((await me(token)).statusCode, 200); } // 20, 40, 60, 80. gün
+      clock = new Date(clock.getTime() + 9 * DAY); // 89. gün
+      assert.equal((await me(token)).statusCode, 200);
+      assert.ok(lifetimeDays(await lastSession()) <= 90);
+      clock = new Date(clock.getTime() + 2 * DAY); // 91. gün
+      assert.equal((await me(token)).statusCode, 401);
+    });
+
+    it('remember boolean değilse 400; Google girişi de remember alır', async () => {
+      await post('/v1/auth/email/request', { email: 'h5@example.com' });
+      const bad = await post('/v1/auth/email/verify', { email: 'h5@example.com', code: sent.at(-1)!.code, remember: 'evet' });
+      assert.equal(bad.statusCode, 400);
+      assert.equal((await post('/v1/auth/google', { idToken: 'iyi-belge-'.padEnd(24, 'x'), remember: true })).statusCode, 200);
+      assert.equal(lifetimeDays(await lastSession()), 90);
+      assert.equal((await post('/v1/auth/google', { idToken: 'iyi-belge-'.padEnd(24, 'x') })).statusCode, 200);
+      assert.equal(lifetimeDays(await lastSession()), 30);
+    });
+
+    it('çıkıştan sonra "Beni hatırla" anahtarı geçersizdir', async () => {
+      const token = await login('h6@example.com', { remember: true });
+      assert.equal((await me(token)).statusCode, 200);
+      assert.equal((await post('/v1/auth/logout', {}, token)).statusCode, 204);
+      assert.equal((await me(token)).statusCode, 401);
+    });
+
+    it('tüm cihazlardan çıkış: kullanıcının bütün oturumları geçersiz olur, başka kullanıcınınki etkilenmez; oturumsuz 401', async () => {
+      const phone = await login('h7@example.com', { remember: true });
+      const web = await login('h7@example.com', { remember: false });
+      const old = await login('h7@example.com');
+      const other = await login('baska@example.com', { remember: true });
+      assert.equal((await post('/v1/auth/logout-all', {})).statusCode, 401);
+      assert.equal((await post('/v1/auth/logout-all', {}, web)).statusCode, 204);
+      for (const t of [phone, web, old]) assert.equal((await me(t)).statusCode, 401);
+      assert.equal((await me(other)).statusCode, 200);
+      assert.equal((await post('/v1/auth/logout-all', {}, phone)).statusCode, 401);
+    });
+  });
 });

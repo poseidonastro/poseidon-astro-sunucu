@@ -1,4 +1,5 @@
 import type { ProgAspect, ProgMoon, TimelineEvent } from '../../astrology/progression-engine.ts';
+import { PHASE_TR as PHASE_NAMES } from '../../astrology/progression-engine.ts';
 import type { Progressions } from '../../astrology/returns.ts';
 import { aspectValence } from '../consistency.ts';
 import type { AstroLibrary } from '../content/astro.ts';
@@ -17,7 +18,7 @@ const NAME: Record<string, string> = {
 const SIGN_TR: Record<string, string> = {
   aries: 'Koç', taurus: 'Boğa', gemini: 'İkizler', cancer: 'Yengeç', leo: 'Aslan', virgo: 'Başak', libra: 'Terazi', scorpio: 'Akrep', sagittarius: 'Yay', capricorn: 'Oğlak', aquarius: 'Kova', pisces: 'Balık',
 };
-const PHASE_TR: Record<string, string> = { 'yeni-ay': 'Yeni Ay', hilal: 'Büyüyen Hilal', 'ilk-dordun': 'İlk Dördün', 'buyuyen-siskin': 'Büyüyen Şişkin Ay', dolunay: 'Dolunay', 'kuculen-siskin': 'Küçülen Şişkin Ay', 'son-dordun': 'Son Dördün', balzamik: 'Balzamik Ay' };
+const PHASE_TR: Readonly<Record<string, string>> = PHASE_NAMES; // tek sözlük (progression-engine)
 const ACI_ADI: Record<string, string> = { conjunction: 'kavuşumu', opposition: 'karşıtlığı', square: 'karesi', trine: 'üçgeni', sextile: 'altmışlığı', semisquare: 'yarım karesi', sesquiquadrate: 'bir buçuk karesi', quincunx: 'yüz elli derece açısı' };
 /** Belirtme (tamlayan) hâli: "karenin kesinleşmesi". */
 /** Yalın açı adı ("… arasındaki kare"); iyelikli biçim (ACI_ADI) tireli yapıda ("Ay–Güneş karesi"). */
@@ -140,7 +141,7 @@ function eventPhrase(e: TimelineEvent): string | null {
   const ad = (k?: string) => (k ? NAME[k] ?? k : '');
   switch (e.tur) {
     case 'burc-gecisi': return e.nokta && e.burc ? `ilerletilmiş ${ad(e.nokta)} gezegeninin ${SIGN_TR[e.burc]} burcuna geçişi` : null;
-    case 'ev-gecisi': return e.nokta && e.ev ? `ilerletilmiş ${ad(e.nokta)} gezegeninin ${e.sistem === 'ip' ? 'İP haritasında ' : ''}${e.ev}. eve geçişi` : null;
+    case 'ev-gecisi': return e.nokta && e.ev ? `ilerletilmiş ${ad(e.nokta)} gezegeninin ${e.sistem === 'ip' ? 'ilerletilmiş haritada ' : ''}${e.ev}. eve geçişi` : null;
     case 'aci': return e.a && e.b && e.aci ? `${e.grup === 'sa-natal' ? 'solar ark' : 'ilerletilmiş'} ${ad(e.a)} ile ${e.grup === 'ip-ip' ? 'ilerletilmiş' : 'natal'} ${ad(e.b)} arasındaki ${ACI_GEN[e.aci] ?? e.aci} kesinleşmesi` : null;
     case 'faz': return e.faz ? `ilerletilmiş Ay'ın ${PHASE_TR[e.faz] ?? e.faz} evresine geçişi` : null;
     case 'istasyon': return e.nokta ? `ilerletilmiş ${ad(e.nokta)} gezegeninin ${e.yon === 'geri' ? 'geri harekete' : 'ileri harekete'} dönüşü` : null;

@@ -76,7 +76,17 @@ export function lifeAreaText(lib: AstroLibrary, ev: number, transits: readonly A
   const areas = lib.synastry['ev-alani'] as Record<string, string>;
   const pick = picker('yasam', seed, String(ev));
   const names = [...new Set(transits.map((t) => `Transit ${NAME[t.transiting]}`))];
-  return fill(pick(lib.transit['yasam-alani']), { gezegenler: list(names), alan: areas[String(ev)]! });
+  // Kalıp "{alan} alanında …" ile başlayabilir: cümle başı büyük harf (Türkçe kurallı; denetim 06.12.2026)
+  return capFirst(fill(pick(lib.transit['yasam-alani']), { gezegenler: list(names), alan: areas[String(ev)]! }));
+}
+
+/** Cümle başı büyük harf, Türkçe kurallı (i → İ); toUpperCase kullanılmaz. */
+export const capFirst = (t: string) => t.replace(/^\p{Ll}/u, (c) => c.toLocaleUpperCase('tr'));
+
+/** Alan öbeği + yaşam alanı etiketi; etiket öbekte zaten geçiyorsa (5. ev "yaratıcılık ve romantizm") ikinci kez yazılmaz. */
+export function areaWithLabel(area: string, ev: number): string {
+  const label = LIFE_AREAS[ev]!.toLocaleLowerCase('tr');
+  return area.toLocaleLowerCase('tr').includes(label) ? area : `${area} (${label})`;
 }
 
 function picker(...seed: string[]) {
@@ -114,7 +124,7 @@ export function holisticTransitReading(lib: AstroLibrary, transits: readonly Act
     seen.add(t.transiting);
     const ev = t.transitEv ?? t.hedefEv;
     if (!ev) continue;
-    themes.push(fill(pick(B.tema), { gezegen: NAME[t.transiting]!, anahtar: (lib.transit.anahtar as Record<string, string>)[t.transiting]!, alan: `${areas[String(ev)]} (${LIFE_AREAS[ev]!.toLocaleLowerCase('tr')})` }));
+    themes.push(fill(pick(B.tema), { gezegen: NAME[t.transiting]!, anahtar: (lib.transit.anahtar as Record<string, string>)[t.transiting]!, alan: areaWithLabel(areas[String(ev)]!, ev) }));
   }
   if (themes.length) out.push({ tur: 'tema', baslik: 'Öne çıkan ana temalar', metin: themes.join(' ') });
   const label = (t: ActiveTransit) => `${NAME[t.transiting]} ${ASPECT_TR[t.type]} natal ${NAME[t.natal]}`;

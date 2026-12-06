@@ -39,6 +39,20 @@ export const VedicNumberText = z.object({
   iliskiler: keyed(N9, W(70, 150)),
   /** Yıl sayısı bu sayı olduğunda yılın teması. */
   yil: W(130, 240),
+  /**
+   * Denetim 06.12.2026 (bulgu 2): gruptaki tek bir güne ait cümleler. Yalnız kişinin doğduğu günün cümlesi doğum günü metnine
+   * eklenir; diğer günler gösterilmez ("Ayın 29'unda doğanlar …, 20'sinde doğanlar …" sözlük kipi yerine).
+   */
+  gunNotlari: z.record(z.string().regex(/^([1-9]|[12][0-9]|3[01])$/), W(8, 60)).optional(),
+  /**
+   * Kader metninde doğum günü sayısına (ve isteğe bağlı doğum haftası gününe, getUTCDay: Pazar 0) bağlı cümleler. Yalnız
+   * koşulu sağlayan cümle kader metninin sonuna eklenir; "{dg}" hesaplanan doğum günü sayısıyla değiştirilir.
+   */
+  kaderKosullu: z.array(z.object({
+    dogumGunu: z.array(z.number().int().min(1).max(9)).min(1),
+    haftaGunu: z.number().int().min(0).max(6).optional(),
+    metin: W(8, 60),
+  }).strict()).optional(),
 }).strict();
 export const VedicNumbersFile = z.object({ aciklama: z.string(), sayilar: keyed(N9, VedicNumberText) }).strict();
 
@@ -78,6 +92,34 @@ const EXTRA: ReadonlyArray<readonly [RegExp, string]> = [
   [/Johari|Harish|Vedik meydan|Vedik kare/iu, 'kaynak/kitap atfı'],
 ];
 
+/**
+ * Denetim 06.12.2026 (bulgu 2): sözlük kipi. Sistem doğum günü, kader ve yıl sayısını hesapladığı için metin bunları koşul olarak
+ * yazmaz ("… doğduysanız", "Yıl sayınız 7 ise"); Vedik bölümde hesaplanmayan isim sayısı anılmaz; iki dallı "uyumluysa/uyumsuzsa"
+ * cümlesi kurulmaz (geçerli dal kaderKosullu ile seçilir).
+ */
+const PERSONAL: ReadonlyArray<readonly [RegExp, string]> = [
+  [/doğduysanız/iu, 'koşul kipi: değer hesaplı'],
+  [/(yıl|kader|doğum günü) sayınız \d+ ise/iu, 'koşul kipi: değer hesaplı'],
+  [/isim sayı|isminizdeki/iu, 'Vedik bölümde hesaplanmayan isim sayısı'],
+  [/uyumluysa|uyumsuzsa|uyumsuz olduğunda/iu, 'iki dallı koşul'],
+];
+
+/**
+ * Denetim 06.12.2026 (bulgu 1): Vedik ilişki metinleri ilişkiye uygunluk hükmü vermez ve ilişki türü varsaymaz (tür, kullanıcının
+ * seçimi olarak giriş cümlesinde ayrıca anılır). Testler hem içeriği hem uç noktanın her ilişki türündeki yanıtını bununla tarar.
+ */
+export const RELATION_VERDICT: ReadonlyArray<readonly [RegExp, string]> = [
+  [/eşleşme/iu, 'eşleşme hükmü'],
+  [/(?<!\p{L})(ideal|uygun|uyumlu|uyumsuz)(?!\p{L})/iu, 'uygunluk hükmü'],
+  [/önerilir|önerilmez|tavsiye edil|düzeyinde tut|temkinli olma/iu, 'ilişkiyi sürdürme/sınırlama önerisi'],
+  [/(?<!\p{L})(evlilik|romanti|arkadaşlık|dostluk|iş ortaklığı|hayat ortaklığı|hayat arkadaşı|aile|eş adayı|sevgili)/iu, 'ilişki türü varsayımı'],
+  // Denetim 06.12.2026-2 (bulgu 4): aynı metin romantik, evlilik, arkadaşlık, aile ve iş türlerinde gösterilir. İlişkinin gidişatına
+  // dair (çoğu olumsuz) öngörü, kişileri sıfatla etiketleme ve yalnız iş ilişkisine uyan bağlam yazılmaz.
+  [/(?<!\p{L})(zamanla|uzun vadede|uzun soluklu|ileride|ilerleyen|sonunda|doğabilir|dönüşebilir|kayıtsız\p{L}*|ilgisiz\p{L}*|sürtüşme\p{L}*|zarar\p{L}*|yıprat\p{L}*|tüketen)(?!\p{L})/iu, 'ilişkinin gidişatına dair öngörü'],
+  [/(?<!\p{L})(ikiniz de|ikinizin de|her ikiniz)(?!\p{L})|(?<!\p{L})(\p{L}+(lı|li|lu|lü|sız|siz|suz|süz)(sınız|siniz|sunuz|sünüz)|birisiniz|çalışkansınız)(?!\p{L})|(?<!\p{L})(doğanız|yapınız|mizacınız|karakteriniz)(?!\p{L})/iu, 'kişiyi etiketleme'],
+  [/(?<!\p{L})(ortak iş\p{L}*|iş yürüt\p{L}*|birlikte iş|ekip\p{L}*|toplum yararına|toplumsal (iş|amaç|dava|hedef)\p{L}*|getiri\p{L}*|kâr\p{L}*|üretim gücü|yetki\p{L}*)(?!\p{L})/iu, 'yalnız iş ilişkisine uyan bağlam'],
+];
+
 export function checkVedicTexts(obj: unknown): string[] {
   const texts: Array<[string, string]> = [];
   const walk = (k: string, v: unknown) => {
@@ -87,7 +129,9 @@ export function checkVedicTexts(obj: unknown): string[] {
   };
   walk('', obj);
   const issues: string[] = [];
-  for (const [k, t] of texts) for (const [re, why] of [...FORBIDDEN, ...EXTRA]) if (re.test(t)) issues.push(`${k}: ${why} → "${t.match(re)?.[0]}"`);
+  for (const [k, t] of texts) for (const [re, why] of [...FORBIDDEN, ...EXTRA, ...PERSONAL]) if (re.test(t)) issues.push(`${k}: ${why} → "${t.match(re)?.[0]}"`);
+  // İlişki metinleri (iliskiler.*): ilişki türünden bağımsız ve hükümsüz yazılır (denetim 06.12.2026 bulgu 1).
+  for (const [k, t] of texts) if (/\.iliskiler\.\d$/.test(k)) for (const [re, why] of RELATION_VERDICT) if (re.test(t)) issues.push(`${k}: ${why} → "${t.match(re)?.[0]}"`);
   for (const [k, t] of texts) for (const s of t.split(/(?<=[.!?])\s+/)) if (s && !/^[\p{Lu}"'(«0-9]/u.test(s)) issues.push(`${k}: küçük harfle başlayan cümle → "${s.slice(0, 40)}"`);
   const seen = new Map<string, string>();
   for (const [k, t] of texts) for (const s of t.split(/(?<=[.!?])\s+/).map((x) => x.trim().toLocaleLowerCase('tr-TR')).filter((x) => x.split(/\s+/).length >= 6)) {

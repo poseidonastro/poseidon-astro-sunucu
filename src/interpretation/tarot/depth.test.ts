@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { BANNED, loadRuneLibrary, loadTarotLibrary, type TarotLibrary } from '../content/tarot.ts';
 import { analyzeQuestion } from '../nlu/analyze.ts';
-import { drawCardsSeeded, interpret, runeKnowledge } from './engine.ts';
+import { drawCardsSeeded, interpretFull as interpret, runeKnowledge } from './engine.ts';
 import { runeCardRange } from '../rune/reading.ts';
 import { loadMethodology } from './methodology.ts';
 

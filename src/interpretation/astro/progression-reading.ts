@@ -2,6 +2,7 @@ import { localStamp } from '../../astrology/progressed-moon-cycle.ts';
 import { rulerOf, type RulerSystem } from '../../astrology/dignities.ts';
 import type { NatalChart } from '../../astrology/natal.ts';
 import type { ProgAspect, ProgBody, ProgMoon, ProgressedState, TimelineEvent, YaklasikAralik } from '../../astrology/progression-engine.ts';
+import { PHASE_TR as PHASE_NAMES } from '../../astrology/progression-engine.ts';
 import { aspectValence } from '../consistency.ts';
 import type { AstroLibrary } from '../content/astro.ts';
 
@@ -46,7 +47,7 @@ const SIGN_TR: Record<string, string> = {
   libra: 'Terazi', scorpio: 'Akrep', sagittarius: 'Yay', capricorn: 'Oğlak', aquarius: 'Kova', pisces: 'Balık',
 };
 const ASPECT_TR: Record<string, string> = { conjunction: 'kavuşum', sextile: 'altmışlık', square: 'kare', trine: 'üçgen', opposition: 'karşıt', semisquare: 'yarım kare', sesquiquadrate: 'bir buçuk kare', quincunx: 'yüz elli derece' };
-const PHASE_TR: Record<string, string> = { 'yeni-ay': 'Yeni Ay', hilal: 'Büyüyen Hilal', 'ilk-dordun': 'İlk Dördün', 'buyuyen-siskin': 'Büyüyen Şişkin Ay', dolunay: 'Dolunay', 'kuculen-siskin': 'Küçülen Şişkin Ay', 'son-dordun': 'Son Dördün', balzamik: 'Balzamik Ay' };
+const PHASE_TR: Readonly<Record<string, string>> = PHASE_NAMES; // tek sözlük (progression-engine)
 /** Önem ağırlığı (ana tema sıralaması): ışıklar ve eksenler önde. */
 const W: Record<string, number> = { sun: 5, moon: 5, ascendant: 4.5, midheaven: 4.5, venus: 3.5, mars: 3.5, mercury: 3, jupiter: 2, saturn: 2.5, uranus: 1.5, neptune: 1.5, pluto: 1.5, chiron: 1, northNode: 1, southNode: 0.5 };
 const fmtOrb = (d: number) => { let g = Math.floor(d); let m = Math.round((d - g) * 60); if (m === 60) { g += 1; m = 0; } return `${g}°${String(m).padStart(2, '0')}′`; };
@@ -86,7 +87,8 @@ export function interpretProgressionPeriod(lib: AstroLibrary, natal: NatalChart,
     }
     return a.applying === false ? K.yaklasma.ayrilan : K.yaklasma.tam;
   };
-  const method = (a: ProgAspect) => (a.grup === 'sa-natal' ? 'SA' : 'İlerletilmiş');
+  // Kullanıcı metninde kısaltma yok (denetim 06.12.2026: "İP/SA" ve "orb 0°23′" düz metne karışıyordu); yöntem rozetleri (yontemler) ayrı alanda
+  const method = (a: { readonly grup?: string }) => (a.grup === 'sa-natal' ? 'Solar arkla ilerletilmiş' : 'İlerletilmiş');
   const aspectSentence = (a: ProgAspect) => {
     const cls = aspectValence(a.type);
     // Saat bilinmiyorsa Ay'a bağlı açının orbu ve kesinleşmesi yaklaşık: derece ve tarih yazılmaz (approach tarihsiz döner)
@@ -162,7 +164,7 @@ export function interpretProgressionPeriod(lib: AstroLibrary, natal: NatalChart,
   const evText = (e: TimelineEvent): string => {
     const head = e.yaklasik && e.aralik ? `Yaklaşık ${rangeTr(e.aralik)} · ` : `${day(e.tarih)} · `;
     switch (e.tur) {
-      case 'aci': return head + fill(e.grup === 'ip-ip' ? D.ipAci : D.aci, { yontem: e.grup === 'sa-natal' ? 'SA' : 'İP', gezegen: ad(e.a!), nokta: ad(e.b!), aci: ASPECT_TR[e.aci!] ?? e.aci! });
+      case 'aci': return head + fill(e.grup === 'ip-ip' ? D.ipAci : D.aci, { yontem: method(e), gezegen: ad(e.a!), nokta: ad(e.b!), aci: ASPECT_TR[e.aci!] ?? e.aci! });
       case 'burc-gecisi': return head + fill(D.burc, { gezegen: ad(e.nokta!), burc: SIGN_TR[e.burc!]!, rol: rol(e.nokta!), nitelik: NIT[e.burc!]! });
       case 'ev-gecisi': return head + fill(e.sistem === 'ip' ? D.ipEv : D.ev, { gezegen: ad(e.nokta!), ev: String(e.ev), alan: EV[String(e.ev)]! });
       case 'faz': return head + fill(D.faz, { faz: PHASE_TR[e.faz!] ?? e.faz! });
@@ -174,7 +176,7 @@ export function interpretProgressionPeriod(lib: AstroLibrary, natal: NatalChart,
   // Ana tema: ağırlık × (1 − orb) ile en güçlü üç açı; ayrıca açılarda en çok dokunulan natal evler
   const scored = inp.acilar.map((a) => ({ a, s: ((W[a.a] ?? 1) + (W[a.b] ?? 1)) * (1 - Math.min(a.orb, 1) * 0.5) }))
     .sort((p, q) => q.s - p.s || p.a.orb - q.a.orb || `${p.a.grup}${p.a.a}${p.a.b}`.localeCompare(`${q.a.grup}${q.a.a}${q.a.b}`));
-  const top = scored.slice(0, 3).map(({ a }) => `${a.grup === 'sa-natal' ? 'SA' : 'İP'} ${ad(a.a)} – ${a.grup === 'ip-ip' ? 'İP' : 'natal'} ${ad(a.b)} ${ASPECT_TR[a.type] ?? a.type} (orb ${a.yaklasik ? 'yaklaşık' : fmtOrb(a.orb)})`);
+  const top = scored.slice(0, 3).map(({ a }) => `${method(a)} ${ad(a.a)} ile ${a.grup === 'ip-ip' ? 'ilerletilmiş' : 'doğumdaki'} ${ad(a.b)} arasında ${ASPECT_TR[a.type] ?? a.type}`);
   const houseCount = new Map<number, number>();
   // Açının natal evi: SA açısında SA noktasının, İP açısında İP noktasının natal evi; eksenlerde (evi olmayan nokta) natal hedefin evi
   // (denetçi bulgusu B2, Aşama 7)

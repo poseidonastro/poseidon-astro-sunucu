@@ -15,6 +15,7 @@ import { registerNumerologyRoutes } from './numerology/routes.ts';
 import { registerPlaceRoutes } from './places/routes.ts';
 import { registerPrivacyRoutes } from './privacy/routes.ts';
 import { registerProfileRoutes } from './profiles/routes.ts';
+import { registerFriendRoutes } from './friends/routes.ts';
 import { registerAccountDeletionPage } from './web/account-deletion-page.ts';
 import { registerPrivacyPolicyPage } from './web/privacy-policy-page.ts';
 import { registerTermsPage } from './web/terms-page.ts';
@@ -135,6 +136,8 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
     // K121: yakın profili açık rıza sayfası (/onay/:anahtar)
     registerConsentPage(app, options.auth);
     registerPlaceRoutes(app, options.auth);
+    // Arkadaşlarım (09.12.2026): karşılıklı, açık rızalı harita paylaşımı; arkadaş sinastrisi astrology/routes.ts içinde
+    registerFriendRoutes(app, options.auth, config.APP_TIME_ZONE);
     registerAstrologyRoutes(app, options.auth, config.APP_TIME_ZONE);
     registerInterpretationRoutes(app, options.auth, {}, config.APP_TIME_ZONE);
     registerNumerologyRoutes(app, options.auth, config.APP_TIME_ZONE);

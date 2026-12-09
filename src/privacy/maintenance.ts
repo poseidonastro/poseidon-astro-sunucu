@@ -1,5 +1,6 @@
 import { purgeEmailLoginGuards } from '../auth/email-codes.ts';
 import type { Db } from '../db/types.ts';
+import { purgeFriendInvites } from '../friends/friends.ts';
 import { purgePendingProfiles } from '../profiles/consent.ts';
 import { purgeOldTickets } from '../support/tickets.ts';
 
@@ -43,6 +44,8 @@ export async function purgeExpired(db: Db, now: Date): Promise<PurgeResult> {
   await db.query('delete from usage_admin_audit where created_at < $1', [yearAgo]);
   // Destek Merkezi (04.12.2026): saklama süresi dolan destek talepleri
   const supportTickets = await purgeOldTickets(db, now);
+  // Arkadaşlarım: süresi dolmuş ya da kullanılmış davetler (7 gün sonra)
+  await purgeFriendInvites(db, now);
   return {
     supportTickets,
     usageEvents: usage.rows[0]?.n ?? 0,

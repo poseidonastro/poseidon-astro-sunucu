@@ -91,7 +91,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
   app.get('/v1/me/export', async (request, reply) => {
     const user = await requireUser(deps, request, reply);
     if (!user) return reply;
-    const [account, identities, profiles, consents, entitlements, refunds, usage] = await Promise.all([
+    const [account, identities, profiles, consents, entitlements, refunds, usage, friendships, friendInvites] = await Promise.all([
       db.query(
         `select public_id::text as id, email, display_name as "displayName", locale, house_system as "houseSystem", node_type as "nodeType", ruler_system as "rulerSystem", created_at as "createdAt"
            from users where id = $1`,
@@ -132,6 +132,20 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
            from usage_events where user_id = $1 order by id`,
         [user.userId],
       ),
+      // Arkadaşlarım (09.12.2026): arkadaşlıklar (karşı tarafın kişisel verisi olmadan) ve açık rıza kayıtları
+      db.query(
+        `select public_id::text as id, case when user_low = $1 then nickname_low else nickname_high end as "takmaAd",
+                (inviter_user_id = $1) as "davetEdenBenim", consent_version as "rizaMetniSurumu",
+                case when inviter_user_id = $1 then inviter_consent_at else accepter_consent_at end as "rizaTarihim",
+                created_at as "baslangic"
+           from friendships where user_low = $1 or user_high = $1 order by id`,
+        [user.userId],
+      ),
+      db.query(
+        `select public_id::text as id, consent_version as "rizaMetniSurumu", created_at as "createdAt", expires_at as "expiresAt", used_at as "usedAt"
+           from friend_invites where inviter_user_id = $1 order by id`,
+        [user.userId],
+      ),
     ]);
     return reply
       .header('content-disposition', 'attachment; filename="poseidon-astro-verilerim.json"')
@@ -144,6 +158,8 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
         premiumHistory: entitlements.rows,
         refundRequests: refunds.rows,
         usageEvents: usage.rows,
+        friendships: friendships.rows,
+        friendInvites: friendInvites.rows,
       });
   });
 

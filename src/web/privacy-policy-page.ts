@@ -24,11 +24,27 @@ import { versionLabel } from '../privacy/version-label.ts';
  * olduğu eklendi (config.ts SESSION_REMEMBER_DAYS ile aynı). Avukat incelemesi koordinatör/kullanıcı kararına bırakıldı.
  * Aynı gün kullanıcı kararı ("beni hatırla 3 ay bir sıfırlansın"): süre 90 gün, açılıştan itibaren mutlak sınır (SESSION_MAX_DAYS).
  *
+ * taslak-7 (09.12.2026, "Arkadaşlarım"; kullanıcı bildirimi: avukat onayladı): §2'ye "Arkadaşlarım" satırı ve cihazda kalan verilere
+ * ilişkin cümle, §5'e arkadaş satırı, §7'ye arkadaşlık/davet saklama satırı, §11'e arkadaşlık yaş cümlesi eklendi. Kaynak:
+ * docs/ozellikler/arkadaslar/kvkk-taslak.md (§3, §4.2, §8, §10). Başka değişiklik yok.
+ *
  * Sürüm, aydınlatma gösterim kaydına (POST /v1/me/aydinlatma, consents.privacy_notice) yazılır.
  */
-export const PRIVACY_POLICY_VERSION = 'taslak-6';
+export const PRIVACY_POLICY_VERSION = 'taslak-7';
 /** Sürümün yürürlük tarihi (sayfada sürümle birlikte gösterilir; §12). taslak-5'e kadar avukat onay tarihi; taslak-6 kullanıcı talimatı tarihi. */
-export const PRIVACY_POLICY_DATE = '06.12.2026';
+export const PRIVACY_POLICY_DATE = '09.12.2026';
+
+// taslak-7 eklemeleri (legal-texts.test.ts aynı sabitlerle onaylı metne uygular).
+export const ARK_VERI = 'Arkadaşlarım (isteğe bağlı)';
+export const ARK_ORNEK = 'Davet kodunun geri çevrilemez özeti ve geçerlilik zamanı; arkadaşlık kaydı (iki hesabın iç kimliği, başlangıç zamanı); her tarafın açık rıza kaydı (rıza metninin sürümü ve zamanı); arkadaşınıza verdiğiniz isteğe bağlı takma ad';
+export const ARK_AMAC = 'Kendi seçtiğiniz bir kullanıcıyla harita bilgilerinin karşılıklı paylaşılması ve sinastri karşılaştırması';
+export const CIHAZDA_KALAN = "Gökyüzü Günlüğüm notlarınız yalnız cihazınızda saklanır, sunucumuza gönderilmez. Bildirimler cihazınızda zamanlanır; ana ekran widget'ı yalnız genel gökyüzü bilgisini gösterir.";
+export const ARK_ALICI = "Arkadaşlarım'da arkadaşınız (yalnız davetinizi kabul ettiğinde veya siz onun davetini kabul ettiğinizde)";
+export const ARK_AKTARILAN = '"Kendim" profilinizden hesaplanan Büyük Üçlü burçları; iki harita arasındaki açıların türü ve yakınlığı (sıkı, orta ya da geniş), ev yerleşimleri ve sembolik yorumlar. Doğum tarihiniz, saatiniz, yeriniz, gezegenlerinizin derece ve konumları, profil adınız ve e-posta adresiniz paylaşılmaz. Paylaşılan burç, açı ve ev bilgilerinden, astroloji bilen biri doğum tarihinizi ve yaklaşık doğum saatinizi tahmin edebilir.';
+export const ARK_AKTARIM_AMAC = 'Sizin açık rızanızla karşılıklı harita paylaşımı; arkadaşlığı kaldırdığınızda erişim hemen biter';
+export const ARK_SAKLAMA_VERI = 'Arkadaşlık ve rıza kayıtları, davet kodları';
+export const ARK_SAKLAMA_SURE = 'Arkadaşlık sürdükçe; taraflardan biri arkadaşlığı kaldırdığında, "Kendim" profilini sildiğinde veya hesabını sildiğinde hemen silinir. Davet kodu 48 saat geçerlidir; kullanılan veya süresi dolan davet kayıtları 7 gün içinde silinir.';
+export const ARK_YAS = 'Arkadaşlarım özelliği yalnız iki taraf da 18 yaşını doldurmuşken kullanılabilir.';
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 const TITLE = 'Poseidon Astro · Gizlilik Politikası ve KVKK Aydınlatma Metni';
@@ -57,11 +73,12 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ['Destek talepleri (e-posta veya web sitesindeki destek formu)', 'E-posta adresi, talep kategorisi, kullanılan platform ve uygulama sürümü, konu ve mesaj; giriş yapılmışsa talebin hesapla ilişkisi', 'Destek, KVKK ve tüketici başvuruları', 'm.5/2-c, m.5/2-ç'],
               ['Tarot ve rune soru metni', 'Yazdığınız soru', 'O anki yorum', 'Saklanmaz; yalnız istek sırasında işlenir'],
               ['Kullanım kayıtları', 'Profil oluşturma, silme ve doğum bilgisi değişikliği, PDF rapor oluşturma ve analiz modüllerinin kullanımına ilişkin işlem türü, sayısı ve zamanı (profil adı, doğum bilgileri veya yorum içeriği kaydedilmez)', 'Abonelik kapsamının olağan dışı kullanımının tespiti ve hizmetin iyileştirilmesi', 'm.5/2-f'],
+              [ARK_VERI, ARK_ORNEK, ARK_AMAC, 'Açık rıza (m.5/1)'],
             ],
           },
         },
         { p: '**Toplama yöntemi:** Uygulama ve web sayfası üzerinden, sizin girdiğiniz bilgilerle; giriş ve ödeme bilgileri Apple, Google ve uygulama mağazaları üzerinden elektronik olarak.' },
-        { p: '**İşlemediklerimiz:** Cihaz konumunuz (yer listeden seçilir), rehber, fotoğraflar, reklam kimliği. Uygulamada reklam ya da izleme (analiz) aracı yoktur. Kart bilgileriniz uygulamaya ve sunucumuza gelmez.' },
+        { p: '**İşlemediklerimiz:** Cihaz konumunuz (yer listeden seçilir), rehber, fotoğraflar, reklam kimliği. Uygulamada reklam ya da izleme (analiz) aracı yoktur. Kart bilgileriniz uygulamaya ve sunucumuza gelmez. ' + CIHAZDA_KALAN },
       ],
     },
     {
@@ -89,6 +106,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ["Google Cloud (Google Play abonelik bildirimleri)", 'ABD', "Google Play'in gönderdiği abonelik durum bildirimi (işlem belirteci, abonelik durumu); ad, e-posta veya doğum bilgisi içermez", 'İptal, iade ve yenilemenin anında işlenmesi'],
               // Avukatın imzaladığı son hâl: Konum hücresi "sunucu.com.tr".
               ['Destek e-postası hizmeti (sunucu.com.tr kurumsal e-posta)', 'sunucu.com.tr', 'Destek adresine yazdığınız e-postalar', 'Destek ve başvurular (veri işleyen; KVKK m.12 veri işleme sözleşmesi)'],
+              [ARK_ALICI, 'Uygulama içinde', ARK_AKTARILAN, ARK_AKTARIM_AMAC],
               ['Yetkili kamu kurum ve kuruluşları', 'Türkiye', 'Kanunen istenen veriler', 'Hukuki yükümlülük'],
             ],
           },
@@ -126,6 +144,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ['Giriş denemesi sayaçları', '24 saat'],
               ['Oturumlar', 'Oturum anahtarı cihazınızda (uygulamada cihazın güvenli deposunda, web sitesinde tarayıcıda) saklanır. Oturum son kullanımdan itibaren en çok 30 gün geçerlidir; giriş ekranında "Beni hatırla" seçilirse en çok 90 gün açık kalır, sonra yeniden kod istenir. Hiçbir oturum açılıştan itibaren 90 günü aşmaz; bitiş veya çıkıştan 30 gün sonra silinir'],
               ['Kullanım kayıtları', '12 ay; hesabınız silindiğinde derhal silinir'],
+              [ARK_SAKLAMA_VERI, ARK_SAKLAMA_SURE],
               ['Sunucu günlükleri (IP, istek yolu)', "Her hizmet için 50 MB'lık sınır dolunca en eski kayıtlar silinir (süre trafiğe bağlıdır)"],
               ['Hesap silme ispat kaydı (silinen hesabın rastgele kimliği, e-posta adresinin geri çevrilemez özeti, onay geçmişi)', '3 yıl, sonra otomatik silinir'],
               ['Yedekler', 'Şifreli veritabanı yedekleri 14 gün; barındırma sağlayıcısının günlük disk yedekleri 7 gün. Süresi dolan yedekler fiilen silinir; silinen veriler en geç bu süre sonunda yedeklerden de çıkar.'],
@@ -160,7 +179,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
     {
       heading: '11. Yaş sınırı',
       blocks: [
-        { p: 'Poseidon Astro 18 yaşını doldurmuş kişiler içindir. Kendi profilinize 18 yaşından küçük bir doğum tarihi kaydedilemez. Bir yakınınız için profil oluştururken 4. madde uygulanır.' },
+        { p: 'Poseidon Astro 18 yaşını doldurmuş kişiler içindir. Kendi profilinize 18 yaşından küçük bir doğum tarihi kaydedilemez. Bir yakınınız için profil oluştururken 4. madde uygulanır. ' + ARK_YAS },
       ],
     },
     {

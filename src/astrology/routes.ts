@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { isPremium, premiumRequired } from '../billing/entitlements.ts';
 import { ownedProfileId } from '../profiles/routes.ts';
+import { DEFAULT_FRIEND_NAME, friendLink } from '../friends/friends.ts';
+import { friendModel, friendSafeSynastry } from '../friends/friend-safe.ts';
 import { DEFAULT_PROFILE_LIMITS, ensureActiveProfile } from '../profiles/capacity.ts';
 import { isValidTimeZone } from '../profiles/validation.ts';
 import { loadAstroLibrary, type AstroLibrary } from '../interpretation/content/astro.ts';
@@ -107,6 +109,7 @@ const MoonQuery = z.object({
 const MOON_CACHE = new Map<string, unknown>();
 const MOON_CACHE_MAX = 300;
 const SynastryQuery = z.object({ a: z.uuid(), b: z.uuid(), iliski: z.enum(RELATIONS as [Relation, ...Relation[]]).optional() }).strict();
+const FriendSynastryQuery = z.object({ iliski: z.enum(RELATIONS as [Relation, ...Relation[]]).optional() }).strict();
 const SkyQuery = z.object({ date: z.iso.date().optional(), timeZone: z.string().max(64).optional() }).strict();
 const MoonCalendarQuery = z
   .object({
@@ -465,44 +468,102 @@ export function registerAstrologyRoutes(app: FastifyInstance, deps: AuthDeps, ap
     if (!a) return reply;
     const b = await loadNatal(request, reply, undefined, query.data.b);
     if (!b) return reply;
-    const syn = computeSynastry(a.result.chart, b.result.chart);
     // Başlıklar için profil bilgileri (yalnızca kullanıcının kendi profilleri; sahiplik loadNatal'da denetlendi)
     const labels = await db.query<{ id: string; label: string; subject: string; birth_date: string; birth_time: string | null; birth_place_name: string | null }>(
       `select public_id::text as id, label, subject, birth_date::text as birth_date, to_char(birth_time, 'HH24:MI') as birth_time, birth_place_name
          from birth_profiles where public_id = any($1::uuid[])`, [[query.data.a, query.data.b]]);
     const row = (id: string) => labels.rows.find((x) => x.id === id);
-    const label = (id: string) => row(id)?.label ?? '';
-    const person = (id: string, chart: typeof a.result.chart) => {
+    const person = (id: string, chart: NatalChartOf): SynPersonOut => {
       const r = row(id);
       return { id, label: r?.label ?? '', subject: r?.subject ?? 'other', birthDate: r?.birth_date ?? '', birthTime: r?.birth_time ?? null, birthPlaceName: r?.birth_place_name ?? null, saatBiliniyor: chart.timeKnown };
     };
-    // Sinastri talimatı (23.11.2026): tek merkezi veri yapısı. Bütün menüler bu yanıttan beslenir; ilişki türü hesabı değiştirmez.
-    const model = synastryModel(a.result.chart, b.result.chart);
+    return synastryResponse(a.result.chart, b.result.chart, person(query.data.a, a.result.chart), person(query.data.b, b.result.chart),
+      query.data.iliski ?? null, await premium(a.userId));
+  });
+
+  type NatalChartOf = Extract<NatalResult, { ok: true }>['chart'];
+  type SynPersonOut = { id: string; label: string; subject: string; birthDate: string; birthTime: string | null; birthPlaceName: string | null; saatBiliniyor: boolean };
+  /**
+   * Sinastri yanıtı (kendi profilleri ve arkadaş sinastrisi aynı yapıyı kullanır). Sinastri talimatı (23.11.2026): tek merkezi
+   * veri yapısı; bütün menüler bu yanıttan beslenir; ilişki türü hesabı değiştirmez.
+   */
+  function synastryResponse(ca: NatalChartOf, cb: NatalChartOf, pa: SynPersonOut, pb: SynPersonOut, rel: Relation | null, isPrem: boolean, forFriend = false) {
+    const syn = computeSynastry(ca, cb);
+    const full = synastryModel(ca, cb);
+    // Arkadaş yanıtında (denetim A1): arkadaşın Yükselen/Tepe Noktası açıları ve olası Ay açıları yok, orb yalnız sınıf
+    // temsil değeriyle; yorum da bu azaltılmış modelden üretilir (friend-safe.ts).
+    const model = forFriend ? friendModel(full) : full;
     // Belirtilmemişse null: nötr bağlam (romantik dil yalnız romantik/evlilik açıkça seçildiyse; denetim 06.12.2026), "seçildi" cümlesi yazılmaz
-    const iliski: Relation | null = query.data.iliski ?? null;
+    const iliski: Relation | null = rel;
     const common = {
       surum: model.surum,
-      kisiler: { a: person(query.data.a, a.result.chart), b: person(query.data.b, b.result.chart) },
+      kisiler: { a: pa, b: pb },
       iliski,
-      haritalar: { a: a.result.chart, b: b.result.chart },
+      haritalar: { a: ca, b: cb },
     };
     // K24-A: ücretsizde yalnızca Güneş, Ay ve Yükselen arasındaki açılar; tüm açılar, ev yerleşimleri ve yorum Premium.
     // Kilit hesap mantığında değil, yalnızca yanıtta: aynı motor, yalnız gösterilen ayrıntı değişir (talimat §10).
-    if (!(await premium(a.userId))) {
+    if (!isPrem) {
       const core = new Set(['sun', 'moon', 'ascendant']);
       return {
         aspects: syn.aspects.filter((x) => core.has(x.fromA) && core.has(x.fromB)), aInBHouses: null, bInAHouses: null, warnings: syn.warnings,
         ...common,
         // Ücretsiz /chart ile aynı: konumlar ve evler açık, haritanın kendi açı listesi yok
-        haritalar: { a: { ...a.result.chart, aspects: [] }, b: { ...b.result.chart, aspects: [] } },
+        haritalar: { a: { ...ca, aspects: [] }, b: { ...cb, aspects: [] } },
         model: { ...model, acilar: model.acilar.filter((x) => core.has(x.a.nokta) && core.has(x.b.nokta)), evler: { aInB: null, bInA: null } },
         okuma: null,
         kilitli: ['tum-acilar', 'evler', 'yorum'],
       };
     }
-    const okuma = interpretSynastryModel(astro, model, { a: a.result.chart, b: b.result.chart }, { a: label(query.data.a), b: label(query.data.b) }, iliski);
+    const okuma = interpretSynastryModel(astro, model, { a: ca, b: cb }, { a: pa.label, b: pb.label }, iliski);
     // Eski kalıplı yorum (interpretSynastry) artık gönderilmez; bütün yorumlar `okuma`dan (eş oturum notu 1)
-    return { ...syn, ...common, model, okuma, kilitli: [] };
+    return { ...syn, ...common, model, okuma, kilitli: [] as string[] };
+  }
+
+  /**
+   * Arkadaş sinastrisi (Arkadaşlarım, 09.12.2026): birinci kişi oturumdaki kullanıcının "Kendim" profili, ikinci kişi arkadaşın
+   * "Kendim" profili. Yetki yalnız iki taraflı arkadaşlıktan gelir (friendLink); /v1/synastry'nin sahiplik denetimi değişmez.
+   * Premium kilidi /v1/synastry ile aynıdır (isteyen kullanıcının planı). Arkadaşın doğum tarihi/saati/yeri, profil adı, ham
+   * haritası, boylam/derece/eksen değerleri ve kesin orb'lar yanıtta yoktur (friend-safe.ts); ikinci kişi yalnız takma adla görünür.
+   * Yetki her istekte iki tarafın 18 yaşını da denetler (friendLink).
+   */
+  app.get<{ Params: { id: string } }>('/v1/arkadaslar/:id/sinastri', async (request, reply) => {
+    const query = FriendSynastryQuery.safeParse(request.query);
+    if (!query.success) return badQuery(reply);
+    const user = await requireUser(deps, request, reply);
+    if (!user) return reply;
+    const link = await friendLink(db, user.userId, request.params.id, deps.now(), appTimeZone);
+    if (!link) return reply.status(404).send({ error: 'NOT_FOUND', message: 'Kayıt bulunamadı.' });
+    const prem = await premium(user.userId);
+    const ayarlar = effectiveSettings(await savedSettings(db, user.userId), prem);
+    const chartOf = async (internalId: string) => {
+      const { rows } = await db.query<ProfileBirthRow & { label: string }>(
+        `select label, birth_date::text as birth_date, to_char(birth_time, 'HH24:MI') as birth_time, birth_time_accuracy,
+                latitude, longitude, time_zone, residence_place_name, residence_latitude, residence_longitude, residence_time_zone
+           from birth_profiles where id = $1 and subject = 'self'`,
+        [internalId],
+      );
+      const p = rows[0];
+      if (!p) return null;
+      const num = (v: string | number | null) => (v === null ? null : Number(v));
+      const r = computeNatal(
+        { birthDate: p.birth_date, birthTime: p.birth_time, timeZone: p.time_zone, latitude: num(p.latitude), longitude: num(p.longitude) },
+        { houseSystem: ayarlar.houseSystem, nodeType: ayarlar.node },
+      );
+      return r.ok ? { chart: r.chart, label: p.label, birthDate: p.birth_date, birthTime: p.birth_time } : null;
+    };
+    const mine = await chartOf(link.mySelfProfileId);
+    const theirs = await chartOf(link.friendSelfProfileId);
+    if (!mine || !theirs) return reply.status(422).send({ error: 'CHART_UNAVAILABLE', message: 'Sinastri şu anda hesaplanamıyor.' });
+    const friendName = link.nickname ?? DEFAULT_FRIEND_NAME;
+    const res = synastryResponse(
+      mine.chart, theirs.chart,
+      { id: 'ben', label: mine.label, subject: 'self', birthDate: mine.birthDate, birthTime: mine.birthTime, birthPlaceName: null, saatBiliniyor: mine.chart.timeKnown },
+      { id: link.id, label: friendName, subject: 'arkadas', birthDate: '', birthTime: null, birthPlaceName: null, saatBiliniyor: theirs.chart.timeKnown },
+      query.data.iliski ?? null, prem, true,
+    );
+    // Ham haritalar, boylamlar, dereceler, eksenler ve kesin orb'lar arkadaş yanıtında gönderilmez (friend-safe.ts).
+    return { ...friendSafeSynastry(res), arkadas: true };
   });
 
   // Kompozit harita (ek kaynak 09): iki profilin orta nokta haritası ve yorumu. Tamamı Premium; metin dosyası yoksa 503.

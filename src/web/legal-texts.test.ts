@@ -5,7 +5,10 @@ import { describe, it } from 'node:test';
 import { loadConfig } from '../config.ts';
 import { DEV_LEGAL_CONTACT, legalContactFromConfig } from '../privacy/legal-contact.ts';
 import { preContractHtml } from './pre-contract-page.ts';
-import { privacyPolicyHtml } from './privacy-policy-page.ts';
+import {
+  ARK_AKTARILAN, ARK_AKTARIM_AMAC, ARK_ALICI, ARK_AMAC, ARK_ORNEK, ARK_SAKLAMA_SURE, ARK_SAKLAMA_VERI, ARK_VERI, ARK_YAS, CIHAZDA_KALAN,
+  privacyPolicyHtml,
+} from './privacy-policy-page.ts';
 
 /**
  * Yayımlanan yasal metinler avukat onaylı kaynaklarla (docs/hukuk/onay/*-2026-12-01.html) kelimesi kelimesine aynı olmalı.
@@ -55,7 +58,7 @@ function replaceLastCell(html: string, firstCell: string, to: string): string {
 }
 
 describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
-  it('gizlilik politikası taslak-6 (taslak-5 + Beni hatırla oturum satırı; taslak-4 + destek formu): taslak-3 onaylı metin + avukatın son hâldeki farkları + kullanıcı onaylı iki kullanım kaydı satırı; adres ortamdan', () => {
+  it('gizlilik politikası taslak-7 (taslak-6 + Arkadaşlarım; taslak-5 + Beni hatırla oturum satırı; taslak-4 + destek formu): taslak-3 onaylı metin + avukatın son hâldeki farkları + kullanıcı onaylı iki kullanım kaydı satırı; adres ortamdan', () => {
     const approved = approvedPublic('gizlilik-politikasi-onay-taslagi-2026-12-01.html');
     let body = replaceOnce(approved.body, '{{VERI_SORUMLUSU_ADRESI}}', CONTACT.address);
     body = replaceLastCell(body, 'Apple, Google (giriş)', 'KVKK m.9/6-b');
@@ -71,6 +74,13 @@ describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
     body = replaceOnce(body, '<td>Destek e-postaları</td>', '<td>Destek e-postaları ve destek formuyla iletilen talepler</td>');
     // taslak-6 (06.12.2026, kullanıcı talimatı "Beni hatırla"): yalnız §7 "Oturumlar" satırının süre hücresi değişti.
     body = replaceLastCell(body, 'Oturumlar', 'Oturum anahtarı cihazınızda (uygulamada cihazın güvenli deposunda, web sitesinde tarayıcıda) saklanır. Oturum son kullanımdan itibaren en çok 30 gün geçerlidir; giriş ekranında "Beni hatırla" seçilirse en çok 90 gün açık kalır, sonra yeniden kod istenir. Hiçbir oturum açılıştan itibaren 90 günü aşmaz; bitiş veya çıkıştan 30 gün sonra silinir');
+
+    // taslak-7 (09.12.2026, Arkadaşlarım; avukat onayı kullanıcı bildirimiyle): yalnız şu eklemeler; başka değişiklik yok.
+    body = replaceOnce(body, /(<tr><td>Kullanım kayıtları<\/td><td>Profil oluşturma[\s\S]*?<\/tr>)/, `$1<tr><td>${ARK_VERI}</td><td>${ARK_ORNEK}</td><td>${ARK_AMAC}</td><td>Açık rıza (m.5/1)</td></tr>`);
+    body = replaceOnce(body, 'Kart bilgileriniz uygulamaya ve sunucumuza gelmez.', `Kart bilgileriniz uygulamaya ve sunucumuza gelmez. ${CIHAZDA_KALAN}`);
+    body = replaceOnce(body, /(<tr><td>Yetkili kamu kurum ve kuruluşları<\/td>)/, `<tr><td>${ARK_ALICI}</td><td>Uygulama içinde</td><td>${ARK_AKTARILAN}</td><td>${ARK_AKTARIM_AMAC}</td></tr>$1`);
+    body = replaceOnce(body, /(<tr><td>Kullanım kayıtları<\/td><td>12 ay;[\s\S]*?<\/tr>)/, `$1<tr><td>${ARK_SAKLAMA_VERI}</td><td>${ARK_SAKLAMA_SURE}</td></tr>`);
+    body = replaceOnce(body, 'Bir yakınınız için profil oluştururken 4. madde uygulanır.', `Bir yakınınız için profil oluştururken 4. madde uygulanır. ${ARK_YAS}`);
 
     const served = servedPublic(privacyPolicyHtml(CONTACT));
     assert.equal(visibleText(served.h1), visibleText(approved.h1));

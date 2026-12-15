@@ -1,0 +1,7 @@
+[{"id":"deniz","ad":"Deniz","birthDate":"1990-05-17","birthTime":"14:35","timeZone":"Europe/Istanbul","yer":"İstanbul","latitude":41.008238,"longitude":28.978359},
+{"id":"ece","ad":"Ece","birthDate":"1988-09-02","birthTime":"07:50","timeZone":"Europe/Istanbul","yer":"İstanbul","latitude":41.008238,"longitude":28.978359},
+{"id":"sidney","ad":"Arda","birthDate":"1975-12-29","birthTime":"23:15","timeZone":"Australia/Sydney","yer":"Sidney","latitude":-33.8688,"longitude":151.2093},
+{"id":"tromso","ad":"Işık","birthDate":"2001-06-21","birthTime":"00:10","timeZone":"Europe/Oslo","yer":"Tromsø","latitude":69.6496,"longitude":18.956},
+{"id":"suva","ad":"Derya","birthDate":"1999-12-31","birthTime":"23:50","timeZone":"Pacific/Fiji","yer":"Suva","latitude":-18.1416,"longitude":178.4419},
+{"id":"newyork","ad":"Toprak","birthDate":"1944-03-10","birthTime":"06:20","timeZone":"America/New_York","yer":"New York","latitude":40.7128,"longitude":-74.006},
+{"id":"izmir","ad":"Umut","birthDate":"1983-08-15","birthTime":"03:05","timeZone":"Europe/Istanbul","yer":"İzmir","latitude":38.4237,"longitude":27.1428}]

@@ -7,6 +7,7 @@ import type { DailyPacket, DailyTransit, Lunation, SkyPacket, TimeBlock } from '
 import type { DailyContent } from '../../astrology/daily-personal.ts';
 import { DAILY_ORB_POLICY } from '../../astrology/orb-policy.ts';
 import { passPosition, type PassPosition } from '../../astrology/transit-analysis.ts';
+import { sadeTransit } from '../sade/sade.ts';
 import { ek } from '../text/suffix.ts';
 
 /**
@@ -99,6 +100,8 @@ export function sureMetni(dk: number): string {
   const h = Math.floor(dk / 60), m = dk % 60;
   return h && m ? `${h} saat ${m} dakika` : h ? `${h} saat` : `${m} dakika`;
 }
+/** "… temaları temasını" kurulmaz: ifade zaten "temaları" ile bitiyorsa yalnız ek alır. */
+const temaEk = (t: string, e: 'nı' | 'yla') => (t.endsWith('temaları') ? `${t}${e}` : `${t} tema${e === 'nı' ? 'sını' : 'sıyla'}`);
 const up = (t: string) => { const UP: Record<string, string> = { i: 'İ', ı: 'I', ç: 'Ç', ğ: 'Ğ', ö: 'Ö', ş: 'Ş', ü: 'Ü' }; return (UP[t[0]!] ?? t[0]!.toLocaleUpperCase('tr')) + t.slice(1); };
 
 export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyContent, 'evTema' | 'burcTema'>, opts: { readonly today: boolean }) {
@@ -208,30 +211,39 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
     t.vade === 'uzun' ? 'uzun vadeli' : 'kısa süreli',
     houses && t.transitEv ? `${Pn(t.transiting)} ${t.transitEv}. evde` : null, houses && t.hedefEv ? `${Nn(t.natal)} ${t.hedefEv}. evde` : null,
   ].filter(Boolean).join(' · ');
+  /** Uzun süren etkinin ölçeği: her yerde aynı eşik (aynı açı bir yerde haftalar, başka yerde aylar olmaz). */
+  const yayilan = (t: DailyTransit) => ((t.gecis?.sureGun ?? 0) > 60 ? 'aylara' : 'haftalara');
   const passText = (t: DailyTransit) => {
     const g = t.gecis;
     if (!g) return null;
     const o = String(g.orb).replace('.', ',');
-    const verb = () => pick(['kesinleşiyor', 'tam açıya ulaşıyor', 'en dar noktasına geliyor'], `passkesin|${t.id}`);
+    // Geçmiş tarih geçmiş zamanla yazılır ("08.05.2026 tarihinde kesinleşti")
+    const verb = (ats: readonly string[]) => pick(ats.every((x) => Date.parse(x) < noonMs - 43_200_000) ? ['kesinleşti', 'tam açıya ulaştı', 'en dar noktasına geldi'] : ['kesinleşiyor', 'tam açıya ulaşıyor', 'en dar noktasına geliyor'], `passkesin|${t.id}`);
     const sayi = (n: number) => ({ 2: 'iki', 3: 'üç', 4: 'dört' } as Record<number, string>)[n] ?? String(n);
+    /** Kesinleşme cümlesi: biri geride, biri ileride olan tarihler tek fiile bağlanmaz. */
+    const kes = (ats: readonly string[], neden = ''): string => {
+      const gecmis = ats.filter((x) => Date.parse(x) < noonMs - 43_200_000), ileri = ats.filter((x) => !gecmis.includes(x)), ex = ats.map((x) => dmy(x));
+      if (gecmis.length && ileri.length) return `${neden}${joinTr(gecmis.map((x) => dmy(x)))} tarihinde ${verb(gecmis)}, ${joinTr(ileri.map((x) => dmy(x)))} tarihinde yeniden ${verb(ileri)}`;
+      return ex.length > 1 ? `${neden}${sayi(ex.length)} kez ${verb(ats)} (${joinTr(ex)})` : `${ex[0]} tarihinde ${verb(ats)}`;
+    };
     const parts: string[] = [];
     if (g.giris) parts.push(Date.parse(g.giris) <= noonMs ? pick([`${dmy(g.giris)} tarihinde başladı`, `${dmy(g.giris)} itibarıyla etkin`, `${dmy(g.giris)} gününden beri sürüyor`], `passgiris|${t.id}`) : `${dmy(g.giris)} tarihinde başlıyor`);
     if (g.donemler.length > 1) {
       // Geçiş birden çok orb içi dönemden oluşuyor (burç denetimi 2): kesinleşmeler dönemlerine göre, aradaki orb dışı
       // aralıklar tarihleriyle yazılır; okuyucu "yaklaşıyor" ile aylar sonraki tam açıyı birbirine bağlamaz.
       g.donemler.forEach((d, i) => {
-        const ex = g.kesinler.filter((k) => k.at >= d.giris && k.at <= d.cikis).map((k) => dmy(k.at));
-        if (ex.length) parts.push(ex.length > 1 ? `${sayi(ex.length)} kez ${verb()} (${joinTr(ex)})` : `${ex[0]} tarihinde ${verb()}`);
+        const ats = g.kesinler.filter((k) => k.at >= d.giris && k.at <= d.cikis).map((k) => k.at);
+        if (ats.length) parts.push(kes(ats));
         const nx = g.donemler[i + 1];
         if (nx) parts.push(`${dmy(d.cikis)} ile ${dmy(nx.giris)} arasında ${o}° sınırının dışında ${Date.parse(nx.giris) <= noonMs ? 'kaldı' : 'kalıyor'}`);
       });
     } else {
-      const ex = g.kesinler.map((k) => dmy(k.at));
-      if (ex.length) parts.push(ex.length > 1 ? `${pick(['retro hareket nedeniyle', 'gerileme döngüsü yüzünden', 'retro dönem içinde'], `passretro|${t.id}`)} ${sayi(ex.length)} kez ${verb()} (${joinTr(ex)})` : `${ex[0]} tarihinde ${verb()}`);
+      const ats = g.kesinler.map((k) => k.at);
+      if (ats.length) parts.push(kes(ats, `${pick(['retro hareket nedeniyle', 'gerileme döngüsü yüzünden', 'retro dönem içinde'], `passretro|${t.id}`)} `));
     }
     if (g.cikis) parts.push(pick([`${dmy(g.cikis)} tarihinde bu orbun dışına çıkıyor`, `${dmy(g.cikis)} itibarıyla etki alanından ayrılıyor`, `etkisi ${dmy(g.cikis)} tarihine kadar sürüyor`], `passcikis|${t.id}`));
     if (!parts.length) return null;
-    const span = g.sureGun !== null && g.sureGun > 60 ? 'aylara' : 'haftalara';
+    const span = yayilan(t);
     // Aşama cümlesi zamanlama cümlesiyle aynı evreden (faz) ve aynı orb içi dönemden yazılır; ikisi çelişmez (burç denetimi B3, 2)
     const f = faz(t);
     const ps = pos(t);
@@ -290,9 +302,9 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
       : ([
         `Bu açı, ${g[menu]} ile ${Y.nokta[t.natal]} arasında ${dyn(t.type, `${t.id}|${menu}`)} olarak düşünülebilir.`,
         `${up(g[menu])} burada ${Y.nokta[t.natal]} ile buluşuyor; ortaya çıkan tablo ${dyn(t.type, `${t.id}|${menu}`)}.`,
-        `${up(Y.nokta[t.natal]!)} açısından bakıldığında ${g[menu]} ile ${dyn(t.type, `${t.id}|${menu}`)} söz konusu.`,
-        `${up(g[menu])} ve ${Y.nokta[t.natal]} bu açıda bir araya geliyor; sembolik olarak ${dyn(t.type, `${t.id}|${menu}`)} okunabilir.`,
-        `Burada ${Y.nokta[t.natal]}, ${g[menu]} temasıyla temas ediyor; bu temas ${dyn(t.type, `${t.id}|${menu}`)} biçiminde yorumlanabilir.`,
+        `${up(Y.nokta[t.natal]!)} ile ${g[menu]} arasında ${dyn(t.type, `${t.id}|${menu}`)} öne çıkabilir.`,
+        `${up(g[menu])} ile ${Y.nokta[t.natal]} bu açıda bir araya geliyor; bu, ${dyn(t.type, `${t.id}|${menu}`)} olarak okunabilir.`,
+        `Burada ${Y.nokta[t.natal]}, ${temaEk(g[menu], 'yla')} temas ediyor; bu temas ${dyn(t.type, `${t.id}|${menu}`)} biçiminde yorumlanabilir.`,
       ])[(s2mCount++) % 5]!;
     const mh = Y.menuEvler[menu];
     const hit = houses ? t.yasamAlanlari.filter((h) => mh.includes(h)) : [];
@@ -301,7 +313,7 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
     const s3 = hit.length ? pick(S3, `s3|${t.id}|${menu}`) : null;
     const S4: Record<string, readonly string[]> = {
       ay: ['Bu, günün birkaç saatine yayılan kısa bir vurgudur.', 'Ay birkaç saat içinde ilerlediği için etki gün içinde çözülür.', 'Kısa süreli bir temas; günün yalnız bir bölümünü renklendirir.'],
-      uzun: ['Uzun vadeli bir süreç olduğu için bu alanda hızlı sonuç beklemek yerine gelişimi izlemek daha gerçekçi olabilir.', 'Haftalara yayılan bir etki olduğundan bu alandaki değişim adım adım fark edilebilir.', 'Bu süreç bir günle sınırlı değil; zaman içinde olgunlaşan bir tema olarak izlenebilir.', 'Yavaş ilerleyen bir gezegen etkisi; sonuçlarını günler değil haftalar içinde göstermesi beklenir.', 'Bu temada acele etmek yerine sürecin kendi temposunda gelişmesine alan tanımak yararlı olabilir.'],
+      uzun: ['Uzun vadeli bir süreç olduğu için bu alanda hızlı sonuç beklemek yerine gelişimi izlemek daha gerçekçi olabilir.', `${up(yayilan(t))} yayılan bir etki olduğundan bu alandaki değişim adım adım fark edilebilir.`, 'Bu süreç bir günle sınırlı değil; zaman içinde olgunlaşan bir tema olarak izlenebilir.', 'Yavaş ilerleyen bir gezegen etkisi; sonuçları günler içinde değil, zamanla fark edilebilir.', 'Bu temada acele etmek yerine sürecin kendi temposunda gelişmesine alan tanımak yararlı olabilir.'],
       kisa: ['Etki birkaç gün içinde çözülen kısa süreli bir vurgudur.', 'Hızlı bir gezegen hareketi olduğu için tema birkaç gün içinde geride kalır.', 'Bu, kısa süreli ve geçici bir vurgu olarak okunabilir.'],
     };
     const s4 = t.yaklasik ? once(['Doğum saati bilinmediği için bu açı yalnız genel bir tema olarak anlatılır.'], 'yaklasik') : once(S4[t.transiting === 'moon' ? 'ay' : t.vade]!, `s4|${t.id}|${menu}`);
@@ -320,7 +332,7 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
     ];
     const MEAN = [
       'Bu, {odak} ile {nokta} arasında {dinamik} olarak okunabilir.',
-      'Sembolik olarak {odak} ile {nokta} arasında {dinamik} söz konusu.',
+      'Bu etkide {odak} ile {nokta} arasında {dinamik} öne çıkabilir.',
       'Açı, {odak} ile {nokta} arasında {dinamik} anlamı taşıyor.',
     ];
     const s1 = pick(OPEN, `open|${t.id}|${menu}`).replace('{P}', Pn(t.transiting)).replace('{N}', Nn(t.natal)).replace('{fiil}', Y.aci[t.type]!.fiil).replace('{zaman}', timing(t));
@@ -350,7 +362,7 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
     const text = [
       pick([`${Pn(b)}${e.retro ? ' (R)' : ''} doğum haritanızın ${e.house}. evinde, ${SIGN[e.sign]} burcunda ilerliyor.`, `${SIGN[e.sign]} burcundaki ${Pn(b)}${e.retro ? ' (R)' : ''}, doğum haritanızın ${e.house}. evinde bulunuyor.`, `${e.house}. eviniz şu sıralar ${SIGN[e.sign]} burcundaki ${Pn(b)}${e.retro ? ' (R)' : ''} ile çalışıyor.`], `evilk|${b}|${menu}`),
       when,
-      pick([`Bu ev ${area(e.house)} ile ilişkilendirilir; ${focus} bu alanda daha görünür hâle gelebilir.`, `${up(area(e.house))} bu evin konusu; ${focus} burada öne çıkabilir.`, `Bu geçiş ${focus} temasını ${area(e.house)} alanına taşıyor.`], `evanlam|${b}|${menu}`),
+      pick([`Bu ev ${area(e.house)} ile ilişkilendirilir; ${focus} bu alanda daha görünür hâle gelebilir.`, `${up(area(e.house))} bu evin konusu; ${focus} burada öne çıkabilir.`, `Bu geçiş ${temaEk(focus, 'nı')} ${area(e.house)} alanına taşıyor.`], `evanlam|${b}|${menu}`),
       menu !== 'genel' ? null : pick([`${SIGN[e.sign]} burcundaki konumu bu alana ${base.burcTema[e.sign]} bir ton katıyor.`, `${SIGN[e.sign]} burcu bu geçişe ${base.burcTema[e.sign]} bir nitelik veriyor.`, `Gezegenin ${SIGN[e.sign]} burcunda olması temayı ${base.burcTema[e.sign]} bir çizgiye taşıyor.`], `evburc|${b}|${menu}`),
       ruled.length && menu === 'genel' ? pick([
         `${Pn(b)} haritanızda ${joinTr(ruled.map((h) => `${h}.`))} evi de yönettiği için ${area(ruled[0]!)} konusu bu geçişle dolaylı olarak bağlantılı.`,
@@ -399,7 +411,7 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
     ozetKaynak.push(top.id);
   } else ozetParts.push(`${G.Gun} doğum haritanızdaki noktalarla hassas orb içinde bir transit açısı hesaplanmadı; gün daha çok Ay'ın hareketi ve ev geçişleri üzerinden okunuyor.`);
   const longT = B.find((t) => t !== top) ?? (top?.vade === 'uzun' ? null : A.find((t) => t.vade === 'uzun' && t !== top) ?? null);
-  if (longT) { ozetParts.push(`Arka planda ${ek(Pn(longT.transiting), 'genitive')} ${ile(longT)} ${ASPECT[longT.type]!.ad.toLocaleLowerCase('tr')} açısı haftalara yayılan bir süreç olarak sürüyor.`); ozetKaynak.push(longT.id); }
+  if (longT) { ozetParts.push(`Arka planda ${ek(Pn(longT.transiting), 'genitive')} ${ile(longT)} ${ASPECT[longT.type]!.ad.toLocaleLowerCase('tr')} açısı ${yayilan(longT)} yayılan bir süreç olarak sürüyor.`); ozetKaynak.push(longT.id); }
   const change = p.ay.burcAraliklari.length > 1 ? p.ay.burcAraliklari[1]! : null;
   if (change) { ozetParts.push(`Gün içindeki önemli değişim, Ay'ın saat ${hm(change.from)} itibarıyla ${SIGN[change.sign]} burcuna geçmesi.`); ozetKaynak.push(`ayburc:${change.sign}`); }
   else if (lunations.length) { ozetParts.push(`${LTUR[p.lunasyonlar[0]!.tur]} saat ${hm(p.lunasyonlar[0]!.at)} itibarıyla gerçekleşiyor.`); ozetKaynak.push(lunations[0]!.kaynak[0]!); }
@@ -573,7 +585,7 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
       '{S} ile gelen destek, {H} ile gelen ayarlama ihtiyacını taşımayı kolaylaştırabilir.',
     ];
     const balance = sup && hard ? [`Destekleyici tarafta ${nm(sup)} ${Y.gezegen[sup.transiting]!.hedef} için bir kolaylık sağlarken, ${nm(hard)} ${Y.gezegen[hard.transiting]!.hedef} konusunda bir ayarlama istiyor. ${pick(BAL2, `bal2|${sup.id}|${hard.id}`).replace('{S}', Pn(sup.transiting)).replace('{H}', Pn(hard.transiting))}`, [sup.id, hard.id]] as [string, string[]] : sup ? [`Günün belirgin desteği ${nm(sup)}; ${dyn(sup.type, `sup|${sup.id}`)} olarak, ertelenen bir konuyu ele almayı kolaylaştırabilir.`, [sup.id]] as [string, string[]] : hard ? [`Günün dengeleme isteyen göstergesi ${nm(hard)}; bu gerilim bir uyarı değil, önceliklerin yeniden sıralanması için bir işaret olarak okunabilir.`, [hard.id]] as [string, string[]] : null;
-    const longLine = B[0] ? [`${up(nm(B[0]))} ${B[0].gecis?.sureGun && B[0].gecis.sureGun > 60 ? 'aylar boyunca' : 'haftalar boyunca'} süren bir arka plan oluştururken, ${C[0] ? `${nm(C[0])} yalnız bu güne ait kısa bir vurgu olarak kalıyor.` : 'günün hızlı gezegen hareketleri bu süreci yalnız belirli saatlerde öne çıkarıyor.'}`, [B[0].id, ...(C[0] ? [C[0].id] : [])]] as [string, string[]] : C[0] && top && C[0] !== top ? [`Kısa süreli tarafta ${nm(C[0])} günün belirli saatlerine renk katıyor; bu etki birkaç gün içinde çözülür.`, [C[0].id]] as [string, string[]] : null;
+    const longLine = B[0] ? [`${up(nm(B[0]))} ${B[0].gecis?.sureGun && B[0].gecis.sureGun > 60 ? 'aylar boyunca' : 'haftalar boyunca'} süren bir arka plan oluştururken, ${C[0] ? `${nm(C[0])} kısa süren bir vurgu olarak kalıyor.` : 'günün hızlı gezegen hareketleri bu süreci yalnız belirli saatlerde öne çıkarıyor.'}`, [B[0].id, ...(C[0] ? [C[0].id] : [])]] as [string, string[]] : C[0] && top && C[0] !== top ? [`Kısa süreli tarafta ${nm(C[0])} günün belirli saatlerine renk katıyor; bu etki birkaç gün içinde çözülür.`, [C[0].id]] as [string, string[]] : null;
     const rulerHit = p.natal.haritaYoneticisi ? T.find((t) => t.kapsam === 'hassas' && t.natal === p.natal.haritaYoneticisi) : undefined;
     const natalLine = rulerHit ? [`Doğum haritanızın yöneticisi ${Pn(p.natal.haritaYoneticisi!)} olduğu için ${nm(rulerHit)} kişisel tablo açısından ayrıca önem taşıyor; harita yöneticisine gelen etkiler genel yaşam yönünü daha doğrudan ilgilendirir.`, [rulerHit.id]] as [string, string[]] : null;
     const areasAll = houses ? [...new Set(T.filter((t) => t.kapsam === 'hassas').flatMap((t) => t.yasamAlanlari))].slice(0, 3) : [];
@@ -618,7 +630,7 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
       const both = s && h ? [mkey === 'ask' ? `${Nm(s)} bir kolaylık sunarken ${nm(h)} beklentileri yeniden ayarlama ihtiyacına işaret ediyor; ikisi birlikte, ${RESOLVE[mkey]} öne çıkarıyor.` : `${Nm(s)} işleri kolaylaştıran bir zemin hazırlarken ${nm(h)} önceliklerin gözden geçirilmesini istiyor; bu iki gösterge, ${RESOLVE[mkey]} anlamlı kılıyor.`, [s.id, h.id]] as [string, string[]] : s ? [`Bu alanda öne çıkan destek ${nm(s)}; ${dyn(s.type, `menusup|${s.id}|${mkey}`)} olarak değerlendirilebilir.`, [s.id]] as [string, string[]] : h ? [`Bu alanda dengeleme isteyen gösterge ${nm(h)}; gerilim bir uyarı değil, beklentileri gözden geçirme çağrısı olarak okunabilir.`, [h.id]] as [string, string[]] : null;
       const lun = p.lunasyonlar.find((x) => x.kisisel?.aks && x.kisisel.aks.some((hh) => menuHouses.includes(hh)));
       const lunM = houses && lun ? [`${up(dilim(lun.at))} gerçekleşen ${LTUR[lun.tur]} bu alanın evlerinden birini (${lun.kisisel!.aks!.filter((hh) => menuHouses.includes(hh)).map((hh) => `${hh}. ev`).join(', ')}) aydınlattığı için konuyu sembolik olarak daha görünür kılıyor.`, [`lunasyon:${lun.tur}:${lun.at}`]] as [string, string[]] : null;
-      const lk = l && k ? [mkey === 'ask' ? `${Nm(l)} uzun soluklu bir arka plan oluştururken ${nm(k)} bu temayı yalnız ${G.gun} kısa süreli olarak görünür kılıyor.` : `${Nm(l)} mesleki ve maddi konularda haftalara yayılan bir çerçeve çizerken ${nm(k)} bu çerçeveyi ${G.gun} kısa süreliğine öne çıkarıyor.`, [l.id, k.id]] as [string, string[]] : l ? [`${Nm(l)} bu alanda haftalara yayılan bir süreç; günlük göstergeler onu yalnız belirli anlarda öne çıkarıyor.`, [l.id]] as [string, string[]] : null;
+      const lk = l && k ? [mkey === 'ask' ? `${Nm(l)} uzun soluklu bir arka plan oluştururken ${nm(k)} bu temayı kısa süreli olarak görünür kılıyor.` : `${Nm(l)} mesleki ve maddi konularda ${yayilan(l)} yayılan bir çerçeve çizerken ${nm(k)} bu çerçeveyi ${G.gun} kısa süreliğine öne çıkarıyor.`, [l.id, k.id]] as [string, string[]] : l ? [`${Nm(l)} bu alanda ${yayilan(l)} yayılan bir süreç; günlük göstergeler onu yalnız belirli anlarda öne çıkarıyor.`, [l.id]] as [string, string[]] : null;
       const ev = evLine(evs);
       const usedEv = new Set(ev?.[1] ?? []);
       const rest = evs.filter((x) => !x.kaynak.some((k) => usedEv.has(k)));
@@ -644,7 +656,7 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
         [evLine(duyguEv), lunLine, [`Kendinize dinlenme ve duygularınızı adlandırma alanı tanımak, ${change ? 'günün değişen tonunu' : 'günün duygusal akışını'} daha rahat takip etmenizi sağlayabilir.`, []]],
       ], 185);
     })();
-    const et = A.length + B.length + C.length >= 2 ? mk([[top ? [`Önem sırasına göre ${G.gunun} öne çıkan etkisi ${nm(top)}; ${A.length > 1 ? `onu ${joinTr(A.slice(1).map(nm))} izliyor.` : 'öteki göstergeler daha ikincil kalıyor.'}`, [top.id, ...A.slice(1).map((t) => t.id)]] : null, B.length || A.some((t) => t.vade === 'uzun') ? [`Hesaplanan göstergelerden ${sayi([...A, ...B].filter((t) => t.vade === 'uzun').length)} tanesi uzun vadeli süreç, ${sayi([...A, ...C].filter((t) => t.vade === 'kisa').length)} tanesi bu güne ait kısa süreli etki; önem sırası astrolojik bir sıralamadır, gerçekleşme olasılığı değildir.`, [...A, ...B].filter((t) => t.vade === 'uzun').slice(0, 1).map((t) => t.id)] : null]]) : null;
+    const et = A.length + B.length + C.length >= 2 ? mk([[top ? [`Önem sırasına göre ${G.gunun} öne çıkan etkisi ${nm(top)}; ${A.length > 1 ? `onu ${joinTr(A.slice(1).map(nm))} izliyor.` : 'öteki göstergeler daha ikincil kalıyor.'}`, [top.id, ...A.slice(1).map((t) => t.id)]] : null, B.length || A.some((t) => t.vade === 'uzun') ? [`Hesaplanan göstergelerden ${sayi([...A, ...B].filter((t) => t.vade === 'uzun').length)} tanesi uzun vadeli süreç, ${sayi([...A, ...C].filter((t) => t.vade === 'kisa').length)} tanesi kısa süreli etki; önem sırası astrolojik bir sıralamadır, gerçekleşme olasılığı değildir.`, [...A, ...B].filter((t) => t.vade === 'uzun').slice(0, 1).map((t) => t.id)] : null]]) : null;
     const busy = zamanAkisi.bloklar.filter((b) => b.olaylar.some((o) => o.tur === 'kisisel'));
     const za = mk([[busy.length ? [`Günün kişisel zamanlamaları en çok ${joinTr([...new Set(busy.map((b) => b.ad.split(' (')[0]!.toLocaleLowerCase('tr')))])} dilimlerinde yoğunlaşıyor.`, []] : [`Bu gün kişisel haritanızda saatlik bir kesinleşme yok; değişimler daha çok Ay'ın burç ve ev hareketiyle sınırlı.`, []],
       change ? [`Günün dönüm noktası, Ay'ın ${dilim(change.from)} ${SIGN[change.sign]} burcuna geçmesi${p.gokyuzu.bosAy[0] ? '; hemen öncesindeki kısa Boşlukta Ay dilimi bir geçiş arası gibi duruyor' : ''}.`, [`ayburc:${change.sign}`]] : null,
@@ -653,11 +665,26 @@ export function dailyReading(p: DailyPacket, Y: DailyYorum, base: Pick<DailyCont
     return { kisisel: kisiselOz, ask: ao, kariyerPara: kp, duygusal: dz, etkiler: et, zamanAkisi: za };
   }
 
+  // Sade sonuç (menünün en üstünde): menüde gösterilen ilk göstergeden; göstergesi olmayan menüde sakin gün cümlesi
+  const firstOf = (...items: readonly Item[]) => items.flatMap((x) => x.kaynak).map((id) => byId.get(id)).find((t) => !!t) ?? null;
+  /** İlk göstergeyle ters nitelikte olup aynı menüde gösterilen gösterge (önce günün hassas etkileri). */
+  const karsiOf = (ilk: DailyTransit | null, ...items: readonly Item[]) => (ilk ? items.flatMap((x) => x.kaynak).map((id) => byId.get(id)).find((t) => !!t && ['uyumlu', 'zorlayici'].includes(VALENCE[t.type]!) && VALENCE[t.type] !== VALENCE[ilk.type]) ?? null : null);
+  const menuSade = (menu: 'ask' | 'kariyerPara' | 'duygusal', ...items: readonly Item[]) => { const ilk = firstOf(...items); return sadeTransit(G.Gun, ilk, `${p.tarih}|${menu}`, { menu, karsi: karsiOf(ilk, ...items) }); };
+  const sadeKisisel = sadeTransit(G.Gun, top, `${p.tarih}|kisisel`, { ev: houses ? top?.yasamAlanlari[0] ?? null : null });
+  const sade = {
+    kisisel: sadeKisisel,
+    ask: menuSade('ask', ...ask.maddeler, ...ask.arkaPlan),
+    kariyerPara: menuSade('kariyerPara', ...kariyer.maddeler, ...para.maddeler, ...kariyer.arkaPlan, ...para.arkaPlan),
+    duygusal: menuSade('duygusal', ...duygusal.maddeler),
+    etkiler: sadeKisisel,
+  };
+
   return {
     surum: { yorum: DAILY_READING_VERSION, ...p.surum },
     ozet, ozetKaynak,
     kisisel, ask: { ...ask, not: askNote }, kariyerPara: { kariyer, para, not: paraNote }, duygusal, etkiler, zamanAkisi,
     genelOzet,
+    sade,
     uyari: Y.uyari,
   };
 }

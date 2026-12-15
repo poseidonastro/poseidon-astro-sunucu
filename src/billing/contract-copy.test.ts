@@ -9,7 +9,7 @@ import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { PRE_CONTRACT_VERSION, preContractText } from '../privacy/pre-contract.ts';
 import { TERMS_VERSION } from '../privacy/terms.ts';
-import { CONTRACT_LINKS } from './contract-copy.ts';
+import { contractCopyEmail, CONTRACT_LINKS } from './contract-copy.ts';
 import { StoreVerificationError, type StoreClients, type StoreSubscription } from './store-types.ts';
 
 const NOW = new Date('2026-11-29T10:00:00Z');
@@ -169,12 +169,19 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     assert.equal(sent.length, 3);
   });
 
+  it('e-posta, onaylanan ön bilgilendirme sürümünün metnini taşır (eski uygulama: taslak-4)', () => {
+    const posta = (documentVersion: string) => contractCopyEmail({ product: 'premium-aylik', source: 'google_play', trial: false, verifiedAt: NOW, consents: [{ kind: 'pre_contract', granted: true, documentVersion, updatedAt: NOW.toISOString() }] }, CONTACT);
+    const eski = posta('on-bilgi-taslak-4'), yeni = posta(PRE_CONTRACT_VERSION);
+    for (const g of [eski.text, eski.html]) { assert.doesNotMatch(g, /Davison|Yıl yorumunun/); assert.match(g, /sürüm:? on-bilgi-taslak-4/i); }
+    for (const g of [yeni.text, yeni.html]) { assert.match(g, /Davison haritasının tamamı/); assert.match(g, /sürüm:? on-bilgi-taslak-6/i); }
+  });
+
   it('GET /on-bilgilendirme: onaylı sürüm, satıcı bilgisi ortamdan (kaçışlı), mağazadan iptal ile yasal fesih ayrımı', async () => {
     const page = await app.inject({ method: 'GET', url: '/on-bilgilendirme' });
     assert.equal(page.statusCode, 200);
     assert.match(page.headers['content-type'] as string, /text\/html/);
     assert.match(page.headers['content-security-policy'] as string, /default-src 'none'/);
-    assert.ok(page.body.includes("Sürüm: 4 · 04.12.2026")); // ekranda kayıt kimliği değil sürüm numarası (gezinti bulgusu 3)
+    assert.ok(page.body.includes("Sürüm: 6 · 15.12.2026")); // ekranda kayıt kimliği değil sürüm numarası (gezinti bulgusu 3)
     assert.doesNotMatch(page.body, /avukat|doldurulacak|KARAR/i); // iç notlar yayımlanmaz
     assert.ok(page.body.includes('<th>Açık adres</th><td>Deneme Mah. &lt;Test&gt; Sk. No:9 Test/İL</td>'));
     assert.ok(page.body.includes('<th>Telefon</th><td>0 (111) 222 33 44</td>'));

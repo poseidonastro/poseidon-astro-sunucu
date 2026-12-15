@@ -34,9 +34,19 @@ export function summaryWriter(seedParts: readonly string[]) {
 
 export const wordCount = (paragraphs: readonly string[]): number => paragraphs.join(' ').split(/\s+/).filter(Boolean).length;
 
+/**
+ * Cümle düzeltmesi (rakip analizi 15.12.2026): açı adı zaten "karşıt açı" iken kalıptaki "açısı" ikinci kez yazılmaz
+ * ("karşıt açı açısı" → "karşıt açı", "açısıyla" → "açıyla"); değişkenle başlayan kalıp büyük harfle başlar.
+ */
+const EK: Readonly<Record<string, string>> = { açısı: 'açı', açısıyla: 'açıyla', açısının: 'açının', açısından: 'açıdan', açısında: 'açıda', açısını: 'açıyı', açısına: 'açıya' };
+export const sentenceTr = (s: string): string => {
+  const t = s.replace(/karşıt açı (açısı\p{L}*)/gu, (_, w: string) => `karşıt ${EK[w] ?? w}`);
+  return t.charAt(0).toLocaleUpperCase('tr') + t.slice(1);
+};
+
 /** Boş paragrafları atar; en fazla üç paragraf. */
 export const paragraphs = (...ps: Array<ReadonlyArray<string | null | undefined>>): string[] =>
-  ps.map((p) => p.filter((x): x is string => !!x).join(' ')).filter(Boolean).slice(0, 3);
+  ps.map((p) => p.filter((x): x is string => !!x).map(sentenceTr).join(' ')).filter(Boolean).slice(0, 3);
 
 export const SUMMARY_MAX_WORDS = 180;
 

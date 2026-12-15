@@ -158,6 +158,21 @@ export function bodyDeclination(utc: Date, body: Body): number {
   return r.data[1]!;
 }
 
+/** Sağ açıklık ve deklinasyon (derece; gerçek tarih ekinoksu, görünür konum). Şehir haritası çizgileri için. */
+export function bodyEquatorial(utc: Date, body: Body): { readonly ra: number; readonly dec: number } {
+  ensureInit();
+  const r = sweph.calc_ut(julianDayUT(utc), BODIES[body], C.SEFLG_SWIEPH | C.SEFLG_EQUATORIAL);
+  if (r.flag < 0) throw new EphemerisError(`${body} ekvatoral konumu hesaplanamadı: ${r.error.trim()}`);
+  if ((r.flag & C.SEFLG_SWIEPH) === 0) throw new EphemerisError(`${body}: veri dosyası yerine yedek yöntem kullanıldı (${r.error.trim()})`);
+  return { ra: norm360(r.data[0]!), dec: r.data[1]! };
+}
+
+/** Greenwich görünür yıldız zamanı, derece. */
+export function greenwichSiderealDegrees(utc: Date): number {
+  ensureInit();
+  return norm360(sweph.sidtime(julianDayUT(utc)) * 15);
+}
+
 /** Ekliptik boylam/enlemden deklinasyon (eksenler ve türetilmiş noktalar için): sin δ = sin β cos ε + cos β sin ε sin λ. */
 export function declinationOf(longitude: number, latitude: number, eps: number): number {
   const rad = Math.PI / 180;

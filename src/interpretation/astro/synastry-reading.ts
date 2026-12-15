@@ -2,6 +2,7 @@ import type { NatalChart } from '../../astrology/natal.ts';
 import type { PersonKey, SynAspect, SynastryModel, SynNature, SynOverlay } from '../../astrology/synastry-model.ts';
 import { zodiacOf } from '../../astrology/zodiac.ts';
 import type { AstroLibrary } from '../content/astro.ts';
+import { sadeSinastri, sadeSinastriPaylasim, type Sade } from '../sade/sade.ts';
 import { nameGenitive } from '../text/suffix.ts';
 import { ELEMENT } from './emphasis.ts';
 import { fitSummary, GENEL_OZET_TITLE, listTr, paragraphs, summaryWriter, wordCount, type GenelOzet } from './genel-ozet.ts';
@@ -23,7 +24,7 @@ export const RELATIONS: readonly Relation[] = ['romantik', 'evlilik', 'arkadasli
 export type MenuId = 'genel' | 'ask' | 'duygusal' | 'iletisim' | 'evlilik' | 'karmik';
 
 export type SynSection = { readonly tur: 'giris' | 'kisi' | 'madde' | 'ozet' | 'ev' | 'genel-ozet' | 'not'; readonly baslik?: string; readonly metin: string; readonly kaynak?: readonly string[]; readonly paragraflar?: readonly string[] };
-export type SynMenu = { readonly id: MenuId; readonly baslik: string; readonly altBaslik: string; readonly bolumler: readonly SynSection[]; readonly gostergeler: readonly string[]; readonly denge: Balance };
+export type SynMenu = { readonly id: MenuId; readonly baslik: string; readonly altBaslik: string; readonly bolumler: readonly SynSection[]; readonly gostergeler: readonly string[]; readonly denge: Balance; /** En üstteki sade sonuç ve örnek. */ readonly sade?: Sade | null; /** Paylaşım kartı cümlesi: kişi adı ve doğum bilgisi içermez. */ readonly paylasim?: string | null };
 export type AspectReading = { readonly baslik: string; readonly metin: string; readonly kisa: string; readonly temalar: readonly MenuId[]; readonly birincil: MenuId | null };
 export type OverlayReading = SynOverlay & { readonly metin: string };
 export type Balance = 'destek' | 'zor' | 'dengeli' | 'yok';
@@ -149,7 +150,9 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
     const orbTone = fill(x.orb <= 1 ? Y.orb.dar : x.orb <= 3 ? Y.orb.orta : Y.orb.genis, { orb: fmtOrb(x.orb) });
     const extra = [orbTone, x.kusaksal ? Y.kusaksal : null, x.saateBagli ? Y['saate-bagli'] : null].filter(Boolean).join(' ');
     const temalar = themesOf(x);
-    const first = body.split(/[;:]/)[0]!.trim();
+    // Kısa metin ilk cümleciktir; "X ile Y kavuşuyor" tek başına anlam taşımadığı için iki noktadan sonrası da alınır
+    const ilk = body.split(/[;:]/)[0]!.trim();
+    const first = /(kavuşuyor|buluşuyor)$/u.test(ilk) ? body.split(/[;.]/)[0]!.trim() : ilk;
     acilar[x.id] = { baslik: head, metin: `${body} ${extra}`, kisa: `${first}.`, temalar, birincil: primaryOf(x, temalar) };
   }
 
@@ -448,12 +451,19 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
   genel.push(summarySection(generalSummary(core, sup, hard, gBal, areaMenus.map(([, mm]) => mm))));
   const genelMenu: SynMenu = { id: 'genel', baslik: 'Genel İlişki Analizi', altBaslik: 'İlişkinin temel dinamikleri', bolumler: genel, gostergeler: core.slice(0, 6).map((x) => x.id), denge: gBal };
 
+  // Sade sonuç: ekranda gösterilen en belirgin destekleyici ve zorlayıcı gösterge; genelde en kolay ve en çok emek isteyen alan
+  const uclar = (x: (typeof core)[number]) => ({ a: (x.a.kisi === 'a' ? x.a : x.b).nokta, b: (x.a.kisi === 'a' ? x.b : x.a).nokta });
+  // "farkli": dengeli sonuçta aynı özellik iki kez anılmasın diye, varsa uçları ayrı olan gösterge öne alınır
+  const cift = (id: MenuId, nitelik: SynNature, farkli?: { a: string; b: string } | null) => { const xs = (id === 'genel' ? core : inMenu(id)).filter((y) => !y.kusaksal && y.nitelik === nitelik).map(uclar); return (farkli ? xs.find((y) => y.a !== farkli.a && y.b !== farkli.b) : undefined) ?? xs[0] ?? null; };
+  const alanOf = (d: Balance) => areaMenus.find(([, mm]) => mm.denge === d)?.[0] ?? null;
+  const sadeOf = (id: MenuId, d: Balance) => { const destek = cift(id, 'destekleyici'); return sadeSinastri(id, d, { a: A, b: B }, romantic, { destek, zor: cift(id, 'zorlayici', d === 'dengeli' ? destek : null), ...(id === 'genel' ? { iyiAlan: alanOf('destek'), zorAlan: alanOf('zor') } : {}) }); };
+
   return {
     surum: { motor: SYNASTRY_READING_VERSION, icerik: lib.version },
     iliski,
     acilar,
     evler,
-    menuler: { genel: genelMenu, ask, duygusal, iletisim, evlilik, karmik },
+    menuler: Object.fromEntries(Object.entries({ genel: genelMenu, ask, duygusal, iletisim, evlilik, karmik }).map(([k, x]) => [k, { ...x, sade: sadeOf(k as MenuId, x.denge), paylasim: sadeSinastriPaylasim(k, x.denge, romantic, k === 'genel' ? { iyiAlan: alanOf('destek'), zorAlan: alanOf('zor') } : {}) }])) as Record<MenuId, SynMenu>,
     ozetler: { acilar: aspectsSummary(core, gBal), evler: housesSummary() },
   };
 }

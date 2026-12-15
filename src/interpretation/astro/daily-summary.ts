@@ -1,5 +1,6 @@
 import type { WeeklySignReading } from '../../astrology/sign-weekly.ts';
 import { aspectValence } from '../consistency.ts';
+import { sadeEv, type Sade } from '../sade/sade.ts';
 import type { AstroLibrary } from '../content/astro.ts';
 import { fitSummary, paragraphs, summaryWriter, type GenelOzet } from './genel-ozet.ts';
 
@@ -133,4 +134,12 @@ export function weeklySummary(lib: AstroLibrary, wk: Pick<WeeklySignReading, 'bu
   const firstOlay = ev[0]?.kaynak;
   const gez = firstOlay?.gezegen && firstOlay.tur !== 'evre' ? NAME[firstOlay.gezegen]! : 'Güneş';
   return w.done([[gunes, ...konum], olay.length ? olay : [w.say('olay-yok')], [w.say('kapanis', { burc: wk.burcAdi, gez })]]);
+}
+
+/** Haftalık burç yorumunun sade sonucu: haftanın en belirgin olayının (yoksa Güneş'in) evinden. */
+export function weeklySade(wk: Pick<WeeklySignReading, 'burc' | 'hafta' | 'konumlar' | 'olaylar'>): Sade | null {
+  const order = ['duruk', 'aci', 'evre', 'gecis'];
+  const ev = order.map((t) => wk.olaylar.find((o) => o.kaynak.tur === t && (o.kaynak.gezegen !== 'moon' || t === 'evre'))).find((o) => !!o)?.kaynak.ev
+    ?? wk.konumlar.find((k) => k.kaynak.gezegen === 'sun')?.kaynak.ev;
+  return sadeEv('Haftanın genelinde', ev, `${wk.burc}|${wk.hafta.baslangic}`);
 }

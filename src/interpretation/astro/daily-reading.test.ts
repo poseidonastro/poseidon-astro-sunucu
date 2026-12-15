@@ -43,6 +43,10 @@ describe('Günlük Astroloji · yorum katmanı ve doğruluk denetimi', () => {
   const allItems = (r: DailyReading) => [...r.kisisel.baskin, ...r.kisisel.uzun, ...r.kisisel.kisa, ...r.kisisel.evler, ...r.kisisel.lunasyon, ...r.ask.maddeler, ...r.ask.arkaPlan, ...r.ask.evler,
     ...r.kariyerPara.kariyer.maddeler, ...r.kariyerPara.kariyer.evler, ...r.kariyerPara.para.maddeler, ...r.kariyerPara.para.evler, ...r.duygusal.maddeler, ...r.duygusal.evler];
 
+  it('her madde cümlesi büyük harfle başlar (K-RA-6)', () => {
+    for (const { key, r } of runs) for (const m of allItems(r)) for (const c of m.metin.split(/(?<=[a-zçğıöşü)]\.)\s+/u)) assert.doesNotMatch(c, /^\p{Ll}/u, `${key}: ${c}`);
+  });
+
   it('§23: en az 30 profil-tarih birleşiminde deterministik denetim bulgusuz (hesaplanmamış transit, ev, saat, orb, dil)', () => {
     assert.ok(runs.length >= 30, `${runs.length}`);
     const problems = runs.flatMap(({ key, p, r }) => checkDaily(p, r).map((x) => `${key} · ${x.kod} @ ${x.yer}: ${x.mesaj}`));

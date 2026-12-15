@@ -32,6 +32,14 @@ export function moonDayRange(chart: Pick<NatalChart, 'timeKnown' | 'utc'>): Moon
   return { bas, son, derece, burclar, burcDegisiyor: burclar.length > 1 };
 }
 
+/** Saat bilinmiyorsa Güneş ve Ay'ın gün içinde burç değiştirip değiştirmediği (saat biliniyorsa null). */
+export function dayIngress(chart: Pick<NatalChart, 'timeKnown' | 'utc'>): { readonly sun: boolean; readonly moon: boolean } | null {
+  const r = moonDayRange(chart);
+  if (!r) return null;
+  const noon = Date.parse(chart.utc), sun = (ms: number) => zodiacOf(bodyPosition(new Date(ms), 'sun').longitude).sign;
+  return { sun: sun(noon - 12 * HOUR) !== sun(noon + 12 * HOUR - 60_000), moon: r.burcDegisiyor };
+}
+
 /** Aralık boyunca eşit aralıklı `n + 1` boylam (uçlar dahil). */
 export function moonSamples(r: MoonDayRange, n = 24): number[] {
   return Array.from({ length: n + 1 }, (_, i) => (r.bas + (r.derece * i) / n) % 360);

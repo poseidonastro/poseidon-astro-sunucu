@@ -7,17 +7,18 @@ import { LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from './legal-contact.ts';
 /**
  * Mesafeli sözleşme ön bilgilendirme formu (Mesafeli Sözleşmeler Yönetmeliği m.5).
  *
- * AVUKAT ONAYLI METİN (01.12.2026): docs/hukuk/onay/on-bilgilendirme-onay-taslagi-2026-12-01.html, 1–9. maddeler
- * (sarı not kutusu, "Görüşünüze göre yapılan değişiklikler", "Avukat kontrolü için…", "Son onayınız için kalan nokta" ve
- * "KARAR" iç metindir, yayımlanmaz). Açık adres ve telefon depoya yazılmaz; sunucu ortamından gelir (legal-contact.ts).
+ * AVUKAT ONAYLI METİN (15.12.2026): docs/hukuk/onay/on-bilgilendirme-onay-taslagi-6-2026-12-15.html, 1–9. maddeler
+ * (ilk sayfadaki açıklama ve sorular iç metindir, yayımlanmaz). Açık adres ve telefon depoya yazılmaz; sunucu ortamından gelir (legal-contact.ts).
  * Metin legal-texts.test.ts'te onaylı HTML ile kelimesi kelimesine karşılaştırılır.
  *
  * Mobil karşılığı: mobile/src/legal/pre-contract.ts (sürüm ve metin ikisinde aynı olmalı; mobil testi bunu denetler).
  * Kullanıcının okuduğu sürüm satın almadan önce "pre_contract" onayı olarak kaydedilir (0034).
  */
-export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-4';
+export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-6';
+/** Önceki sürüm (04.12.2026): 0.1.10 ve öncesi uygulamada gösterilir ve onaylanır; satın alma e-postası onaylanan sürümün metnini taşır. Yalnız 2. maddesi farklıdır. */
+export const PRE_CONTRACT_PREVIOUS = 'on-bilgi-taslak-4';
 /** Sürümün avukat onay tarihi (sayfada sürümle birlikte gösterilir). */
-export const PRE_CONTRACT_DATE = '04.12.2026';
+export const PRE_CONTRACT_DATE = '15.12.2026';
 
 /** Paketler (mağaza ürünleri; backend/src/billing/store-types.ts). Satın alma e-postasındaki paket satırı için. */
 export const PLAN_LABELS: Readonly<Record<string, { readonly title: string; readonly period: string; readonly every: string }>> = {
@@ -32,7 +33,8 @@ export function termsMarkdown(): string {
 }
 
 /** Onaylı formun 1–9. maddeleri; 1. maddedeki adres ve telefon sunucu ortamından. */
-export function preContractSections(contact: LegalContact): LegalSection[] {
+export function preContractSections(contact: LegalContact, version: string = PRE_CONTRACT_VERSION): LegalSection[] {
+  const eski = version === PRE_CONTRACT_PREVIOUS;
   return [
     {
       heading: '1. Satıcı / hizmet sağlayıcı',
@@ -56,16 +58,21 @@ export function preContractSections(contact: LegalContact): LegalSection[] {
           ul: [
             'Doğum haritasında açı tablosu, ileri menüler, ev sistemi seçimi ve ayrıntılı yorum',
             'Transitlerde başka tarihler, geçişler, bütüncül yorum ve 30/90 günlük tam açı takvimi',
-            'Sinastride tüm açılar, ev yerleşimleri, yorum ve kompozit harita',
+            eski ? 'Sinastride tüm açılar, ev yerleşimleri, yorum ve kompozit harita' : 'Sinastride tüm açılar, ev yerleşimleri, yorum, kompozit harita ve Davison haritasının tamamı',
             'Solar return haritası, yıllık yorum ve konum karşılaştırması',
+            ...(eski ? [] : ['Ay Dönüşünün tamamı (öne çıkabilenler, duygularınız, harita, başka dönemler) ve Astrokartografide bütün gezegen hatları, konu filtreleri, ayrıntılı şehir analizi, şehir karşılaştırma, favoriler, şehir önerileri, relokasyon haritası ve PDF raporu']),
             'Progresyonda tüm gezegenler, açılar ve yorum',
+            ...(eski ? [] : [
+              'Kişiye özel haftalık yorumun tamamı (aşk, kariyer ve para, duygusal dünya, öne çıkan günler) ve aylık yorum',
+              'Yıl yorumunun tamamı (aşk, kariyer ve para, duygusal dünya, ay ay yorum, ayrıntılar) ve başka yıllar',
+            ]),
             'Günlük astrolojide Duygusal Dünyam, Bugünün Önemli Etkileri, Günün Zaman Akışı ve başka günler için kişisel yorum',
             "Tarotta 1 kart ve 3 kart dışındaki bütün açılımlar; runede Günün Rune'u ve Günün Enerjisi dışındaki bütün açılımlar",
             'Numerolojinin tüm hesap menüleri ve Numeroloji Rehberi',
             '20 doğum profiline kadar (ücretsiz üyelikte 5)',
           ],
         },
-        { p: "Burçlar, günlük gökyüzü, bugün için günlük kişisel yorum, aşk ve ilişkiler, kariyer ve para yorumu, doğum haritasının temel yerleşimleri ve kısa yorumu, tarotta 1 ve 3 kart açılımları, runede Günün Rune'u ve Günün Enerjisi ücretsizdir." },
+        { p: `Burçlar, günlük gökyüzü, bugün için günlük kişisel yorum, aşk ve ilişkiler, kariyer ve para yorumu, ${eski ? '' : 'bu haftanın ve öne çıkan yılın kısa kişisel sonucu, astroloji dersleri, Ay Dönüşünün ve Davison haritasının kısa sonucu, Astrokartografide Güneş, Ay, Venüs ve Jüpiter hatları, şehir arama ve temel şehir yorumu, '}doğum haritasının temel yerleşimleri ve kısa yorumu, tarotta 1 ve 3 kart açılımları, runede Günün Rune'u ve Günün Enerjisi ücretsizdir.` },
         { p: 'İçerikler kültürel bilgilendirme, kişisel farkındalık ve eğlence amaçlıdır. Geleceği öngörmez, üçüncü kişilerin düşüncelerini tespit etmez; bilimsel değerlendirme veya profesyonel danışmanlık değildir.' },
         { p: '**Teknik gereksinim:** İnternet bağlantısı; Android 10 veya üstü, iOS 16.4 veya üstü. Hizmet, satın alındığı mağaza hesabına bağlıdır; aynı mağaza hesabıyla "Satın almaları geri yükle" düğmesiyle başka cihazda da açılabilir.' },
       ],
@@ -161,6 +168,6 @@ export function preContractSections(contact: LegalContact): LegalSection[] {
 }
 
 /** Düz metin (satın alma sonrası e-posta gövdesi için). */
-export function preContractText(contact: LegalContact): string {
-  return sectionsText(preContractSections(contact));
+export function preContractText(contact: LegalContact, version?: string): string {
+  return sectionsText(preContractSections(contact, version));
 }

@@ -39,12 +39,16 @@ export type TransitText = {
   readonly evTemalari: readonly string[];
 };
 
+/** Bir transitin kısa yorumu (dönem yorumunun ayrıntıları; Transit Analizi kartındaki metinle aynı). */
+export function transitShort(lib: AstroLibrary, t: { readonly transiting: string; readonly natal: string; readonly type: string }): string {
+  const T = lib.transit, c = aspectValence(t.type);
+  return (T.ozel as Record<string, string>)[`${t.transiting}-${t.natal}-${c}`]
+    ?? fill((T.gezegen as Record<string, Record<string, string>>)[t.transiting]![c]!, { hedef: (T.hedef as Record<string, string>)[t.natal] ?? NAME[t.natal] ?? t.natal });
+}
+
 export function transitText(lib: AstroLibrary, natal: NatalChart, t: ActiveTransit): TransitText {
   const T = lib.transit;
-  const cls = aspectValence(t.type);
   const hedef = (T.hedef as Record<string, string>)[t.natal] ?? NAME[t.natal] ?? t.natal;
-  const special = (T.ozel as Record<string, string>)[`${t.transiting}-${t.natal}-${cls}`];
-  const tpl = (T.gezegen as Record<string, Record<string, string>>)[t.transiting]![cls]!;
   const areas = lib.synastry['ev-alani'] as Record<string, string>;
   const body = natal.bodies.find((b) => b.key === t.natal);
   // Hedefin evi motorun hesabından (bağımsız kontrol H1: MC her ev sisteminde 10. evde değildir)
@@ -61,7 +65,7 @@ export function transitText(lib: AstroLibrary, natal: NatalChart, t: ActiveTrans
   if (t.hedefEv && t.hedefEv !== t.transitEv) evTemalari.push(`Natal ${NAME[t.natal]} ${t.hedefEv}. evinizde: ${areas[String(t.hedefEv)]}.`);
   return {
     baslik: `Transit ${NAME[t.transiting]} → Natal ${NAME[t.natal]}`,
-    metin: special ?? fill(tpl, { hedef }),
+    metin: transitShort(lib, t),
     anlam: {
       transit: `Transit ${NAME[t.transiting]}: ${(T.anahtar as Record<string, string>)[t.transiting]}.`,
       hedef: `Natal ${NAME[t.natal]}: ${hedef}.`,

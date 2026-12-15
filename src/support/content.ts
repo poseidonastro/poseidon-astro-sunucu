@@ -85,7 +85,7 @@ export const FAQ_GROUPS: readonly FaqGroup[] = [
     items: [
       { id: 'premium-avantaj', q: 'Premium üyeliğin avantajları nelerdir?', keys: 'özellik ayrıcalık', a: [
         // mobile/src/legal/premium-terms.ts:105-115, pre-contract.ts:56-66
-        'Premium ile şunlar açılır: doğum haritasında açı tablosu, gelişmiş menüler, ev sistemi seçimi ve ayrıntılı yorum; transitlerde diğer tarihler ve 30/90 günlük takvim; sinastrinin tam sürümü ve kompozit harita; Solar Return; İlerletilmiş Haritaların tam sürümü; günlük astrolojide Duygusal Dünyam, önemli etkiler, zaman akışı ve diğer günler; tarotta tüm açılımlar; rune\'da tüm açılımlar; numerolojinin tamamı; PDF raporları ve 20 profil.',
+        'Premium ile şunlar açılır: doğum haritasında açı tablosu, gelişmiş menüler, ev sistemi seçimi ve ayrıntılı yorum; transitlerde diğer tarihler ve 30/90 günlük takvim; sinastrinin tam sürümü, kompozit ve Davison haritaları; Solar Return; İlerletilmiş Haritaların, Ay Dönüşünün ve Astrokartografinin tam sürümü; günlük astrolojide Duygusal Dünyam, önemli etkiler, zaman akışı ve diğer günler; tarotta tüm açılımlar; rune\'da tüm açılımlar; numerolojinin tamamı; PDF raporları ve 20 profil.',
       ] },
       { id: 'ucretsiz-premium-fark', q: 'Ücretsiz ve Premium üyelik arasındaki farklar nelerdir?', keys: 'ücretsiz bedava fark karşılaştırma', a: [
         // premium-terms.ts:117 ALWAYS_FREE
@@ -143,8 +143,8 @@ export const FAQ_GROUPS: readonly FaqGroup[] = [
       { id: 'transit', q: 'Transit analizi nedir?', keys: 'transit güncel gezegen', a: [
         'Transit analizi, bugün ya da seçtiğiniz tarihte gökyüzündeki gezegenlerin doğum haritanızla yaptığı açıları inceler. Profilinize yaşadığınız şehri eklediyseniz ev konumları o şehre göre hesaplanır. Diğer tarihler ve 30/90 günlük takvim Premium\'dadır.',
       ] },
-      { id: 'sinastri', q: 'Sinastri analizi nedir?', keys: 'ilişki uyum karşılaştırma kompozit', a: [
-        'Sinastri, iki kişinin doğum haritalarının karşılaştırılmasıdır ve ilişkideki etkileşim temalarını gösterir. Tam sürüm ve kompozit harita Premium\'dadır. Karşı taraf için kaydettiğiniz profilin, o kişinin onayıyla etkinleşmiş olması gerekir.',
+      { id: 'sinastri', q: 'Sinastri analizi nedir?', keys: 'ilişki uyum karşılaştırma kompozit davison', a: [
+        'Sinastri, iki kişinin doğum haritalarının karşılaştırılmasıdır ve ilişkideki etkileşim temalarını gösterir. Tam sürüm ve kompozit harita Premium\'dadır; Davison haritasının kısa sonucu ücretsizdir. Karşı taraf için kaydettiğiniz profilin, o kişinin onayıyla etkinleşmiş olması gerekir.',
       ] },
       { id: 'solar-return', q: 'Solar Return nedir?', keys: 'güneş dönüşü yıllık', a: [
         'Solar Return, Güneş\'in her yıl doğum anınızdaki konumuna döndüğü an için çıkarılan haritadır ve o yılın öne çıkan temalarını yorumlar. Premium\'dadır.',
@@ -245,7 +245,11 @@ export const FAQ_GROUPS: readonly FaqGroup[] = [
 
 /** Aramada SSS dışında bulunacak kısa yardım konuları (modül kullanımı, sayfa bölümleri). */
 export const HELP_TOPICS: ReadonlyArray<{ readonly title: string; readonly text: string; readonly href: string; readonly group: string }> = [
-  { title: 'Günlük astroloji', text: 'Günlük gökyüzü ve bugünün kişisel yorumu ücretsiz; Duygusal Dünyam, önemli etkiler ve diğer günler Premium.', href: '/modul/gunluk', group: 'Astroloji modülleri' },
+  { title: 'Günlük astroloji', text: 'Günlük gökyüzü, bugünün kişisel yorumu ve bu haftanın kısa sonucu ücretsiz; haftanın tamamı, aylık yorum, Duygusal Dünyam, önemli etkiler ve diğer günler Premium.', href: '/modul/gunluk', group: 'Astroloji modülleri' },
+  { title: 'Yıl yorumu', text: 'Takvim yılının doğum haritanıza göre yorumu (kasım ve aralıkta gelecek yıl). Kısa sonuç, paylaşım ve gökyüzü tarihleri ücretsiz; aşk, kariyer ve duygular, ay ay yorum ve başka yıllar Premium.', href: '/modul/yil', group: 'Astroloji modülleri' },
+  { title: 'Ay Dönüşü', text: 'Ay\'ın doğumdaki yerine döndüğü günden başlayan yaklaşık dört haftalık dönem. Doğum saati gerekir. İçinde bulunduğunuz dönemin kısa sonucu ücretsiz, kalanı Premium.', href: '/modul/ay-donusu', group: 'Astroloji modülleri' },
+  { title: 'Astrokartografi', text: 'Gezegen hatlarınızı gerçek dünya haritasında gösterir: hangi şehirde hangi konu öne çıkabilir? Doğum saati gerekir. Güneş, Ay, Venüs ve Jüpiter hatları ile şehir arama ücretsiz; bütün hatlar, ayrıntılı analiz, karşılaştırma, öneriler, relokasyon haritası ve PDF Premium.', href: '/modul/sehir-haritasi', group: 'Astroloji modülleri' },
+  { title: 'Astroloji dersleri', text: 'Keşfet sekmesindeki Astrolojiyi Öğrenin bölümünde hiç bilmeyenler için on kısa ders var; tamamı ücretsizdir.', href: '/modul/dersler', group: 'Astroloji modülleri' },
   { title: 'Burç yorumları', text: 'Burçlar bölümü herkese ücretsizdir.', href: '/modul/burclar', group: 'Astroloji modülleri' },
   { title: 'Ay takvimi ve gezegen saatleri', text: 'Ay evreleri ve gezegen saatleri Güncel Astroloji bölümündedir.', href: '/modul/ay-takvimi', group: 'Astroloji modülleri' },
   { title: 'Astroloji sözlüğü', text: 'Astroloji terimlerinin açıklamaları.', href: '/modul/sozluk', group: 'Astroloji modülleri' },

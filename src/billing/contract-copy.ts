@@ -4,7 +4,7 @@ import type { EmailSender, NoticeEmail } from '../auth/email-sender.ts';
 import type { Db } from '../db/types.ts';
 import { currentConsents, type ConsentState } from '../privacy/consents.ts';
 import { DEV_LEGAL_CONTACT, type LegalContact } from '../privacy/legal-contact.ts';
-import { PLAN_LABELS, PRE_CONTRACT_VERSION, preContractSections, preContractText, termsMarkdown } from '../privacy/pre-contract.ts';
+import { PLAN_LABELS, PRE_CONTRACT_PREVIOUS, PRE_CONTRACT_VERSION, preContractSections, preContractText, termsMarkdown } from '../privacy/pre-contract.ts';
 import { sectionsHtml } from '../web/legal-blocks.ts';
 import { TERMS_VERSION } from '../privacy/terms.ts';
 import { escapeHtml, publishedTermsLines } from '../web/terms-page.ts';
@@ -61,7 +61,10 @@ export type ContractCopyInput = {
  * sunucu ortamından). Düz metin ve HTML aynı bloklardan üretilir.
  */
 export function contractCopyEmail(input: ContractCopyInput, contact: LegalContact = DEV_LEGAL_CONTACT, terms: string = termsPlainText()): NoticeEmail {
-  const preContract = preContractText(contact);
+  // Kullanıcının onayladığı sürümün metni gönderilir (eski uygulama sürümü önceki formu gösterir)
+  const onay = input.consents.find((x) => x.kind === 'pre_contract');
+  const surum = onay?.granted && onay.documentVersion === PRE_CONTRACT_PREVIOUS ? PRE_CONTRACT_PREVIOUS : PRE_CONTRACT_VERSION;
+  const preContract = preContractText(contact, surum);
   const plan = PLAN_LABELS[input.product];
   const accepted = (['terms_of_use', 'pre_contract', 'premium_terms'] as const).map((kind) => {
     const c = input.consents.find((x) => x.kind === kind);
@@ -91,7 +94,7 @@ export function contractCopyEmail(input: ContractCopyInput, contact: LegalContac
     ...intro,
     '',
     '────────',
-    `MESAFELİ SÖZLEŞME ÖN BİLGİLENDİRME FORMU (sürüm ${PRE_CONTRACT_VERSION})`,
+    `MESAFELİ SÖZLEŞME ÖN BİLGİLENDİRME FORMU (sürüm ${surum})`,
     '',
     preContract,
     '',
@@ -110,8 +113,8 @@ export function contractCopyEmail(input: ContractCopyInput, contact: LegalContac
   const html =
     '<!doctype html><html lang="tr"><body style="font-family:Arial,sans-serif;color:#0b1b3a;line-height:1.5">' +
     para(intro.join('\n')) +
-    `<h2 style="font-size:16px">Mesafeli Sözleşme Ön Bilgilendirme Formu</h2><p>Sürüm: ${escapeHtml(PRE_CONTRACT_VERSION)}</p>` +
-    sectionsHtml(preContractSections(contact)).replace(/<table>/g, '<table border="1" cellpadding="4" style="border-collapse:collapse">') +
+    `<h2 style="font-size:16px">Mesafeli Sözleşme Ön Bilgilendirme Formu</h2><p>Sürüm: ${escapeHtml(surum)}</p>` +
+    sectionsHtml(preContractSections(contact, surum)).replace(/<table>/g, '<table border="1" cellpadding="4" style="border-collapse:collapse">') +
     '<h2 style="font-size:16px">Kullanım Koşulları ve Abonelik Sözleşmesi</h2>' +
     para(terms) +
     '<p>Poseidon Astro</p></body></html>';

@@ -220,6 +220,111 @@ describe('Premium ayrımı (K24-A)', () => {
     assert.ok(note === null || /^Genel burç yorumları burcunuzun dönemsel temalarını ele alır/.test(note));
   });
 
+  it('K-012-1: dönem yorumu; ücretsizde yalnız bu haftanın kısa sonucu, başka hafta ve ay 403; Premium tam', async () => {
+    const free = (await get(`/v1/profiles/${me}/donem?tur=hafta`)).json();
+    assert.deepEqual([free.baslangic, free.bitis, free.simdiki, free.bugun], ['2026-11-16', '2026-11-22', true, '2026-11-21']);
+    assert.ok(free.sade.sonuc && free.sade.ornek);
+    assert.deepEqual(free.kilitli, ['alanlar', 'gunler', 'ayrinti']);
+    for (const k of ['alanlar', 'gunler', 'ayrinti', 'suren', 'haftalar']) assert.equal(free[k], undefined, `Premium sızıntısı: ${k}`);
+    assert.equal((await get(`/v1/profiles/${me}/donem?tur=hafta&date=2026-11-18`)).statusCode, 200, 'aynı hafta');
+    for (const q of ['tur=hafta&date=2026-11-23', 'tur=ay']) {
+      const r = await get(`/v1/profiles/${me}/donem?${q}`);
+      assert.equal(r.statusCode, 403); assert.equal(r.json().error, 'PREMIUM_REQUIRED');
+    }
+    for (const q of ['', 'tur=asir', 'tur=ay&x=1']) assert.equal((await get(`/v1/profiles/${me}/donem?${q}`)).statusCode, 400, q);
+    assert.equal((await get(`/v1/profiles/${me}/donem?tur=ay&date=3500-01-01`)).statusCode, 422, 'aralık dışı yıl');
+    await grantManual(db, userId, 30, NOW);
+    try {
+      const w = (await get(`/v1/profiles/${me}/donem?tur=hafta&date=2026-11-23`)).json();
+      assert.deepEqual(w.kilitli, []); assert.equal(w.simdiki, false); assert.ok(w.alanlar.ask && Array.isArray(w.gunler) && Array.isArray(w.ayrinti));
+      const m = (await get(`/v1/profiles/${me}/donem?tur=ay`)).json();
+      assert.deepEqual([m.baslangic, m.bitis], ['2026-11-01', '2026-11-30']); assert.ok(m.haftalar.length >= 4);
+    } finally {
+      await revokeManual(db, userId, NOW);
+    }
+  });
+
+  it('K-RA-7: yıl yorumu; ücretsizde öne çıkan yılın kısa sonucu ve gökyüzü tarihleri, kalanı ve başka yıl Premium', async () => {
+    const f = (await get(`/v1/profiles/${me}/donem?tur=yil`)).json();
+    assert.deepEqual([f.yil, f.baslangic, f.bitis, f.simdiki], [2027, '2027-01-01', '2027-12-31', false]);
+    assert.ok(f.sade.sonuc && f.sade.ornek && f.gokyuzu.length >= 4);
+    assert.deepEqual(f.kilitli, ['alanlar', 'aylar', 'ayrinti']);
+    for (const k of ['alanlar', 'aylar', 'ayrinti']) assert.equal(f[k], undefined, `Premium sızıntısı: ${k}`);
+    const r = await get(`/v1/profiles/${me}/donem?tur=yil&date=2026-01-01`);
+    assert.equal(r.statusCode, 403); assert.equal(r.json().error, 'PREMIUM_REQUIRED');
+    await grantManual(db, userId, 30, NOW);
+    try {
+      const y = (await get(`/v1/profiles/${me}/donem?tur=yil&date=2026-01-01`)).json();
+      assert.deepEqual([y.yil, y.simdiki, y.aylar.length, y.kilitli.length], [2026, true, 12, 0]);
+      assert.ok(y.alanlar.ask.metin && Array.isArray(y.ayrinti));
+    } finally {
+      await revokeManual(db, userId, NOW);
+    }
+  });
+
+  it('K-456: Ay dönüşü, Davison ve şehir haritası; ücretsizde yalnız kısa sonuç, kalanı Premium; saatsiz profilde 422', async () => {
+    const ay = `/v1/profiles/${me}/ay-donusu`, sehir = `/v1/profiles/${me}/sehir-haritasi`, dav = `/v1/davison?a=${me}&b=${partner}`;
+    const anahtar = async (u: string) => Object.keys((await get(u)).json()).sort();
+    const f = (await get(ay)).json();
+    assert.ok(f.baslangic <= '2026-11-21' && '2026-11-21' < f.sonraki && f.simdiki && f.sade.sonuc && f.sade.ornek);
+    assert.deepEqual(await anahtar(ay), ['baslangic', 'kilitli', 'saatYaklasik', 'sade', 'simdiki', 'sonraki', 'surum']);
+    assert.deepEqual(await anahtar(dav), ['kilitli', 'not', 'saatBiliniyor', 'sade']);
+    assert.deepEqual(await anahtar(sehir), ['dogum', 'etkiKm', 'kilitli', 'saatYaklasik', 'surum']);
+    for (const u of [`${ay}?date=${f.sonraki}`, `${sehir}?latitude=52.5&longitude=13.4`]) assert.equal((await get(u)).statusCode, 403, u);
+    for (const u of [`${ay}?date=x`, `${sehir}?latitude=52.5`, `${sehir}?latitude=95&longitude=1`, '/v1/davison']) assert.equal((await get(u)).statusCode, 400, u);
+    assert.equal((await get(`/v1/davison?a=${me}&b=${me}`)).statusCode, 422);
+    await grantManual(db, userId, 30, NOW);
+    try {
+      const n = (await get(`${ay}?date=${f.sonraki}`)).json();
+      assert.equal(n.baslangic, f.sonraki); assert.equal(n.simdiki, false); assert.ok(n.harita.houses && Array.isArray(n.gezegenler) && Array.isArray(n.duygular)); assert.deepEqual(n.kilitli, []);
+      const d = (await get(dav)).json();
+      assert.ok(d.harita.houses); assert.equal(d.bolumler.length, 3); assert.deepEqual(d.sade, (await get(dav)).json().sade);
+      const s = (await get(sehir)).json();
+      assert.equal(s.cizgiler.length, 10); assert.equal(s.sehirler.length, 10); assert.equal(s.ikamet, null);
+      assert.ok((await get(`${sehir}?latitude=52.5&longitude=13.4`)).json().sehir.sade.sonuc);
+      const saatsiz = (await post('/v1/profiles', { subject: 'other', declarationVersion: 'v1', label: 'Saatsiz', birthDate: '04.04.1991', birthTimeAccuracy: 'unknown', ...ISTANBUL })).json().id;
+      await approveRelatedProfiles(db);
+      for (const m of ['ay-donusu', 'sehir-haritasi']) { const r = await get(`/v1/profiles/${saatsiz}/${m}`); assert.equal(r.statusCode, 422); assert.equal(r.json().error, 'BIRTH_TIME_REQUIRED'); }
+      const eksik = (await get(`/v1/davison?a=${me}&b=${saatsiz}`)).json();
+      assert.equal(eksik.saatBiliniyor, false); assert.match(eksik.not, /doğum saati/); assert.deepEqual(eksik.bolumler, []);
+      assert.equal(d.not, null);
+      assert.equal(typeof (await get(`/v1/profiles/${saatsiz}/chart`)).json().gunIciBurcDegisimi.moon, 'boolean');
+      assert.equal((await get(`/v1/profiles/${me}/chart`)).json().gunIciBurcDegisimi, null);
+      assert.equal((await app.inject({ method: 'DELETE', url: `/v1/profiles/${saatsiz}`, headers: { authorization: `Bearer ${token}` } })).statusCode, 204);
+    } finally {
+      await revokeManual(db, userId, NOW);
+    }
+  });
+
+  it('K-AK: astrokartografi; ücretsizde yalnız dört gezegenin verisi, Premium 10; şehir sorgusu kabul edilmez; saatsiz 422', async () => {
+    const yol = `/v1/profiles/${me}/astrokartografi`, f = (await get(yol)).json();
+    assert.deepEqual(f.hatlar.map((h: { gezegen: string }) => h.gezegen), ['sun', 'moon', 'venus', 'jupiter']);
+    assert.deepEqual(Object.keys(f.metinler.gezegen), ['sun', 'moon', 'venus', 'jupiter']); assert.equal(f.kilitli.length, 6);
+    assert.deepEqual(Object.keys(f.metinler.hat.sun.mc), ['genel']); assert.equal(f.metinler.alan, undefined); assert.equal(f.metinler.denge, undefined);
+    assert.equal((await post(`/v1/profiles/${me}/relokasyon`, { latitude: 52.52, longitude: 13.4 })).statusCode, 403);
+    assert.equal((await get(`${yol}?latitude=52.5&longitude=13.4`)).statusCode, 400);
+    await grantManual(db, userId, 30, NOW);
+    try {
+      const p = (await get(yol)).json();
+      assert.equal(p.hatlar.length, 10); assert.deepEqual(p.kilitli, []); assert.equal(p.saatYaklasik, false);
+      assert.deepEqual(p.hatlar.find((h: { gezegen: string }) => h.gezegen === 'sun'), f.hatlar[0]);
+      assert.deepEqual(Object.keys(p.metinler.hat.mars.dsc), ['genel', 'destek', 'dikkat']); assert.equal(Object.keys(p.metinler.alan).length, 6);
+      // Relokasyon: an aynı; doğum yerinde harita değişmez, başka yerde gezegen konumları aynı kalır, Yükselen değişir
+      const natal = (await get(`/v1/profiles/${me}/chart`)).json(), ayni = (await post(`/v1/profiles/${me}/relokasyon`, { latitude: ISTANBUL.latitude, longitude: ISTANBUL.longitude })).json(), ny = (await post(`/v1/profiles/${me}/relokasyon`, { latitude: 40.71, longitude: -74.01 })).json();
+      assert.equal(ayni.harita.angles.ascendant.longitude, ayni.yukselen.dogum.longitude); assert.ok(ayni.ayni);
+      assert.equal(ny.utc, natal.utc ?? ny.utc); assert.equal(ny.harita.bodies[0].longitude, ayni.harita.bodies[0].longitude);
+      assert.notEqual(Math.round(ny.yukselen.yeni.longitude), Math.round(ny.yukselen.dogum.longitude)); assert.ok(ny.gezegenler.some((x: { metin: string | null }) => x.metin));
+      assert.equal((await post(`/v1/profiles/${me}/relokasyon`, { latitude: 120, longitude: 0 })).statusCode, 400);
+      const saatsiz = (await post('/v1/profiles', { subject: 'other', declarationVersion: 'v1', label: 'Saatsiz', birthDate: '04.04.1991', birthTimeAccuracy: 'unknown', ...ISTANBUL })).json().id;
+      await approveRelatedProfiles(db);
+      const r = await get(`/v1/profiles/${saatsiz}/astrokartografi`);
+      assert.equal(r.statusCode, 422); assert.equal(r.json().error, 'BIRTH_TIME_REQUIRED');
+      assert.equal((await app.inject({ method: 'DELETE', url: `/v1/profiles/${saatsiz}`, headers: { authorization: `Bearer ${token}` } })).statusCode, 204);
+    } finally {
+      await revokeManual(db, userId, NOW);
+    }
+  });
+
   it('K38/K110: günlük kişisel yorum; ücretsizde bugün özet + kişisel, aşk, kariyer-para; başka gün 403; Premium tam; gökyüzü olaylarında açıklama', async () => {
     const free = (await get(`/v1/profiles/${me}/gunluk`)).json();
     assert.equal(free.tarih, '2026-11-21');

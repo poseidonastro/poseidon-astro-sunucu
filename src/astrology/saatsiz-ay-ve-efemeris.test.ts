@@ -13,7 +13,7 @@ import { validateProfile } from '../profiles/validation.ts';
 import { lillyDignity } from './dignities.ts';
 import { EPHEMERIS_END, EPHEMERIS_START, queryOutOfRange } from './ephemeris-range.ts';
 import { formations, natalFormations } from './formations.ts';
-import { moonDayRange } from './moon-range.ts';
+import { dayIngress, moonDayRange } from './moon-range.ts';
 import { computeNatal, type NatalChart } from './natal.ts';
 import { elementsAndModalities, planetStrengths } from './natal-details.ts';
 import { zodiacOf } from './zodiac.ts';
@@ -53,6 +53,15 @@ describe('Bulgu 17: saatsiz haritada Ay aralığı, element puanı, öz asalet, 
     assert.equal(r.burclar.length, 2);
     assert.deepEqual(r.burclar, [zodiacOf(a).sign, zodiacOf(z).sign]);
     assert.equal(moonDayRange(chart(days.degisen, '12:00')), null, 'saatli haritada aralık yok');
+  });
+
+  it('dayIngress: Ay ve Güneş gün içinde burç değiştiriyor mu; saatli haritada null', () => {
+    assert.equal(dayIngress(chart(days.degisen, null))!.moon, true);
+    assert.equal(dayIngress(chart(days.sabit, null))!.moon, false);
+    // 2000: Güneş 20 Mart'ta Koç'a geçti, 10 Mart'ta burç değiştirmedi
+    assert.equal(dayIngress(chart('2000-03-20', null))!.sun, true);
+    assert.equal(dayIngress(chart('2000-03-10', null))!.sun, false);
+    assert.equal(dayIngress(chart(days.degisen, '12:00')), null);
   });
 
   it('element/nitelik: Ay burç değiştiriyorsa puanlamaya katılmaz (toplam 8), değiştirmiyorsa katılır (11); yorum vurgusu aynı kural', () => {

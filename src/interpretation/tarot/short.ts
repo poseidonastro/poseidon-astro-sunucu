@@ -107,7 +107,7 @@ const A: Record<Exclude<Mode, 'zaman' | 'zihin'>, Record<Tone, readonly [readonl
       'Kartlar {topic} konusunda şu sıralar temkinli olmayı öneriyor; öne çıkan zorluk {n} ile gelen {nk}.',
       '{Topic} konusunda kartların ilk söylediği, {n} ile gelen {nk} temasının şu an ağır bastığı.',
       '{N} ile gelen {nk}, {topic} konusunda okumanın en ağır teması olarak öne çıkıyor.',
-      'Açılım {topic} açısından zorlayıcı bir eşiği gösteriyor; bu eşiğin adı {n} ile gelen {nk}.',
+      'Açılım {topic} açısından zorlayıcı bir eşiği gösteriyor; burada en çok {n} ile gelen {nk} öne çıkıyor.',
     ], [], [
       '{P} ile gelen {pk} ise bu dönemde tutunabileceğiniz yanı gösteriyor.',
       'Bu tabloda size güç verebilecek taraf, {p} ile gelen {pk}.',

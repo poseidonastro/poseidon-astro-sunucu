@@ -67,7 +67,9 @@ const hardening = {
   corsOrigins: splitList(config.CORS_ORIGINS),
   legalContact,
 };
-app = buildApp(auth ? { config, auth, stores, ...hardening, appUpdate: { minAndroid: config.MIN_APP_BUILD_ANDROID, minIos: config.MIN_APP_BUILD_IOS, iosStoreUrl: config.IOS_APP_STORE_URL } } : { config, ...hardening });
+app = buildApp(auth ? { config, auth, stores, ...hardening, appUpdate: { minAndroid: config.MIN_APP_BUILD_ANDROID, minIos: config.MIN_APP_BUILD_IOS, iosStoreUrl: config.IOS_APP_STORE_URL,
+  latestAndroid: { build: config.LATEST_APP_BUILD_ANDROID, note: config.LATEST_APP_NOTE_ANDROID },
+  latestIos: { build: config.LATEST_APP_BUILD_IOS, note: config.LATEST_APP_NOTE_IOS } } } : { config, ...hardening });
 app.log.info({ swissEphemeris: ephemerisVersion() }, 'efemeris hazır');
 if (!auth) app.log.warn('Veritabanı veya AUTH_SECRET yok: giriş uç noktaları kapalı.');
 if (!stores.apple || !stores.google) app.log.warn({ apple: !!stores.apple, google: !!stores.google }, 'Mağaza doğrulaması eksik yapılandırıldı: ilgili satın alma uç noktaları 503 döner.');

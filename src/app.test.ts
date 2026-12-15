@@ -26,7 +26,7 @@ describe('API', () => {
   it('GET /v1/config yalnız güncelleme bilgisini döner', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/config' });
     assert.equal(res.statusCode, 200);
-    assert.deepEqual(res.json(), { guncelleme: { enAzSurum: { android: 0, ios: 0 }, magaza: { ios: null } } });
+    assert.deepEqual(res.json(), { guncelleme: { enAzSurum: { android: 0, ios: 0 }, magaza: { ios: null }, sonSurum: { android: { yapi: 0, metin: null }, ios: { yapi: 0, metin: null } } } });
   });
 
   it('bilinmeyen adres Türkçe 404 döner', async () => {

@@ -102,6 +102,14 @@ const EnvSchema = z.object({
    */
   MIN_APP_BUILD_ANDROID: z.coerce.number().int().min(0).default(0),
   MIN_APP_BUILD_IOS: z.coerce.number().int().min(0).default(0),
+  /**
+   * Kapatılabilen "Yeni sürüm hazır" uyarısı (16.12.2026): mağazada YAYINDA olan son yapı numarası ve kısa yenilik metni.
+   * 0 = kapalı. Platformlar ayrı açılır; sürüm o mağazada gerçekten yayına girmeden yazılmaz.
+   */
+  LATEST_APP_BUILD_ANDROID: z.coerce.number().int().min(0).default(0),
+  LATEST_APP_BUILD_IOS: z.coerce.number().int().min(0).default(0),
+  LATEST_APP_NOTE_ANDROID: z.string().trim().max(200).optional().transform((v) => v || undefined),
+  LATEST_APP_NOTE_IOS: z.string().trim().max(200).optional().transform((v) => v || undefined),
   /** App Store sayfası (uygulama yayımlanınca, ör. https://apps.apple.com/app/id123). Yoksa iOS güncelleme ekranında bağlantı olmaz. */
   IOS_APP_STORE_URL: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
   /**

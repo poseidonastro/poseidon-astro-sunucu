@@ -29,6 +29,8 @@ import { DEFAULT_RATE_LIMIT, RATE_LIMITED_MESSAGE, registerSecurity, type RateLi
 export const SERVICE_NAME = 'poseidon-astro-api';
 export const API_VERSION = '0.1.0';
 
+type AppLatest = { readonly build: number; readonly note?: string | undefined };
+
 export type BuildAppOptions = {
   readonly config: Pick<AppConfig, 'LOG_LEVEL' | 'APP_TIME_ZONE'>;
   /** Verilirse giriş ve oturum uç noktaları etkinleşir (veritabanı gerekir). */
@@ -36,7 +38,9 @@ export type BuildAppOptions = {
   /** Mağaza doğrulama istemcileri (K26-A). Verilmezse satın alma uç noktaları 503 döner. */
   readonly stores?: StoreClients;
   /** Zorunlu güncelleme: desteklenen en düşük yapı numaraları (0 = kapalı) ve iOS mağaza bağlantısı. Verilmezse kapalı. */
-  readonly appUpdate?: { readonly minAndroid: number; readonly minIos: number; readonly iosStoreUrl?: string | undefined };
+  readonly appUpdate?: { readonly minAndroid: number; readonly minIos: number; readonly iosStoreUrl?: string | undefined;
+    /** Kapatılabilen uyarı: mağazada yayında olan son yapı (0 = kapalı) ve yenilik metni. */
+    readonly latestAndroid?: AppLatest; readonly latestIos?: AppLatest };
   /** IP başına istek sınırı. Varsayılan açık; false yalnızca testlerde kullanılır. */
   readonly rateLimit?: RateLimitOptions | false;
   /** Ters vekil (load balancer) arkasında gerçek istemci IP'si için güvenilen vekil sayısı. 0 = doğrudan bağlantı. */
@@ -100,13 +104,15 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
   }));
 
   const update = options.appUpdate;
+  const latest = (l?: AppLatest) => ({ yapi: l?.build ?? 0, metin: l?.build ? l.note ?? null : null });
   const guncelleme = {
     enAzSurum: { android: update?.minAndroid ?? 0, ios: update?.minIos ?? 0 },
     magaza: { ios: update?.iosStoreUrl ?? null },
+    sonSurum: { android: latest(update?.latestAndroid), ios: latest(update?.latestIos) },
   };
   /**
    * Genel istemci yapılandırması (oturumsuz): uygulama zorunlu güncelleme sınırını (enAzSurum: yapı numarası; 0 = kapalı)
-   * buradan okur.
+   * ve kapatılabilen yeni sürüm uyarısını (sonSurum; 0 = kapalı) buradan okur. Yayındaki sürümler sonSurum'u yok sayar.
    */
   app.get('/v1/config', async (_request, reply) => {
     void reply.header('cache-control', 'public, max-age=300');

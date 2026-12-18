@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { premiumPromoUntil } from '../billing/entitlements.ts';
+import { liveUsers } from './live.ts';
 
 /**
  * Yönetim paneli özeti (kullanıcı talebi 04.12.2026): iOS / Google Play kullanıcı sayıları, Premium satın alan ve almayan sayısı.
@@ -20,6 +21,8 @@ export type AdminSummary = {
     readonly son7GunYeni: number;
     /** Bugün (İstanbul saatiyle) uygulamayı ya da siteyi kullanan kişi. */
     readonly bugunAktif: number;
+    /** Son 5 dakikada uygulamayı ya da siteyi kullanan kişi (bellekten; yalnız sayı). */
+    readonly suAnAktif: number;
     readonly son7GunAktif: number;
     readonly son30GunAktif: number;
     readonly silinen: number;
@@ -153,13 +156,14 @@ export async function buildSummary(deps: Pick<AuthDeps, 'db'>, now: Date): Promi
     [now],
   );
   const [r] = await q<{ c: unknown }>('select count(*) as c from refund_requests');
+  const [c] = await q<{ c: unknown }>('select count(*) as c from users where deleted_at is null and id = any($1::bigint[])', [liveUsers(now).map((x) => x.userId)]);
   const promo = premiumPromoUntil();
 
   return {
     olusturma: now.toISOString(),
     kullanicilar: {
       toplam: n(u?.toplam), kayitPlatformu: byPlatform(kayit), sonPlatform: byPlatform(son),
-      bugunYeni: n(u?.bugun), son7GunYeni: n(u?.yeni7), bugunAktif: n(u?.aktifBugun), son7GunAktif: n(u?.aktif7), son30GunAktif: n(u?.aktif30), silinen: n(u?.silinen),
+      bugunYeni: n(u?.bugun), son7GunYeni: n(u?.yeni7), bugunAktif: n(u?.aktifBugun), suAnAktif: n(c?.c), son7GunAktif: n(u?.aktif7), son30GunAktif: n(u?.aktif30), silinen: n(u?.silinen),
       gunluk: [...gunMap.values()],
     },
     premium: {

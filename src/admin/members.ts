@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import type { Db } from '../db/types.ts';
 import { proofEmailHash } from '../privacy/deletion-proof.ts';
+import { LIVE_WINDOW_MS, liveUsers } from './live.ts';
 
 /**
  * Yönetim paneli üye listesi (kullanıcı isteği 06.12.2026, docs/talimatlar/yonetim-uye-listesi.md). Uygulama sahibi üyelerin
@@ -201,6 +202,24 @@ export async function membersCsv(db: Db, f: FilterT, now: Date): Promise<{ csv: 
   return { csv: `﻿${[head.join(','), ...lines].join('\r\n')}\r\n`, adet: rows.length };
 }
 
+export type LiveRow = {
+  readonly eposta: string; readonly gizli: boolean; readonly platform: 'ios' | 'android' | 'web' | null; readonly sonIstek: string;
+  /** Paneli açan yöneticinin kendisi. */
+  readonly siz: boolean;
+};
+
+/** Şu an aktif üyeler (son 5 dakika), en son istek yapan önce. */
+export async function liveMembers(db: Db, adminId: string, now: Date): Promise<LiveRow[]> {
+  const live = liveUsers(now);
+  if (!live.length) return [];
+  const emails = new Map((await db.query<{ id: string; email: string }>(
+    'select id::text as id, email from users where deleted_at is null and id = any($1::bigint[])', [live.map((x) => x.userId)])).rows.map((r) => [r.id, r.email]));
+  return live.flatMap((x) => {
+    const eposta = emails.get(x.userId);
+    return eposta ? [{ eposta, gizli: /@privaterelay\.appleid\.com$/i.test(eposta), platform: x.platform, sonIstek: new Date(x.at).toISOString(), siz: x.userId === adminId }] : [];
+  });
+}
+
 type Action = 'uye-ozet' | 'uye-liste' | 'uye-ara' | 'uye-kontrol' | 'uye-csv' | 'silinen-ozet';
 async function audit(db: Db, adminId: string, action: Action, filter: Record<string, unknown>, count: number | null, now: Date): Promise<void> {
   await db.query('insert into admin_audit_log (admin_user_id, action, filter, result_count, created_at) values ($1, $2, $3::jsonb, $4, $5)',
@@ -244,6 +263,22 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AuthDeps): void
     const out = await listMembers(deps.db, f, sayfa, now);
     await audit(deps.db, user.userId, f.q ? 'uye-ara' : 'uye-liste', { ...filterLog(f), sayfa }, out.uyeler.length, now);
     return { ...out, sayfa, sayfaBoyu: PAGE_SIZE };
+  });
+
+  // Panel bu listeyi kendiliğinden yeniler: görünen kişiler değişince ya da 10 dakikada bir günlüğe yazılır (her yenilemede değil)
+  const lastLiveAudit = new Map<string, { at: number; key: string }>();
+  app.get('/v1/yonetim/canli', async (request, reply) => {
+    const user = await gate(request, reply);
+    if (!user) return reply;
+    const now = deps.now();
+    const uyeler = await liveMembers(deps.db, user.userId, now);
+    const key = uyeler.map((x) => x.eposta).sort().join(',');
+    const prev = lastLiveAudit.get(user.userId);
+    if (!prev || prev.key !== key || now.getTime() - prev.at >= 600_000) {
+      lastLiveAudit.set(user.userId, { at: now.getTime(), key });
+      await audit(deps.db, user.userId, 'uye-liste', { canli: true }, uyeler.length, now);
+    }
+    return { olusturma: now.toISOString(), pencereDakika: LIVE_WINDOW_MS / 60_000, uyeler };
   });
 
   app.post('/v1/yonetim/uyeler/kontrol', async (request, reply) => {

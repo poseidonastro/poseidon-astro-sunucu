@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
 import { buildApp } from '../app.ts';
+import { _resetLive } from './live.ts';
 import { _resetPlatformCache } from '../auth/platform.ts';
 import { InvalidIdTokenError } from '../auth/oidc.ts';
 import { createTestDb } from '../db/testing.ts';
@@ -40,6 +41,7 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
   beforeEach(async () => {
     sent.length = 0;
     _resetPlatformCache();
+    _resetLive();
     clock = new Date('2026-12-05T21:30:00Z');
     await db.exec('delete from admin_audit_log; delete from deletion_log; delete from entitlements; delete from auth_identities; delete from users; delete from email_login_codes; delete from email_login_events; delete from email_login_locks;');
   });
@@ -74,6 +76,30 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
     );
     return { admin, other };
   }
+
+  it('şu an aktif: son 5 dakikada istek yapanlar görünür, süresi geçen ve silinen düşer; yetki ve günlük kuralları geçerli', async () => {
+    const { admin, other } = await seed();
+    const url = '/v1/yonetim/canli';
+    assert.equal((await req('GET', url)).statusCode, 401);
+    assert.equal((await req('GET', url, other)).statusCode, 404);
+    assert.equal((await req('GET', url, admin, '192.0.2.55')).statusCode, 403);
+    _resetLive();
+    await app.inject({ method: 'GET', url: '/v1/me', headers: { authorization: `Bearer ${other}`, 'x-poseidon-platform': 'android' } });
+    clock = new Date(clock.getTime() + 60_000);
+    const first = (await req('GET', url, admin)).json();
+    assert.deepEqual(first.uyeler.map((x: { eposta: string; platform: string | null; siz: boolean }) => [x.eposta, x.platform, x.siz]),
+      [['yonetici@example.com', null, true], ['uye@example.com', 'android', false]]);
+    assert.equal((await req('GET', '/v1/yonetim/ozet', admin)).json().kullanicilar.suAnAktif, 2);
+    await req('GET', url, admin);
+    assert.deepEqual((await audits()).map((a) => [a.action, a.filter, a.result_count]), [['uye-liste', { canli: true }, 2]]); // yenileme ayrıca yazılmaz
+    clock = new Date(clock.getTime() + 5 * 60_000); // üyenin son isteği 6 dk önce
+    assert.deepEqual((await req('GET', url, admin)).json().uyeler.map((x: { eposta: string }) => x.eposta), ['yonetici@example.com']);
+    assert.equal((await audits()).length, 2); // liste değişti
+    await app.inject({ method: 'GET', url: '/v1/me', headers: { authorization: `Bearer ${other}` } });
+    await deleteAccount(db, await uid('uye@example.com'), clock, SECRET);
+    assert.equal((await req('GET', url, admin)).json().uyeler.length, 1);
+    assert.equal((await req('GET', '/v1/yonetim/ozet', admin)).json().kullanicilar.suAnAktif, 1);
+  });
 
   it('erişim: oturumsuz 401, yönetici olmayan 404, izinli olmayan IP 403; hiçbiri günlüğe yazılmaz', async () => {
     const { admin, other } = await seed();

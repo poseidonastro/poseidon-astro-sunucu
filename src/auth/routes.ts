@@ -14,6 +14,7 @@ import { createSession, resolveSession, revokeAllSessions, revokeSession, type S
 import { findExistingUserByEmail, findOrCreateUser, type UserRef } from './users.ts';
 import { normalizeEmail } from './crypto.ts';
 import type { ReviewLogin } from './review-login.ts';
+import { touchLive } from '../admin/live.ts';
 import { clientPlatform, recordLastPlatform, WEB_SIGNUP_MESSAGE } from './platform.ts';
 
 export type AuthDeps = {
@@ -108,7 +109,9 @@ export async function requireUser(deps: AuthDeps, request: FastifyRequest, reply
   }
   requestUsers.set(request, user);
   // Yönetim panelindeki platform sayımları için son kullanılan platform (saatte en çok bir yazma)
-  await recordLastPlatform(deps.db, user.userId, clientPlatform(request, deps.webOrigins ?? []), deps.now());
+  const platform = clientPlatform(request, deps.webOrigins ?? []);
+  touchLive(user.userId, platform, deps.now()); // yönetim paneli "Şu an aktif" (yalnız bellekte)
+  await recordLastPlatform(deps.db, user.userId, platform, deps.now());
   return user;
 }
 

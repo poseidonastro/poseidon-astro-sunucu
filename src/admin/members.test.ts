@@ -132,7 +132,7 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
     assert.equal(o.son7Gun, 2);
     assert.equal(o.son30Gun, 2);
     assert.equal(o.toplam, 4);
-    assert.deepEqual(o.bugunUyeler, [{ eposta: 'uye@example.com', kayit: '2026-12-05T21:10:00.000Z', kanal: 'android', giris: ['e-posta'], premium: true, gizli: false }]);
+    assert.deepEqual(o.bugunUyeler, [{ eposta: 'uye@example.com', kayit: '2026-12-05T21:10:00.000Z', kanal: 'android', giris: ['e-posta'], premium: true, paket: { urun: 'premium-aylik', deneme: false }, gizli: false }]);
     const a = await audits();
     assert.equal(a.length, 1);
     assert.equal(a[0]!.action, 'uye-ozet');
@@ -147,7 +147,7 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
     assert.equal(p1.toplam, 56);
     assert.equal(p1.uyeler.length, 50);
     assert.equal(p1.uyeler[0].eposta, 'uye@example.com');
-    assert.deepEqual(p1.uyeler[1], { eposta: 'gizli123@privaterelay.appleid.com', kayit: '2026-12-05T20:50:00.000Z', kanal: 'ios', giris: ['apple'], premium: false, gizli: true });
+    assert.deepEqual(p1.uyeler[1], { eposta: 'gizli123@privaterelay.appleid.com', kayit: '2026-12-05T20:50:00.000Z', kanal: 'ios', giris: ['apple'], premium: false, paket: null, gizli: true });
     const p2 = (await req('GET', '/v1/yonetim/uyeler?sayfa=2', admin)).json();
     assert.equal(p2.uyeler.length, 6);
     assert.equal(p2.uyeler.at(-1).eposta, 'toplu00@example.com');
@@ -166,6 +166,36 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
     assert.deepEqual(a[4]!.filter, { baslangic: '2026-12-05', bitis: '2026-12-06', sayfa: 1 });
   });
 
+  it('paket: aylık / 6 aylık / 1 yıllık / elle verilen; deneme işaretli; biten, iade, test ve yerini yenisine bırakan kayıt sayılmaz', async () => {
+    const { admin } = await seed();
+    const bas = new Date('2026-12-01T00:00:00Z');
+    const son = new Date('2027-01-01T00:00:00Z');
+    const ekle = async (e: string, source: string, product: string, ref: string | null, o: { son?: Date; deneme?: boolean; test?: boolean; iade?: boolean; eski?: boolean } = {}) =>
+      db.query(
+        `insert into entitlements (user_id, source, product, store_ref, starts_at, expires_at, is_test, is_trial, revoked_at, superseded)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [await uid(e), source, product, ref, bas, o.son ?? son, o.test ?? false, o.deneme ?? false, o.iade ? bas : null, o.eski ?? false]);
+    for (const k of ['alti', 'yil', 'elle', 'cift', 'biten', 'iade', 'test']) await login(`${k}@example.com`);
+    await ekle('alti@example.com', 'app_store', 'premium-6aylik', 'p1');
+    await ekle('yil@example.com', 'google_play', 'premium-aylik', 'p2', { eski: true, son: new Date('2028-01-01T00:00:00Z') });
+    await ekle('yil@example.com', 'google_play', 'premium-yillik', 'p3', { deneme: true });
+    await ekle('elle@example.com', 'manuel', 'premium-manuel', null);
+    await ekle('cift@example.com', 'manuel', 'premium-manuel', null, { son: new Date('2028-01-01T00:00:00Z') });
+    await ekle('cift@example.com', 'app_store', 'premium-yillik', 'p4');
+    await ekle('biten@example.com', 'app_store', 'premium-aylik', 'p5', { son: new Date('2026-12-02T00:00:00Z') });
+    await ekle('iade@example.com', 'app_store', 'premium-aylik', 'p6', { iade: true });
+    await ekle('test@example.com', 'app_store', 'premium-aylik', 'p7', { test: true });
+    const paket = async (k: string) => (await req('GET', `/v1/yonetim/uyeler?q=${k}@example.com`, admin)).json().uyeler
+      .find((u: { eposta: string }) => u.eposta === `${k}@example.com`).paket;
+    assert.deepEqual(await paket('uye'), { urun: 'premium-aylik', deneme: false });
+    assert.deepEqual(await paket('alti'), { urun: 'premium-6aylik', deneme: false });
+    assert.deepEqual(await paket('yil'), { urun: 'premium-yillik', deneme: true });
+    assert.deepEqual(await paket('elle'), { urun: 'premium-manuel', deneme: false });
+    assert.deepEqual(await paket('cift'), { urun: 'premium-yillik', deneme: false });
+    for (const k of ['biten', 'iade', 'test']) assert.equal(await paket(k), null, k);
+    assert.match((await req('GET', '/v1/yonetim/uyeler/csv?q=yil@', admin)).body, /,var,1 yıllık \(deneme\),hayır/);
+  });
+
   it('CSV: aynı süzgeç, tarihli dosya adı, BOM, İstanbul saati, formül enjeksiyonu korunur; günlük', async () => {
     const { admin } = await seed();
     const res = await req('GET', '/v1/yonetim/uyeler/csv?baslangic=2026-12-05', admin);
@@ -173,9 +203,9 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
     assert.match(res.headers['content-type'] as string, /text\/csv/);
     assert.equal(res.headers['content-disposition'], 'attachment; filename="uyeler-2026-12-06_2026-12-05_son.csv"');
     const lines = res.body.replace(/^﻿/, '').trim().split('\r\n');
-    assert.equal(lines[0], 'eposta,kayit_tarihi_tr,kanal,giris_yontemi,premium,apple_gizli_adres');
-    assert.equal(lines[1], 'uye@example.com,2026-12-06 00:10,Android,E-posta kodu,var,hayır');
-    assert.equal(lines[2], 'gizli123@privaterelay.appleid.com,2026-12-05 23:50,iOS,Apple,yok,evet');
+    assert.equal(lines[0], 'eposta,kayit_tarihi_tr,kanal,giris_yontemi,premium,paket,apple_gizli_adres');
+    assert.equal(lines[1], 'uye@example.com,2026-12-06 00:10,Android,E-posta kodu,var,Aylık,hayır');
+    assert.equal(lines[2], 'gizli123@privaterelay.appleid.com,2026-12-05 23:50,iOS,Apple,yok,,evet');
     assert.equal(lines.length, 3);
     assert.equal(csvCell('=HYPERLINK("x")'), `"'=HYPERLINK(""x"")"`);
     assert.equal(csvCell('+90'), "'+90");

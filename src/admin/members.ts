@@ -43,12 +43,15 @@ export function ipAllowed(list: readonly string[], ip: string): boolean {
   return bl.check(addr, fam === 4 ? 'ipv4' : 'ipv6');
 }
 
+export type MemberPlan = { readonly urun: 'premium-aylik' | 'premium-6aylik' | 'premium-yillik' | 'premium-manuel'; readonly deneme: boolean };
 export type MemberRow = {
   readonly eposta: string;
   readonly kayit: string;
   readonly kanal: 'ios' | 'android' | 'web' | null;
   readonly giris: ReadonlyArray<'e-posta' | 'google' | 'apple'>;
   readonly premium: boolean;
+  /** Geçerli Premium'un paketi (kullanıcı isteği 20.12.2026); Premium yoksa null. Mağaza aboneliği elle verilen haktan önce gelir. */
+  readonly paket: MemberPlan | null;
   /** Apple "e-postamı gizle" adresi (privaterelay.appleid.com): olduğu gibi gösterilir, ayrıca işaretlenir. */
   readonly gizli: boolean;
 };
@@ -77,16 +80,19 @@ const SELECT = (nowParam: number) => `
   select u.email, u.created_at, u.signup_platform as kanal,
          coalesce((select array_agg(distinct i.provider order by i.provider) from auth_identities i
                     where i.user_id = u.id and i.provider in ('google', 'apple')), '{}') as giris,
-         exists (select 1 from entitlements e where e.user_id = u.id and not e.is_test and e.revoked_at is null and not e.superseded
-                   and e.starts_at <= $${nowParam} and (e.expires_at is null or e.expires_at > $${nowParam})) as premium
+         (select json_build_object('urun', e.product, 'deneme', e.is_trial) from entitlements e
+           where e.user_id = u.id and not e.is_test and e.revoked_at is null and not e.superseded
+             and e.starts_at <= $${nowParam} and (e.expires_at is null or e.expires_at > $${nowParam})
+           order by (e.source = 'manuel'), e.expires_at desc, e.id desc limit 1) as paket
     from users u`;
-type Raw = { email: string; created_at: Date; kanal: MemberRow['kanal']; giris: string[]; premium: boolean };
+type Raw = { email: string; created_at: Date; kanal: MemberRow['kanal']; giris: string[]; paket: MemberPlan | null };
 const toRow = (r: Raw): MemberRow => ({
   eposta: r.email,
   kayit: new Date(r.created_at).toISOString(),
   kanal: r.kanal,
   giris: r.giris.length ? (r.giris.filter((g) => g === 'google' || g === 'apple') as Array<'google' | 'apple'>) : ['e-posta'],
-  premium: r.premium,
+  premium: r.paket !== null,
+  paket: r.paket,
   gizli: /@privaterelay\.appleid\.com$/i.test(r.email),
 });
 
@@ -185,6 +191,7 @@ export const csvCell = (v: string) => {
 };
 const KANAL: Record<string, string> = { ios: 'iOS', android: 'Android', web: 'Web' };
 const GIRIS: Record<string, string> = { 'e-posta': 'E-posta kodu', google: 'Google', apple: 'Apple' };
+const PAKET: Record<MemberPlan['urun'], string> = { 'premium-aylik': 'Aylık', 'premium-6aylik': '6 aylık', 'premium-yillik': '1 yıllık', 'premium-manuel': 'Elle verildi' };
 const localTime = (iso: string) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
@@ -196,8 +203,8 @@ export async function membersCsv(db: Db, f: FilterT, now: Date): Promise<{ csv: 
   const params: unknown[] = [now];
   const w = where(f, params);
   const rows = (await db.query<Raw>(`${SELECT(1)} where ${w} order by u.created_at desc, u.id desc limit ${CSV_MAX}`, params)).rows.map(toRow);
-  const head = ['eposta', 'kayit_tarihi_tr', 'kanal', 'giris_yontemi', 'premium', 'apple_gizli_adres'];
-  const lines = rows.map((r) => [r.eposta, localTime(r.kayit), r.kanal ? KANAL[r.kanal]! : 'Bilinmiyor', r.giris.map((g) => GIRIS[g]).join(' + '), r.premium ? 'var' : 'yok', r.gizli ? 'evet' : 'hayır'].map(csvCell).join(','));
+  const head = ['eposta', 'kayit_tarihi_tr', 'kanal', 'giris_yontemi', 'premium', 'paket', 'apple_gizli_adres'];
+  const lines = rows.map((r) => [r.eposta, localTime(r.kayit), r.kanal ? KANAL[r.kanal]! : 'Bilinmiyor', r.giris.map((g) => GIRIS[g]).join(' + '), r.premium ? 'var' : 'yok', r.paket ? `${PAKET[r.paket.urun]}${r.paket.deneme ? ' (deneme)' : ''}` : '', r.gizli ? 'evet' : 'hayır'].map(csvCell).join(','));
   // Excel'in UTF-8 olarak açması için BOM
   return { csv: `﻿${[head.join(','), ...lines].join('\r\n')}\r\n`, adet: rows.length };
 }

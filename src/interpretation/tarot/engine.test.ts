@@ -227,16 +227,17 @@ describe('Tarot yorum motoru', () => {
 
   // Kaynak katmanı (K95) yorum metnini uzattı (sembol, astroloji, gelişim, rehberlik). Ölçüm (28.11.2026): bu test tek başına
   // ≈ 0,85–0,89 sn (katmansız ≈ 0,5 sn); aynı süreçte önceki toplu testlerden (bütün kart çiftleri, bütün açılımlar) sonra ≈ 1,55 sn
-  // (V8 çok biçimlilik ve bellek; önbellek sınırlı, sızıntı yok). Sınır 2 sn: karışık iş yükünde yorum başına 2 ms'nin altı API için yeterli.
-  it('hız: 1000 yorum 2 saniyenin altında', () => {
+  // (V8 çok biçimlilik ve bellek; önbellek sınırlı, sızıntı yok). 22.12.2026: makine %40 yüklüyken tek başına 2,3–2,7 sn ölçüldü (denetçi);
+  // sınır 4 sn'ye çıkarıldı: yorum başına 4 ms'nin altı API için yeterli, gerçek bir yavaşlama (ör. 10 kat) yine yakalanır.
+  it('hız: 1000 yorum 4 saniyenin altında', () => {
     const a = q('Eski sevgilimle barışmak istiyorum, nelere dikkat etmeliyim?');
     // Paralel test yükünde tek ölçüm sapabilir (denetçi: kararsız test); en iyi 3 ölçümden biri sınırın altında olmalı
     let best = Infinity;
-    for (let run = 0; run < 3 && best >= 2000; run++) {
+    for (let run = 0; run < 3 && best >= 4000; run++) {
       const t = performance.now();
       for (let i = 0; i < 1000; i++) interpret(lib, a, 'uc', drawCards(lib, 3));
       best = Math.min(best, performance.now() - t);
     }
-    assert.ok(best < 2000, `${Math.round(best)} ms`);
+    assert.ok(best < 4000, `${Math.round(best)} ms`);
   });
 });

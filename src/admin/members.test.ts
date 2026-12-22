@@ -8,7 +8,7 @@ import { InvalidIdTokenError } from '../auth/oidc.ts';
 import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { deleteAccount } from '../privacy/account-deletion.ts';
-import { csvCell, ipAllowed, normalizeEmail } from './members.ts';
+import { csvCell, ipAllowed, normalizeEmail, subscriptionText, trDay } from './members.ts';
 
 /** Yönetim paneli üye listesi ve silinen hesaplar (06.12.2026). Tüm adresler sahte (example.com). */
 describe('yönetim: üye listesi ve silinen hesaplar', () => {
@@ -132,7 +132,8 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
     assert.equal(o.son7Gun, 2);
     assert.equal(o.son30Gun, 2);
     assert.equal(o.toplam, 4);
-    assert.deepEqual(o.bugunUyeler, [{ eposta: 'uye@example.com', kayit: '2026-12-05T21:10:00.000Z', kanal: 'android', giris: ['e-posta'], premium: true, paket: { urun: 'premium-aylik', deneme: false }, gizli: false }]);
+    assert.deepEqual(o.bugunUyeler, [{ eposta: 'uye@example.com', kayit: '2026-12-05T21:10:00.000Z', kanal: 'android', giris: ['e-posta'], premium: true, paket: { urun: 'premium-aylik', deneme: false }, gizli: false,
+      abonelik: { durum: 'bilinmiyor', metin: 'Yenileme durumu bilinmiyor', paket: 'premium-aylik', magaza: 'google_play' } }]);
     const a = await audits();
     assert.equal(a.length, 1);
     assert.equal(a[0]!.action, 'uye-ozet');
@@ -147,7 +148,7 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
     assert.equal(p1.toplam, 56);
     assert.equal(p1.uyeler.length, 50);
     assert.equal(p1.uyeler[0].eposta, 'uye@example.com');
-    assert.deepEqual(p1.uyeler[1], { eposta: 'gizli123@privaterelay.appleid.com', kayit: '2026-12-05T20:50:00.000Z', kanal: 'ios', giris: ['apple'], premium: false, paket: null, gizli: true });
+    assert.deepEqual(p1.uyeler[1], { eposta: 'gizli123@privaterelay.appleid.com', kayit: '2026-12-05T20:50:00.000Z', kanal: 'ios', giris: ['apple'], premium: false, paket: null, gizli: true, abonelik: null });
     const p2 = (await req('GET', '/v1/yonetim/uyeler?sayfa=2', admin)).json();
     assert.equal(p2.uyeler.length, 6);
     assert.equal(p2.uyeler.at(-1).eposta, 'toplu00@example.com');
@@ -193,7 +194,91 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
     assert.deepEqual(await paket('elle'), { urun: 'premium-manuel', deneme: false });
     assert.deepEqual(await paket('cift'), { urun: 'premium-yillik', deneme: false });
     for (const k of ['biten', 'iade', 'test']) assert.equal(await paket(k), null, k);
-    assert.match((await req('GET', '/v1/yonetim/uyeler/csv?q=yil@', admin)).body, /,var,1 yıllık \(deneme\),hayır/);
+    assert.match((await req('GET', '/v1/yonetim/uyeler/csv?q=yil@', admin)).body, /,var,1 yıllık \(deneme\),Deneme,1 yıllık,Google Play,hayır/);
+  });
+
+  it('abonelik: en güncel mağaza kaydından durum; iade önce gelir; test kaydı sayılmaz; elle verilen; süzgeç ve CSV', async () => {
+    const { admin } = await seed(); // uye@: Google aylık, auto_renew bilinmiyor
+    const ekle = async (e: string, o: {
+      source?: string; product?: string; bas?: string; son: string; yenile?: boolean | null; deneme?: boolean; test?: boolean;
+      iade?: string; destekIade?: boolean; eski?: boolean;
+    }) => db.query(
+      `insert into entitlements (user_id, source, product, store_ref, starts_at, expires_at, auto_renew, is_trial, is_test, revoked_at, support_revoked, superseded)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [await uid(e), o.source ?? 'app_store', o.product ?? 'premium-aylik', (o.source ?? 'app_store') === 'manuel' ? null : `ref-${Math.random().toString(36).slice(2)}`,
+        new Date(o.bas ?? '2026-11-01T00:00:00Z'), new Date(o.son), o.yenile ?? null, o.deneme ?? false, o.test ?? false,
+        o.iade ? new Date(o.iade) : null, o.destekIade ?? false, o.eski ?? false]);
+    const kisiler = ['aktif', 'iptal', 'biten', 'gbiten', 'iade', 'siade', 'deneme', 'diptal', 'elle', 'test', 'testli', 'yeniden', 'cift', 'hic', 'devir'];
+    for (const k of kisiler) await login(`${k}@example.com`);
+    await ekle('aktif@example.com', { son: '2027-01-01T00:00:00Z', yenile: true });
+    // İstanbul'da 05.01.2027 01:30 (UTC'de hâlâ 04.01)
+    await ekle('iptal@example.com', { source: 'google_play', product: 'premium-yillik', son: '2027-01-04T22:30:00Z', yenile: false });
+    await ekle('biten@example.com', { product: 'premium-6aylik', son: '2026-12-01T21:30:00Z', yenile: true }); // İstanbul 02.12 00:30
+    // Google, süresi dolan aboneliğe bitişten SONRA revoked_at yazar: iade değil, sona erdi
+    await ekle('gbiten@example.com', { source: 'google_play', son: '2026-11-20T09:00:00Z', iade: '2026-11-21T09:00:00Z', yenile: false });
+    // Bitişten önce geri alınan: iade (yenileme açık görünse de iade önce gelir)
+    await ekle('iade@example.com', { son: '2027-01-01T00:00:00Z', iade: '2026-12-03T10:00:00Z', yenile: true });
+    // Destek iadesi: bitişten sonra kapanmış olsa da iade
+    await ekle('siade@example.com', { son: '2026-12-01T00:00:00Z', iade: '2026-12-02T08:00:00Z', destekIade: true });
+    await ekle('deneme@example.com', { product: 'premium-yillik', son: '2026-12-08T00:00:00Z', deneme: true, yenile: true });
+    await ekle('diptal@example.com', { source: 'google_play', son: '2026-12-08T00:00:00Z', deneme: true, yenile: false });
+    await ekle('elle@example.com', { source: 'manuel', product: 'premium-manuel', son: '2099-01-01T00:00:00Z' });
+    await ekle('test@example.com', { son: '2027-01-01T00:00:00Z', yenile: true, test: true });
+    await ekle('testli@example.com', { son: '2026-11-15T00:00:00Z', yenile: false });
+    await ekle('testli@example.com', { son: '2027-02-01T00:00:00Z', yenile: true, test: true });
+    // İade edilen eski abonelik + yeni etkin abonelik: şu an geçerli olan gelir
+    await ekle('yeniden@example.com', { son: '2027-02-01T00:00:00Z', iade: '2026-11-10T00:00:00Z' });
+    await ekle('yeniden@example.com', { source: 'google_play', bas: '2026-12-01T00:00:00Z', son: '2027-01-01T00:00:00Z', yenile: true });
+    // Elle verilen hak + biten mağaza aboneliği: sütun mağaza aboneliğini gösterir
+    await ekle('cift@example.com', { source: 'manuel', product: 'premium-manuel', son: '2099-01-01T00:00:00Z' });
+    await ekle('cift@example.com', { son: '2026-11-30T12:00:00Z', yenile: false });
+    // Başka satın almaya devredilmiş kayıt sayılmaz
+    await ekle('devir@example.com', { source: 'google_play', son: '2027-01-01T00:00:00Z', yenile: true, eski: true });
+
+    const page = (await req('GET', '/v1/yonetim/uyeler', admin)).json();
+    const ab = (k: string) => page.uyeler.find((u: { eposta: string }) => u.eposta === `${k}@example.com`).abonelik;
+    const metin = (k: string) => ab(k)?.metin ?? '';
+    assert.deepEqual(ab('aktif'), { durum: 'aktif', metin: 'Aktif – yenileniyor', paket: 'premium-aylik', magaza: 'app_store' });
+    assert.deepEqual(ab('iptal'), { durum: 'iptal', metin: 'İptal etti – 05.01.2027 tarihine kadar premium', paket: 'premium-yillik', magaza: 'google_play' });
+    assert.equal(metin('biten'), 'Sona erdi – 02.12.2026');
+    assert.equal(ab('biten').paket, 'premium-6aylik');
+    assert.equal(metin('gbiten'), 'Sona erdi – 20.11.2026');
+    assert.equal(metin('iade'), 'İade edildi – 03.12.2026');
+    assert.equal(metin('siade'), 'İade edildi – 02.12.2026');
+    assert.equal(metin('deneme'), 'Deneme');
+    assert.equal(metin('diptal'), 'Deneme – iptal etti');
+    assert.equal(metin('uye'), 'Yenileme durumu bilinmiyor');
+    assert.deepEqual(ab('elle'), { durum: 'elle', metin: 'Elle verildi', paket: null, magaza: null });
+    assert.equal(ab('test'), null);
+    assert.equal(metin('testli'), 'Sona erdi – 15.11.2026');
+    assert.equal(ab('yeniden').durum, 'aktif');
+    assert.equal(ab('yeniden').magaza, 'google_play');
+    assert.equal(metin('cift'), 'Sona erdi – 30.11.2026');
+    assert.equal(ab('devir'), null);
+    assert.equal(ab('hic'), null);
+    assert.equal(ab('yonetici'), null);
+
+    const emails = async (q: string) => (await req('GET', `/v1/yonetim/uyeler?${q}`, admin)).json().uyeler.map((u: { eposta: string }) => u.eposta.split('@')[0]).sort();
+    assert.deepEqual(await emails('abonelik=abone'), ['aktif', 'deneme', 'uye', 'yeniden']);
+    assert.deepEqual(await emails('abonelik=ayrilan'), ['biten', 'cift', 'diptal', 'gbiten', 'iade', 'iptal', 'siade', 'testli']);
+    assert.equal((await req('GET', '/v1/yonetim/uyeler?abonelik=ayrilan', admin)).json().toplam, 8);
+    assert.deepEqual(await emails('abonelik=abone&q=akt'), ['aktif']);
+    assert.equal((await req('GET', '/v1/yonetim/uyeler?abonelik=hepsi', admin)).statusCode, 400);
+
+    const csv = (await req('GET', '/v1/yonetim/uyeler/csv?abonelik=ayrilan&q=iptal', admin)).body.replace(/^﻿/, '').trim().split('\r\n');
+    assert.equal(csv.length, 3);
+    assert.match(csv.find((l) => l.startsWith('iptal@'))!, /^iptal@example\.com,.*,var,1 yıllık,İptal etti – 05\.01\.2027 tarihine kadar premium,1 yıllık,Google Play,hayır$/);
+    assert.match(csv.find((l) => l.startsWith('diptal@'))!, /^diptal@example\.com,.*,var,Aylık \(deneme\),Deneme – iptal etti,Aylık,Google Play,hayır$/);
+    const e = (await req('GET', '/v1/yonetim/uyeler/csv?q=elle@', admin)).body;
+    assert.match(e, /elle@example\.com,.*,var,Elle verildi,Elle verildi,,,hayır/);
+
+    const a = await audits();
+    assert.deepEqual(a.find((x) => x.action === 'uye-csv')!.filter, { arama: 'iptal', abonelik: 'ayrilan' });
+    assert.deepEqual(a[1]!.filter, { abonelik: 'abone', sayfa: 1 });
+    assert.equal(a.length, 7); // 400 yanıtı günlüğe yazılmaz
+
+    assert.equal(trDay('2026-12-31T21:00:00Z'), '01.01.2027');
+    assert.equal(subscriptionText('sona-erdi', '2026-12-01T20:59:00Z', null), 'Sona erdi – 01.12.2026');
   });
 
   it('CSV: aynı süzgeç, tarihli dosya adı, BOM, İstanbul saati, formül enjeksiyonu korunur; günlük', async () => {
@@ -203,9 +288,9 @@ describe('yönetim: üye listesi ve silinen hesaplar', () => {
     assert.match(res.headers['content-type'] as string, /text\/csv/);
     assert.equal(res.headers['content-disposition'], 'attachment; filename="uyeler-2026-12-06_2026-12-05_son.csv"');
     const lines = res.body.replace(/^﻿/, '').trim().split('\r\n');
-    assert.equal(lines[0], 'eposta,kayit_tarihi_tr,kanal,giris_yontemi,premium,paket,apple_gizli_adres');
-    assert.equal(lines[1], 'uye@example.com,2026-12-06 00:10,Android,E-posta kodu,var,Aylık,hayır');
-    assert.equal(lines[2], 'gizli123@privaterelay.appleid.com,2026-12-05 23:50,iOS,Apple,yok,,evet');
+    assert.equal(lines[0], 'eposta,kayit_tarihi_tr,kanal,giris_yontemi,premium,paket,abonelik,abonelik_paketi,magaza,apple_gizli_adres');
+    assert.equal(lines[1], 'uye@example.com,2026-12-06 00:10,Android,E-posta kodu,var,Aylık,Yenileme durumu bilinmiyor,Aylık,Google Play,hayır');
+    assert.equal(lines[2], 'gizli123@privaterelay.appleid.com,2026-12-05 23:50,iOS,Apple,yok,,,,,evet');
     assert.equal(lines.length, 3);
     assert.equal(csvCell('=HYPERLINK("x")'), `"'=HYPERLINK(""x"")"`);
     assert.equal(csvCell('+90'), "'+90");

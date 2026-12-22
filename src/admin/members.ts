@@ -54,12 +54,38 @@ export type MemberRow = {
   readonly paket: MemberPlan | null;
   /** Apple "e-postamı gizle" adresi (privaterelay.appleid.com): olduğu gibi gösterilir, ayrıca işaretlenir. */
   readonly gizli: boolean;
+  /** Mağaza aboneliğinin durumu (kullanıcı isteği 22.12.2026): abone mi, ayrıldı mı. Hiç satın alma yoksa null. */
+  readonly abonelik: MemberSubscription | null;
 };
+
+/**
+ * Abonelik sütunu (kullanıcı isteği 22.12.2026). Hesabın en güncel MAĞAZA kaydından hesaplanır (önce şu an geçerli olan, yoksa
+ * en son biten; billing/subscription-status.ts ile aynı sıra). Test satın almaları (is_test) ve başka satın almaya devredilmiş
+ * kayıtlar (superseded) sayılmaz. Mağaza kaydı yoksa ve şu an geçerli elle verilmiş hak varsa "elle".
+ * - iade: hak, doğal bitişinden ÖNCE geri alındı (Apple revocation, Google iade/void) ya da destek iadesi (support_revoked).
+ *   Google süresi dolan abonelikte de revoked_at yazar (billing/google.ts: hak vermeyen durumda revokedAt = şimdi); bu kayıt
+ *   bitişten sonra yazıldığı için "sona erdi" sayılır. İade, sona ermeden önce gelir.
+ * - auto_renew null: mağaza bildirmedi (0043); tahmin edilmez, "bilinmiyor".
+ */
+export type SubscriptionCode = 'aktif' | 'iptal' | 'sona-erdi' | 'iade' | 'deneme' | 'deneme-iptal' | 'bilinmiyor' | 'elle';
+export type MemberSubscription = {
+  readonly durum: SubscriptionCode;
+  /** Panelde ve CSV'de gösterilen metin. */
+  readonly metin: string;
+  readonly paket: 'premium-aylik' | 'premium-6aylik' | 'premium-yillik' | null;
+  readonly magaza: 'app_store' | 'google_play' | null;
+};
+/** Süzgeç: "abone" = aboneliği sürüyor (yenileniyor, deneme, yenileme bilinmiyor); "ayrilan" = iptal etti, sona erdi ya da iade. */
+export const SUB_GROUPS = {
+  abone: ['aktif', 'deneme', 'bilinmiyor'],
+  ayrilan: ['iptal', 'deneme-iptal', 'sona-erdi', 'iade'],
+} as const satisfies Record<string, readonly SubscriptionCode[]>;
 
 const Filter = z.object({
   q: z.string().trim().max(100).optional().transform((v) => (v ? v.toLowerCase() : undefined)),
   baslangic: z.string().regex(DAY).optional(),
   bitis: z.string().regex(DAY).optional(),
+  abonelik: z.enum(['abone', 'ayrilan']).optional(),
 });
 type FilterT = z.infer<typeof Filter>;
 const ListQuery = Filter.extend({ sayfa: z.coerce.number().int().min(1).max(100_000).default(1) });
@@ -74,18 +100,67 @@ function where(f: FilterT, params: unknown[]): string {
   if (f.q) { params.push(`%${esc(f.q)}%`); c.push(`lower(u.email) like $${params.length} escape '\\'`); }
   if (f.baslangic) { params.push(f.baslangic); c.push(`(u.created_at at time zone '${TZ}')::date >= $${params.length}::date`); }
   if (f.bitis) { params.push(f.bitis); c.push(`(u.created_at at time zone '${TZ}')::date <= $${params.length}::date`); }
+  if (f.abonelik) c.push(`s.durum in (${SUB_GROUPS[f.abonelik].map((d) => `'${d}'`).join(', ')})`);
   return c.join(' and ');
 }
+/** Üye + en güncel mağaza kaydının durumu (s). Liste, sayım ve süzgeç aynı birleştirmeyi kullanır; $1 = şimdi. */
+const FROM = `
+    from users u
+    left join lateral (
+      select e.source, e.product, e.expires_at, e.revoked_at,
+             case when e.revoked_at is not null and (e.support_revoked or e.revoked_at < e.expires_at) then 'iade'
+                  when e.revoked_at is not null or e.expires_at <= $1::timestamptz then 'sona-erdi'
+                  when e.is_trial then case when e.auto_renew = false then 'deneme-iptal' else 'deneme' end
+                  when e.auto_renew then 'aktif'
+                  when e.auto_renew = false then 'iptal'
+                  else 'bilinmiyor' end as durum
+        from entitlements e
+       where e.user_id = u.id and e.source in ('app_store', 'google_play') and not e.is_test and not e.superseded
+       order by (e.revoked_at is null and e.starts_at <= $1::timestamptz and e.expires_at > $1::timestamptz) desc, e.expires_at desc, e.id desc
+       limit 1
+    ) s on true`;
 const SELECT = (nowParam: number) => `
   select u.email, u.created_at, u.signup_platform as kanal,
+         s.source as abone_kaynak, s.product as abone_urun, s.expires_at as abone_bitis, s.revoked_at as abone_iade, s.durum as abone_durum,
+         exists (select 1 from entitlements m where m.user_id = u.id and m.source = 'manuel' and not m.is_test and m.revoked_at is null
+                   and m.starts_at <= $${nowParam} and m.expires_at > $${nowParam}) as elle,
          coalesce((select array_agg(distinct i.provider order by i.provider) from auth_identities i
                     where i.user_id = u.id and i.provider in ('google', 'apple')), '{}') as giris,
          (select json_build_object('urun', e.product, 'deneme', e.is_trial) from entitlements e
            where e.user_id = u.id and not e.is_test and e.revoked_at is null and not e.superseded
              and e.starts_at <= $${nowParam} and (e.expires_at is null or e.expires_at > $${nowParam})
            order by (e.source = 'manuel'), e.expires_at desc, e.id desc limit 1) as paket
-    from users u`;
-type Raw = { email: string; created_at: Date; kanal: MemberRow['kanal']; giris: string[]; paket: MemberPlan | null };
+  ${FROM}`;
+type Raw = {
+  email: string; created_at: Date; kanal: MemberRow['kanal']; giris: string[]; paket: MemberPlan | null; elle: boolean;
+  abone_kaynak: 'app_store' | 'google_play' | null; abone_urun: MemberSubscription['paket'] | 'premium-manuel' | null;
+  abone_bitis: Date | string | null; abone_iade: Date | string | null; abone_durum: Exclude<SubscriptionCode, 'elle'> | null;
+};
+/** GG.AA.YYYY, İstanbul saatine göre. */
+export const trDay = (d: Date | string) => {
+  const [y, m, g] = istanbulDay(new Date(d)).split('-');
+  return `${g}.${m}.${y}`;
+};
+/** Abonelik sütununun metni (panel ve CSV aynı metni kullanır). */
+export function subscriptionText(durum: SubscriptionCode, bitis: Date | string | null, iade: Date | string | null): string {
+  switch (durum) {
+    case 'aktif': return 'Aktif – yenileniyor';
+    case 'iptal': return `İptal etti – ${trDay(bitis!)} tarihine kadar premium`;
+    case 'sona-erdi': return `Sona erdi – ${trDay(bitis!)}`;
+    case 'iade': return `İade edildi – ${trDay(iade!)}`;
+    case 'deneme': return 'Deneme';
+    case 'deneme-iptal': return 'Deneme – iptal etti';
+    case 'bilinmiyor': return 'Yenileme durumu bilinmiyor';
+    case 'elle': return 'Elle verildi';
+  }
+}
+function subscriptionOf(r: Raw): MemberSubscription | null {
+  if (r.abone_durum && r.abone_kaynak) {
+    const paket = r.abone_urun === 'premium-manuel' ? null : r.abone_urun;
+    return { durum: r.abone_durum, metin: subscriptionText(r.abone_durum, r.abone_bitis, r.abone_iade), paket, magaza: r.abone_kaynak };
+  }
+  return r.elle ? { durum: 'elle', metin: subscriptionText('elle', null, null), paket: null, magaza: null } : null;
+}
 const toRow = (r: Raw): MemberRow => ({
   eposta: r.email,
   kayit: new Date(r.created_at).toISOString(),
@@ -94,12 +169,13 @@ const toRow = (r: Raw): MemberRow => ({
   premium: r.paket !== null,
   paket: r.paket,
   gizli: /@privaterelay\.appleid\.com$/i.test(r.email),
+  abonelik: subscriptionOf(r),
 });
 
 export async function listMembers(db: Db, f: FilterT, sayfa: number, now: Date): Promise<{ toplam: number; uyeler: MemberRow[] }> {
   const params: unknown[] = [now];
   const w = where(f, params);
-  const [{ c }] = (await db.query<{ c: string }>(`select count(*)::text as c from users u where $1::timestamptz is not null and ${w}`, params)).rows as [{ c: string }];
+  const [{ c }] = (await db.query<{ c: string }>(`select count(*)::text as c ${FROM} where $1::timestamptz is not null and ${w}`, params)).rows as [{ c: string }];
   const rows = (await db.query<Raw>(`${SELECT(1)} where ${w} order by u.created_at desc, u.id desc limit ${PAGE_SIZE} offset ${(sayfa - 1) * PAGE_SIZE}`, params)).rows;
   return { toplam: Number(c), uyeler: rows.map(toRow) };
 }
@@ -192,6 +268,7 @@ export const csvCell = (v: string) => {
 const KANAL: Record<string, string> = { ios: 'iOS', android: 'Android', web: 'Web' };
 const GIRIS: Record<string, string> = { 'e-posta': 'E-posta kodu', google: 'Google', apple: 'Apple' };
 const PAKET: Record<MemberPlan['urun'], string> = { 'premium-aylik': 'Aylık', 'premium-6aylik': '6 aylık', 'premium-yillik': '1 yıllık', 'premium-manuel': 'Elle verildi' };
+const MAGAZA: Record<'app_store' | 'google_play', string> = { app_store: 'App Store', google_play: 'Google Play' };
 const localTime = (iso: string) => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
@@ -203,8 +280,13 @@ export async function membersCsv(db: Db, f: FilterT, now: Date): Promise<{ csv: 
   const params: unknown[] = [now];
   const w = where(f, params);
   const rows = (await db.query<Raw>(`${SELECT(1)} where ${w} order by u.created_at desc, u.id desc limit ${CSV_MAX}`, params)).rows.map(toRow);
-  const head = ['eposta', 'kayit_tarihi_tr', 'kanal', 'giris_yontemi', 'premium', 'paket', 'apple_gizli_adres'];
-  const lines = rows.map((r) => [r.eposta, localTime(r.kayit), r.kanal ? KANAL[r.kanal]! : 'Bilinmiyor', r.giris.map((g) => GIRIS[g]).join(' + '), r.premium ? 'var' : 'yok', r.paket ? `${PAKET[r.paket.urun]}${r.paket.deneme ? ' (deneme)' : ''}` : '', r.gizli ? 'evet' : 'hayır'].map(csvCell).join(','));
+  const head = ['eposta', 'kayit_tarihi_tr', 'kanal', 'giris_yontemi', 'premium', 'paket', 'abonelik', 'abonelik_paketi', 'magaza', 'apple_gizli_adres'];
+  const lines = rows.map((r) => [
+    r.eposta, localTime(r.kayit), r.kanal ? KANAL[r.kanal]! : 'Bilinmiyor', r.giris.map((g) => GIRIS[g]).join(' + '), r.premium ? 'var' : 'yok',
+    r.paket ? `${PAKET[r.paket.urun]}${r.paket.deneme ? ' (deneme)' : ''}` : '',
+    r.abonelik?.metin ?? '', r.abonelik?.paket ? PAKET[r.abonelik.paket] : '', r.abonelik?.magaza ? MAGAZA[r.abonelik.magaza] : '',
+    r.gizli ? 'evet' : 'hayır',
+  ].map(csvCell).join(','));
   // Excel'in UTF-8 olarak açması için BOM
   return { csv: `﻿${[head.join(','), ...lines].join('\r\n')}\r\n`, adet: rows.length };
 }
@@ -232,7 +314,7 @@ async function audit(db: Db, adminId: string, action: Action, filter: Record<str
   await db.query('insert into admin_audit_log (admin_user_id, action, filter, result_count, created_at) values ($1, $2, $3::jsonb, $4, $5)',
     [adminId, action, JSON.stringify(filter), count, now]);
 }
-const filterLog = (f: FilterT) => Object.fromEntries(Object.entries({ arama: f.q, baslangic: f.baslangic, bitis: f.bitis }).filter(([, v]) => v !== undefined));
+const filterLog = (f: FilterT) => Object.fromEntries(Object.entries({ arama: f.q, baslangic: f.baslangic, bitis: f.bitis, abonelik: f.abonelik }).filter(([, v]) => v !== undefined));
 
 export function registerMemberRoutes(app: FastifyInstance, deps: AuthDeps): void {
   const gate = async (request: FastifyRequest, reply: FastifyReply) => {

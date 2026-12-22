@@ -45,7 +45,8 @@ www.poseidonastro.com {
 		header @html Cache-Control "no-cache"
 		header X-Frame-Options DENY
 		# Tek sayfalık uygulama: bilinmeyen yol (ör. /astroloji) index.html'e düşer, yönlendirme tarayıcıda yapılır.
-		try_files {path} /index.html
+		# Ücretsiz hesaplama sayfaları (21.12.2026) uzantısız açılır: /yukselen-burc-hesaplama → .html dosyası.
+		try_files {path} {path}.html /index.html
 		file_server
 	}
 }

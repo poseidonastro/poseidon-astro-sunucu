@@ -1,3 +1,5 @@
+import { L } from '../i18n/locale.ts';
+
 /**
  * Doğum yerindeki duvar saati (yerel saat) → UTC anı.
  *
@@ -44,7 +46,7 @@ export function resolveLocalTime(date: string, time: string, timeZone: string): 
   try {
     wall = Temporal.PlainDateTime.from(`${date}T${time}`, { overflow: 'reject' });
   } catch {
-    return { ok: false, code: 'INVALID_INPUT', message: 'Tarih veya saat geçersiz.' };
+    return { ok: false, code: 'INVALID_INPUT', message: L('Tarih veya saat geçersiz.', 'The date or time is not valid.') };
   }
   let earlier: Temporal.ZonedDateTime;
   let later: Temporal.ZonedDateTime;
@@ -52,7 +54,7 @@ export function resolveLocalTime(date: string, time: string, timeZone: string): 
     earlier = wall.toZonedDateTime(timeZone, { disambiguation: 'earlier' });
     later = wall.toZonedDateTime(timeZone, { disambiguation: 'later' });
   } catch {
-    return { ok: false, code: 'INVALID_TIME_ZONE', message: 'Geçersiz saat dilimi (ör. Europe/Istanbul).' };
+    return { ok: false, code: 'INVALID_TIME_ZONE', message: L('Geçersiz saat dilimi (ör. Europe/Istanbul).', 'The time zone is not valid (e.g. Europe/Istanbul).') };
   }
 
   const base = { ok: true as const, tzdbVersion: TZDB_VERSION };
@@ -66,7 +68,7 @@ export function resolveLocalTime(date: string, time: string, timeZone: string): 
       ...c,
       alternatives: [],
       localMeanTime: lmt(earlier),
-      warning: lmt(earlier) ? 'Bu tarihte standart saat henüz yoktu; doğum yerinin yerel ortalama zamanı kullanıldı.' : null,
+      warning: lmt(earlier) ? L('Bu tarihte standart saat henüz yoktu; doğum yerinin yerel ortalama zamanı kullanıldı.', 'Standard time did not exist yet on this date; the local mean time of the birthplace was used.') : null,
     };
   }
 
@@ -79,7 +81,7 @@ export function resolveLocalTime(date: string, time: string, timeZone: string): 
       ...candidate(earlier),
       alternatives: [candidate(earlier), candidate(later)],
       localMeanTime: false,
-      warning: 'Bu saatte saatler geri alındı; girilen saat o gün iki kez yaşandı. Hangisi olduğunu seçmeniz gerekir.',
+      warning: L('Bu saatte saatler geri alındı; girilen saat o gün iki kez yaşandı. Hangisi olduğunu seçmeniz gerekir.', 'The clocks were set back at this hour, so the time you entered occurred twice that day. You need to choose which one it was.'),
     };
   }
   const shifted = wall.toZonedDateTime(timeZone, { disambiguation: 'compatible' });
@@ -89,6 +91,6 @@ export function resolveLocalTime(date: string, time: string, timeZone: string): 
     ...candidate(shifted),
     alternatives: [],
     localMeanTime: false,
-    warning: 'Bu saatte saatler ileri alındı; girilen saat o gün hiç yaşanmadı. Saat, ileri alınan süre kadar kaydırılarak hesaplandı; doğum belgesini kontrol edin.',
+    warning: L('Bu saatte saatler ileri alındı; girilen saat o gün hiç yaşanmadı. Saat, ileri alınan süre kadar kaydırılarak hesaplandı; doğum belgesini kontrol edin.', 'The clocks were set forward at this hour, so the time you entered did not occur that day. The time was shifted by the same amount for the calculation; please check the birth certificate.'),
   };
 }

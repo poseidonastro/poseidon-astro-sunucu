@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { L } from '../i18n/locale.ts';
 
 import { BIRTH_TOO_EARLY_MESSAGE, EPHEMERIS_START } from '../astrology/ephemeris-range.ts';
 import { calendarDateIn, parseFullDate, type CalendarDate, type FullDateErrorCode } from '../domain/full-date.ts';
@@ -70,8 +71,8 @@ export type Validated<T> = { ok: true; value: T } | { ok: false; errors: FieldEr
 function zodErrors(error: z.ZodError): FieldError[] {
   return error.issues.map((i) => {
     const field = i.path.join('.') || 'body';
-    if (field === 'birthTime') return { field, code: 'INVALID_TIME', message: TIME_FORMAT_MESSAGE };
-    return { field, code: 'INVALID', message: 'Alan eksik veya geçersiz.' };
+    if (field === 'birthTime') return { field, code: 'INVALID_TIME', message: L(TIME_FORMAT_MESSAGE, 'Enter the time in 24-hour format, e.g. 14:35 or 14.35.') };
+    return { field, code: 'INVALID', message: L('Alan eksik veya geçersiz.', 'This field is missing or invalid.') };
   });
 }
 
@@ -80,6 +81,7 @@ function dateError(field: string, code: FullDateErrorCode, message: string): Fie
 }
 
 export const UNDERAGE_SELF_MESSAGE = 'Poseidon Astro 18 yaşını doldurmuş kişiler içindir. Kendi profilinizde 18 yaşından küçük bir doğum tarihi kaydedilemez. Bir yakınınız için profil ekliyorsanız profil türü olarak "Yakınım"ı seçin.';
+export const UNDERAGE_SELF_MESSAGE_EN = 'You must be at least 18 years old and have reached the age of legal majority in your jurisdiction to use this service. A birth date under 18 can’t be saved in your own profile. If you’re adding a profile for a loved one, choose “A loved one” as the profile type.';
 
 /** YYYY-MM-DD doğum tarihine göre, verilen günde 18 yaşı doldurulmamış mı (18. doğum günü dolmuş sayılır; 29 Şubat → 1 Mart). */
 export function isUnder18(birthIso: string, today: CalendarDate): boolean {
@@ -103,7 +105,7 @@ export function validateProfile(body: unknown, now: Date, timeZone: string): Val
     errors.push({
       field: 'birthTime',
       code: 'TIME_ACCURACY_MISMATCH',
-      message: 'Doğum saati biliniyorsa saat girilmeli; bilinmiyorsa "unknown" seçilmeli.',
+      message: L('Doğum saati biliniyorsa saat girilmeli; bilinmiyorsa "unknown" seçilmeli.', 'If the birth time is known, enter it; if not, choose "unknown".'),
     });
   }
   if (p.subject === 'other' && p.declarationVersion === null) {
@@ -111,20 +113,20 @@ export function validateProfile(body: unknown, now: Date, timeZone: string): Val
       field: 'declarationVersion',
       code: 'DECLARATION_REQUIRED',
       // Taslak — avukat onayı bekliyor.
-      message: 'Yakınınızın bilgilerini eklemek için bilgilendirme ve yetki beyanını onaylamalısınız.',
+      message: L('Yakınınızın bilgilerini eklemek için bilgilendirme ve yetki beyanını onaylamalısınız.', 'To add a loved one’s details, you need to accept the information notice and authorization declaration.'), // EN: hukuki inceleme bekliyor
     });
   }
   if (p.subject === 'self' && p.declarationVersion !== null) {
-    errors.push({ field: 'declarationVersion', code: 'DECLARATION_NOT_ALLOWED', message: 'Kendi profiliniz için beyan gerekmez.' });
+    errors.push({ field: 'declarationVersion', code: 'DECLARATION_NOT_ALLOWED', message: L('Kendi profiliniz için beyan gerekmez.', 'No declaration is needed for your own profile.') });
   }
   // Avukat görüşü §7 (29.11.2026, kullanıcı kararı K112): uygulama 18 yaşını doldurmuş kişilere yöneliktir (Kullanım Koşulları
   // m.2). Ölçülü kontrol: "Kendim" profilinde 18 yaşından küçük doğum tarihi kaydedilmez (kimlik doğrulaması yapılmaz).
   // Yakını için ("other") profil bu kurala girmez. Yaş, uygulama saat dilimindeki bugüne göre: 18. doğum günü dahil.
   if (p.subject === 'self' && date.ok && isUnder18(date.iso, calendarDateIn(now, timeZone))) {
-    errors.push({ field: 'birthDate', code: 'UNDERAGE_SELF', message: UNDERAGE_SELF_MESSAGE });
+    errors.push({ field: 'birthDate', code: 'UNDERAGE_SELF', message: L(UNDERAGE_SELF_MESSAGE, UNDERAGE_SELF_MESSAGE_EN) });
   }
   if ((p.latitude === null) !== (p.longitude === null)) {
-    errors.push({ field: 'latitude', code: 'COORDINATES_PAIR', message: 'Enlem ve boylam birlikte girilmeli.' });
+    errors.push({ field: 'latitude', code: 'COORDINATES_PAIR', message: L('Enlem ve boylam birlikte girilmeli.', 'Latitude and longitude must be entered together.') });
   }
   // Saat girişi denetimi (29.11.2026, S2): saat, doğum yerinin saat dilimi olmadan UTC'ye çevrilemez; böyle bir profil
   // kaydedilirse bütün saatli hesaplar TIME_ZONE_REQUIRED ile durur ("saat uygulanmıyor"). Yeni kayıt ve güncellemede reddedilir.
@@ -132,11 +134,11 @@ export function validateProfile(body: unknown, now: Date, timeZone: string): Val
     errors.push({
       field: 'timeZone',
       code: 'PLACE_REQUIRED_FOR_TIME',
-      message: 'Doğum saati girildiğinde doğum yerini listeden seçin; saat, doğum yerinin saat dilimine göre hesaplanır.',
+      message: L('Doğum saati girildiğinde doğum yerini listeden seçin; saat, doğum yerinin saat dilimine göre hesaplanır.', 'When you enter a birth time, choose the birthplace from the list; the time is calculated in the birthplace’s time zone.'),
     });
   }
   if (p.timeZone !== null && !isValidTimeZone(p.timeZone)) {
-    errors.push({ field: 'timeZone', code: 'INVALID_TIME_ZONE', message: 'Geçersiz saat dilimi (ör. Europe/Istanbul).' });
+    errors.push({ field: 'timeZone', code: 'INVALID_TIME_ZONE', message: L('Geçersiz saat dilimi (ör. Europe/Istanbul).', 'Invalid time zone (e.g. Europe/Istanbul).') });
   }
 
   // Denetim bulgu 19: takvim tarihi 1800'den önce olmasa da doğum anı UTC'de efemeris başlangıcından önce kalabilir (ör.

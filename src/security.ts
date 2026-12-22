@@ -20,6 +20,7 @@ export type RateLimitOptions = {
 export const DEFAULT_RATE_LIMIT: RateLimitOptions = { max: 120, authMax: 10 };
 
 export const RATE_LIMITED_MESSAGE = 'Çok fazla istek gönderildi. Lütfen biraz bekleyip tekrar deneyin.';
+export const RATE_LIMITED_MESSAGE_EN = 'Too many requests. Please wait a moment and try again.';
 
 /**
  * Sınıflandırma ham adrese (request.url) değil eşleşen rota şablonuna göre yapılır: /v1/%61uth/... gibi yüzde kodlu ya da
@@ -35,7 +36,7 @@ export function registerSecurity(app: FastifyInstance, limits: RateLimitOptions 
     void app.register(cors, {
       origin: [...corsOrigins],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-      allowedHeaders: ['authorization', 'content-type', 'x-poseidon-platform'],
+      allowedHeaders: ['authorization', 'content-type', 'x-poseidon-platform', 'x-poseidon-lang'],
       credentials: false,
       maxAge: 600,
     });

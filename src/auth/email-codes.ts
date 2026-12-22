@@ -1,4 +1,5 @@
 import type { Db } from '../db/types.ts';
+import { L } from '../i18n/locale.ts';
 import { hmacHex, newEmailCode, normalizeEmail, safeEqualHex } from './crypto.ts';
 
 export const EMAIL_CODE_TTL_MS = 10 * 60 * 1000;
@@ -24,7 +25,7 @@ export const EMAIL_FAIL_DAILY_LIMIT = 20;
 export const EMAIL_FAIL_DAILY_LOCK_MS = DAY_MS;
 
 export class RateLimitedError extends Error {
-  constructor(message = 'Çok fazla kod istendi. Lütfen birkaç dakika sonra tekrar deneyin.') {
+  constructor(message = L('Çok fazla kod istendi. Lütfen birkaç dakika sonra tekrar deneyin.', 'Too many codes requested. Please try again in a few minutes.')) {
     super(message);
     this.name = 'RateLimitedError';
   }
@@ -34,10 +35,12 @@ export class RateLimitedError extends Error {
 export class EmailLoginLockedError extends Error {
   readonly retryAfterSeconds: number;
   constructor(retryAfterSeconds: number) {
-    super(
+    super(L(
       'Bu e-posta adresi için çok fazla hatalı kod girildi. Güvenliğiniz için bu adresle e-posta koduyla giriş geçici olarak durduruldu; ' +
         `${describeWait(retryAfterSeconds)} sonra yeniden deneyebilirsiniz. Google veya Apple ile giriş bu durumdan etkilenmez.`,
-    );
+      'Too many incorrect codes were entered for this email address. For your security, email code sign-in for this address has been paused; ' +
+        `you can try again in ${describeWaitEn(retryAfterSeconds)}. Sign in with Google or Apple is not affected.`,
+    ));
     this.name = 'EmailLoginLockedError';
     this.retryAfterSeconds = retryAfterSeconds;
   }
@@ -47,6 +50,13 @@ function describeWait(seconds: number): string {
   const minutes = Math.max(1, Math.ceil(seconds / 60));
   if (minutes < 60) return `yaklaşık ${minutes} dakika`;
   return `yaklaşık ${Math.ceil(minutes / 60)} saat`;
+}
+
+function describeWaitEn(seconds: number): string {
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  if (minutes < 60) return `about ${minutes} minute${minutes === 1 ? '' : 's'}`;
+  const hours = Math.ceil(minutes / 60);
+  return `about ${hours} hour${hours === 1 ? '' : 's'}`;
 }
 
 function codeHash(secret: string, email: string, code: string): string {
@@ -96,9 +106,10 @@ export async function requestEmailCode(db: Db, rawEmail: string, now: Date, secr
   await assertNotLocked(db, key, now);
 
   if ((await countEvents(db, key, 'request', new Date(now.getTime() - DAY_MS))) >= EMAIL_CODE_DAILY_LIMIT) {
-    throw new RateLimitedError(
+    throw new RateLimitedError(L(
       'Bu e-posta adresi için son 24 saatte çok fazla kod istendi. Lütfen daha sonra yeniden deneyin ya da Google veya Apple ile giriş yapın.',
-    );
+      'Too many codes were requested for this email address in the last 24 hours. Please try again later or sign in with Google or Apple.',
+    ));
   }
   const { rows } = await db.query<{ n: number }>(
     'select count(*)::int as n from email_login_codes where email = $1 and created_at > $2',

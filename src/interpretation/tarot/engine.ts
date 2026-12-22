@@ -13,6 +13,10 @@ import { alanOnce, anchorCardSentence, capHedges, comboSentence, firstSentences,
 
 /** Yumuşak sıkıntı sinyalinde çerçevenin başına eklenen destek bilgisi (kriz mesajıyla aynı yardım hattı). */
 export const DESTEK_NOTU = 'Zor bir dönemden geçiyor olabilirsiniz ve bu duygularla yalnız değilsiniz. Kendinizi güvende hissetmiyorsanız 112\'yi arayın; güvendiğiniz biriyle ya da bir uzmanla konuşmak da iyi gelebilir.';
+export const DESTEK_NOTU_EN = 'You may be going through a hard time, and you are not alone with these feelings. If you don’t feel safe, call your local emergency number (112 in Türkiye and Europe, 911 in the US); talking with someone you trust or with a professional can also help.';
+import { isEn, L, locale, type Locale } from '../../i18n/locale.ts';
+import { ordinal } from '../../i18n/en.ts';
+import { labelEn, lowerL, low1En, polishEn, possEn, up1En } from './en-text.ts';
 import { guideClash } from './guide-tone.ts';
 import { astrologySection, cardSourceText, developmentSection, guidanceItems, guidanceSection, loadSourceTemplates, supportNotes, type SourceTemplates } from './source-layer.ts';
 import { loadRuneKnowledge, type RuneKnowledge } from '../rune/knowledge.ts';
@@ -34,6 +38,10 @@ export type Spread = string;
 const AREA_NAMES: Record<Area, string> = {
   genel: 'genel durum', ask: 'aşk', 'ayrilik-barisma': 'ayrılık ve barışma', 'evlilik-aile': 'evlilik ve aile',
   kariyer: 'kariyer', para: 'para', 'kisisel-gelisim': 'kişisel gelişim',
+};
+const AREA_NAMES_EN: Record<Area, string> = {
+  genel: 'the overall situation', ask: 'love', 'ayrilik-barisma': 'breakup and reconciliation', 'evlilik-aile': 'marriage and family',
+  kariyer: 'career', para: 'money', 'kisisel-gelisim': 'personal growth',
 };
 /** Bir temanın "ortak" ya da "çatışan" sayılması için en düşük ağırlık. */
 const THEME_MIN = 0.5;
@@ -76,10 +84,11 @@ const methods = () => (METHODS ??= loadMethodology());
 let SECTIONS: SectionTemplates | null = null;
 const sectionTemplates = () => (SECTIONS ??= loadSectionTemplates());
 /** Rune bilgi tabanı (rune düzeltme): kütüphane başına bir kez yüklenir ve kütüphaneyle karşılaştırılır. */
-const RUNE_K = new WeakMap<TarotLibrary, RuneKnowledge>();
+const RUNE_K: Record<Locale, WeakMap<TarotLibrary, RuneKnowledge>> = { tr: new WeakMap(), en: new WeakMap() };
 export const runeKnowledge = (lib: TarotLibrary): RuneKnowledge => {
-  let k = RUNE_K.get(lib);
-  if (!k) { k = loadRuneKnowledge(lib); RUNE_K.set(lib, k); }
+  const cache = RUNE_K[locale()];
+  let k = cache.get(lib);
+  if (!k) { k = loadRuneKnowledge(lib); cache.set(lib, k); }
   return k;
 };
 
@@ -123,7 +132,7 @@ const topicToArea = (t: Topic | undefined): Area => (t && (AREAS as readonly str
 /** Açılım tanımı; bilinmeyen kimlikte hata. */
 export function spreadOf(lib: TarotLibrary, id: Spread): SpreadDef {
   const s = lib.spreadById.get(id);
-  if (!s) throw new ReadingInputError(`Bilinmeyen açılım: ${id}`);
+  if (!s) throw new ReadingInputError(L(`Bilinmeyen açılım: ${id}`, `Unknown spread: ${id}`));
   return s;
 }
 
@@ -159,10 +168,38 @@ const LOW: Readonly<Record<string, string>> = { İ: 'i', I: 'ı', Ç: 'ç', Ğ: 
 /** Türkçe güvenli küçük harf (yalnız ilk harf). */
 const UP_TR: Readonly<Record<string, string>> = { i: 'İ', ı: 'I', ç: 'Ç', ğ: 'Ğ', ö: 'Ö', ş: 'Ş', ü: 'Ü' };
 /** Türkçe güvenli büyük harf (yalnız ilk harf; toUpperCase'in i → I sorunu yok). */
-const upperFirst = (t: string) => (UP_TR[t.charAt(0)] ?? t.charAt(0).toLocaleUpperCase('tr')) + t.slice(1);
-const lowerFirst = (t: string) => (LOW[t.charAt(0)] ?? t.charAt(0).toLowerCase()) + t.slice(1);
-const CONN_KART = ['Kart', 'Bu kart', 'Söz konusu kart'] as const;
-const CONN_RUNE = ['Rune', 'Bu rune', 'Söz konusu rune'] as const;
+const upperFirst = (t: string) => (isEn() ? up1En(t) : (UP_TR[t.charAt(0)] ?? t.charAt(0).toLocaleUpperCase('tr')) + t.slice(1));
+/** İngilizcede "I" zamiri ve büyük harfle yazılan özel adlar (kart adları, "The Tower") küçülmez. */
+const lowerFirst = (t: string) => (isEn() ? (/^(I\b|The [A-Z]|[A-Z][a-z]* of [A-Z]|[A-Z]{2})/.test(t) ? t : low1En(t)) : (LOW[t.charAt(0)] ?? t.charAt(0).toLowerCase()) + t.slice(1));
+const CONN_KART_TR = ['Kart', 'Bu kart', 'Söz konusu kart'] as const;
+const CONN_RUNE_TR = ['Rune', 'Bu rune', 'Söz konusu rune'] as const;
+const CONN_KART_EN = ['The card', 'This card', 'The card in question'] as const;
+const CONN_RUNE_EN = ['The rune', 'This rune', 'The rune in question'] as const;
+/**
+ * İngilizce sürümde Türkçe metin işleme kurallarının karşılıkları (içerik çevirisindeki alan girişleri: "At work,", "In love," …).
+ * Türkçe yolda TR_RX kullanılır; değerler eski sabitlerle birebir aynıdır.
+ */
+type Rx = {
+  ALAN_GIRIS: RegExp; AREA_LEAD: RegExp; POS_START: RegExp; JOB_SPECIFIC: RegExp; OFF_LOVE: RegExp; LOVE_TXT: RegExp; OFF_MONEY: RegExp; NEG_KEY: RegExp;
+  PRESUME: RegExp; CONNECTOR: RegExp; GENERIC_Q: RegExp; TERS_NOTE: RegExp; META: RegExp; CONNECT: readonly string[];
+};
+const EN_LEADS = 'In family relationships or marriage plans|In marriage or family life|In family life or on the road to marriage|In marriage and family matters|In family relationships|In family life|In the family|At work|In financial matters|In money matters|In love|In a relationship|After a breakup|Around reconciliation or a breakup|Around a breakup or reconciliation|Around a breakup or a reconciliation|When it comes to reconciliation|In a breakup or reconciliation|In a reconciliation or breakup|Around a breakup|In a reconciliation|Around reconciliation|About a breakup|During a reconciliation|During a breakup|If you are considering reconciliation|In this relationship|In your studies|In school matters';
+const EN_RX: Rx = {
+  ALAN_GIRIS: new RegExp(`^(${EN_LEADS}), `, 'u'),
+  AREA_LEAD: /^(At work|In financial matters|In money matters|In your studies|In school matters|In love|In a relationship|In family relationships|In family life|In the family), /u,
+  POS_START: /^(In the past|Right now|At the moment|These days|Looking ahead|Going forward|In the possible|Possible|Reversed|When reversed|In this question|Your question|What you asked)\b/u,
+  JOB_SPECIFIC: /salary|promotion|company|client|customer|venture|business|trade|income|workplace|boss|manager|team|job change|new job|your job|job offer|job interview|career|profession|money|financ|wage|earning|invest|your work|workload|delegat|position|colleague|coworker|work environment|collaborat|leadership|authority/iu,
+  OFF_LOVE: /romantic|love|lover|partner|flirt|marriage|sexual|dating/iu,
+  LOVE_TXT: /this relationship|your relationship|in the relationship|closeness|getting closer|partner|lover|romantic|flirt|dating/iu,
+  OFF_MONEY: /financ|money|income|earning|wealth|budget|material/iu,
+  NEG_KEY: /indifference|withdraw|upheaval|lowest point|conflict|anxiety|worry|resentment|restrict|hurt/iu,
+  PRESUME: /\b(excuse|arrogan|lazy|laziness|selfish|stubborn|blam|instead of complaining|instead of running|scholarship|donat|inner revolution|animals|nature)/iu,
+  CONNECTOR: /^(Still|However|But|So|Therefore|For this reason|On the other hand),?\s+/u,
+  GENERIC_Q: /^In your daily life|^These days .* mean|position points to|the difference between/u,
+  TERS_NOTE: /\b(came up|comes up|appears|is|has come up) reversed\b/u,
+  META: /\b(when|in the|in its) (upright|reversed)( position)?\b|\bposition\b/u,
+  CONNECT: ['Also,', 'Besides that,', 'At the same time,'],
+};
 const SIMGELER = ['simgeler;', 'anlatır;', 'yansıtır;', 'çağrıştırır;'] as const;
 /** 12 ev giriş cümlesi çeşidi: evler arasında ortak sıra (her evin kendi dizisi olduğundan kayıt dizin üzerinden tutulur; denetçi P-4b). */
 const EV_IX_D = ['0', '1', '2', '3', '4', '5'] as const;
@@ -175,25 +212,29 @@ const ALAN_GIRIS = /^(Aile ilişkilerinde ya da evlilik planlarında|İş hayat�
 const SECENEK_NOTR: Readonly<Record<string, string>> = {
   'secenek-a': 'Birinci etken', 'secenek-b': 'İkinci etken', 'secenek-a-gelisme': 'Birinci etkenin gidişi', 'secenek-b-gelisme': 'İkinci etkenin gidişi',
 };
+const SECENEK_NOTR_EN: Readonly<Record<string, string>> = {
+  'secenek-a': 'First Factor', 'secenek-b': 'Second Factor', 'secenek-a-gelisme': 'How the First Factor Unfolds', 'secenek-b-gelisme': 'How the Second Factor Unfolds',
+};
 /** Seçenek dilini nötr etken diline çevirir ("Birinci seçenek konumunda" → "Birinci etken konumunda"). */
-const notrSecenek = (t: string) => t
+const notrSecenek = (t: string) => (isEn() ? t
+  .replace(/\b(First|first|Second|second) (option|path)\b/gu, '$1 factor').replace(/\b(this|that) (option|path)\b/gu, 'this direction') : t
   .replace(/(Birinci|birinci|İkinci|ikinci) yolun olası gelişmesinde/gu, (_m, a: string) => `${a} etkenin gidişinde`)
   .replace(/(Birinci|birinci|İkinci|ikinci) seçeneğin/gu, '$1 etkenin').replace(/(Birinci|birinci|İkinci|ikinci) seçenekte/gu, '$1 etkende')
-  .replace(/(Birinci|birinci|İkinci|ikinci) seçenek/gu, '$1 etken').replace(/bu seçenekte/gu, 'bu yönde').replace(/bu yolda/gu, 'bu yönde');
+  .replace(/(Birinci|birinci|İkinci|ikinci) seçenek/gu, '$1 etken').replace(/bu seçenekte/gu, 'bu yönde').replace(/bu yolda/gu, 'bu yönde'));
 /** Aşk ve ilişki dışındaki sorularda romantik anahtar ("romantik teklif") seçilmez (tek seferde düzeltme madde 4). */
 const OFF_LOVE = /romantik|aşk|sevgili|partner|flört|evlilik|cinsel/u;
 const LOVE_AREAS = new Set(['ask', 'ayrilik-barisma', 'evlilik-aile']);
 const LOVE_TXT = /bu ilişki|ilişkinizde|ilişkide|yakınlaşma|partner|sevgili|romantik|flört/iu;
-const keyFits = (k: string, area: string) => (area === 'para' || !OFF_MONEY.test(k)) && (LOVE_AREAS.has(area) || !OFF_LOVE.test(k));
+const keyFits = (k: string, area: string) => (area === 'para' || !RX().OFF_MONEY.test(k)) && (LOVE_AREAS.has(area) || !RX().OFF_LOVE.test(k));
 /** Hem güç hem zorlanma taşıyan kartlar: kısa cevapta destek tonu taşımaz. */
 const MIXED_CARDS = new Set(['asalar-09']);
 /** "X ihtiyacı" öbeği; anahtar zaten ihtiyaç bildiriyorsa ("dinlenme ihtiyacı") yinelenmez. */
-const ihtiyac = (k: string) => (/ihtiya[cç]/u.test(k) ? k : `${k} ihtiyacı`);
+const ihtiyac = (k: string) => (isEn() ? (/\bneed/u.test(k) ? k : `the need for ${k}`) : /ihtiya[cç]/u.test(k) ? k : `${k} ihtiyacı`);
 /** Ters kartın destek rolünde anılan düz anahtarı: olumsuz anlamlı anahtarla ("ilgisizlik ihtiyacı") ihtiyaç öbeği kurulmaz. */
 const NEG_KEY = /ilgisizlik|içe kapanma|sarsıntı|en zor nokta|çatışma|kaygı|kırgınlık|kısıtlan/u;
 const tersIhtiyac = (c: Card): string | undefined => {
-  const d = c.anahtar.duz.find((k) => !NEG_KEY.test(k));
-  return d && tonT(c.temalar.duz) >= 0.3 ? ihtiyac(d.toLocaleLowerCase('tr')) : undefined;
+  const d = c.anahtar.duz.find((k) => !RX().NEG_KEY.test(k));
+  return d && tonT(c.temalar.duz) >= 0.3 ? ihtiyac(lowerL(d)) : undefined;
 };
 /** Tema ağırlıklarından ton (−1 zorlayıcı … +1 destekleyici). */
 const tonT = (temalar: Readonly<Record<string, number>>) => {
@@ -211,19 +252,42 @@ const JOB_SPECIFIC = /maaş|terfi|şirket|müşteri|girişim|ticaret|gelir|iş ?
 const AREA_LEAD = /^(İş hayatında|Maddi konularda|Eğitim hayatınızda|Eğitim sürecinde|Aşkta|İlişkide|Aile ilişkilerinde|Aile içinde) /u;
 /** Konum ya da kart adıyla başlayan cümleye nesne öbeği eklenmez. */
 const POS_START = /^(Geçmişte|Şu anda|Şu sıralar|İleriye|Gidişata|Olası|Ters|Bu soruda|Sorunuz|Sorduğunuz)\b/u;
+const TR_RX: Rx = {
+  ALAN_GIRIS, AREA_LEAD, POS_START, JOB_SPECIFIC, OFF_LOVE, LOVE_TXT, OFF_MONEY, NEG_KEY,
+  PRESUME: /\b(bahane|kibir|kibre|tembel|bencil|inat|suçla|şikâyet etmek yerine|kaçmak yerine|burs|bağış|içsel devrim|hayvanlara|doğaya)/iu,
+  CONNECTOR: /^(Yine de|Ancak|Ama|Bu yüzden|Bu nedenle|Öte yandan),?\s+/u,
+  GENERIC_Q: /^Gündelik hayatınızda|^Şu sıralar .* ne anlama geliyor|konumunun işaret ettiği|arasındaki farkı/u,
+  TERS_NOTE: /\bters (geldi|duruyor|çıktı)\b/u,
+  META: /\b(düz|ters) (geldiğinde|gelişte|konumda)\b|\bkonumunda\b/u,
+  CONNECT: ['Ayrıca', 'Bunun yanında', 'Aynı zamanda'],
+};
+const RX = (): Rx => (isEn() ? EN_RX : TR_RX);
+
+const LEAD1_TR = ['Sorunuz açısından {kart}, en çok {k} temasına işaret ediyor.', 'Bu soruda {kart} öncelikle {k} yanını öne çıkarıyor.', 'Sorduğunuz konuda {kart} en belirgin biçimde {k} temasını taşıyor.'] as const;
+const LEAD1_EN = ['For your question, {kart} points most to the theme of {k}.', 'Here, {kart} brings the {k} side forward first.', 'In what you asked about, {kart} carries the theme of {k} most clearly.'] as const;
+const BAG_EN = [
+  '{TK} when the cards come together, the line that stands out is {t1}, and the theme that completes it is {t2}.',
+  '{TK} the reading’s center of gravity is {t1}; {t2} colors how this theme is lived.',
+  '{TK} looking at the spread as a whole, {t1} catches the eye first, then {t2}.',
+  '{TK} the cards speak together in the direction of {t1}; the theme that accompanies them is {t2}.',
+  '{TK} the theme of {t1} stands at the center of the picture, with {t2} at its edge.',
+  '{TK} the theme that holds the reading together is {t1}; the theme that comes into focus beside it is {t2}.',
+] as const;
 
 export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread: Spread, drawn: readonly DrawnCard[]): Reading {
-  if (analysis.status !== 'tamam') throw new ReadingInputError('Yalnızca yorumlanabilir sorular için yorum üretilir.');
+  if (analysis.status !== 'tamam') throw new ReadingInputError(L('Yalnızca yorumlanabilir sorular için yorum üretilir.', 'A reading is produced only for questions that can be interpreted.'));
+  const R = RX();
+  const en = isEn();
   const def = spreadOf(lib, spread);
   const positions = def.pozisyonlar;
   const single = positions.length === 1;
   const P = (p: string) => lib.positions[p]!;
-  if (drawn.length !== positions.length) throw new ReadingInputError(`Bu açılım ${positions.length} kart ister.`);
-  if (new Set(drawn.map((d) => d.id)).size !== drawn.length) throw new ReadingInputError('Aynı kart iki kez kullanılamaz.');
+  if (drawn.length !== positions.length) throw new ReadingInputError(L(`Bu açılım ${positions.length} kart ister.`, `This spread needs ${positions.length} cards.`));
+  if (new Set(drawn.map((d) => d.id)).size !== drawn.length) throw new ReadingInputError(L('Aynı kart iki kez kullanılamaz.', 'The same card cannot be used twice.'));
   const cards = drawn.map((d) => {
     const c = lib.byId.get(d.id);
-    if (!c) throw new ReadingInputError(`Bilinmeyen kart: ${d.id}`);
-    if (d.ters && c.tersOlmaz) throw new ReadingInputError(`${c.ad} ters gelmez.`);
+    if (!c) throw new ReadingInputError(L(`Bilinmeyen kart: ${d.id}`, `Unknown card: ${d.id}`));
+    if (d.ters && c.tersOlmaz) throw new ReadingInputError(L(`${c.ad} ters gelmez.`, `${c.ad} cannot come up reversed.`));
     return c;
   });
   const kind: 'tarot' | 'rune' = cards.every((c) => c.arkana === 'rune') ? 'rune' : 'tarot';
@@ -231,8 +295,8 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   /** Kart bölümü başlığındaki konum adı: 12 ev açılımında kapsamlı ev başlığı (§11; kart üstündeki kısa ad korunur). */
   // Karar açılımı soruda iki seçenek yokken seçenek adıyla anılmaz (tek seferde düzeltme madde 5): nötr etken adları
   const secenekYok = spread === 'karar' && !analysis.ikiSecenek;
-  const posAd = (pos: string) => (secenekYok && SECENEK_NOTR[pos]) || P(pos).ad;
-  const posTitle = (pos: string) => (meth.evler?.[pos] ? `${pos.slice(3)}. Ev · ${meth.evler[pos]!.baslik}` : posAd(pos));
+  const posAd = (pos: string) => (secenekYok && (en ? SECENEK_NOTR_EN : SECENEK_NOTR)[pos]) || P(pos).ad;
+  const posTitle = (pos: string) => (meth.evler?.[pos] ? (en ? `${up1En(ordinal(Number(pos.slice(3))))} House · ${meth.evler[pos]!.baslik}` : `${pos.slice(3)}. Ev · ${meth.evler[pos]!.baslik}`) : posAd(pos));
   /** Her kartın çekilen yönü (temalar, anlamlar, düşünme sorusu). */
   const S = cards.map((c, i) => side(c, drawn[i]!.ters ? 'ters' : 'duz'));
 
@@ -249,7 +313,12 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     const evlilikOk = area === 'evlilik-aile' ? analysis.subject !== 'aile' && !yakin : analysis.altKonu === 'evlilik-istegi' || analysis.subject === 'es';
     const aileOk = area === 'evlilik-aile' || area === 'genel' || analysis.subject === 'aile' || yakin || evlilikOk;
     const isOk = area === 'kariyer' || area === 'para' || area === 'genel' || analysis.subject === 'is-ortami';
-    const parts = [
+    const parts = en ? [
+      ...(evlilikOk ? [] : ['marriage', 'marry', 'wedding', 'engagement', 'families’ approval', 'your spouse']),
+      ...(area === 'para' || area === 'evlilik-aile' ? [] : ['inheritance']),
+      ...(aileOk ? [] : ['\\bfamily', '\\bhome\\b']),
+      ...(isOk ? [] : ['your work\\b', 'your job', 'at work\\b', 'workload', 'career', 'salary', 'promotion', 'profession']),
+    ] : [
       ...(evlilikOk ? [] : ['evlilik', 'düğün', 'nişan', 'ailelerin onay', 'eşiniz']),
       ...(area === 'para' || area === 'evlilik-aile' ? [] : ['miras']),
       ...(aileOk ? [] : ['aile', 'yuva']),
@@ -259,7 +328,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   })();
   const objOk = (t: string) => !offObj || !offObj.test(t);
   /** Evlilik söz konusu değilse çift alan girişi tek alana iner ("Aile ilişkilerinde ya da evlilik planlarında" → "Aile ilişkilerinde"). */
-  const objLead = (t: string) => (offObj?.test('evlilik') ? t.replace(/Aile ilişkilerinde ya da evlilik planlarında|Evlilik ya da aile konusunda/u, 'Aile ilişkilerinde') : t);
+  const objLead = (t: string) => (en ? (offObj?.test('marriage') ? t.replace(/In family relationships or marriage plans|In marriage or family life|In family life or on the road to marriage|In marriage and family matters/u, 'In family relationships') : t) : offObj?.test('evlilik') ? t.replace(/Aile ilişkilerinde ya da evlilik planlarında|Evlilik ya da aile konusunda/u, 'Aile ilişkilerinde') : t);
   const keyOk = (k: string) => keyFits(k, area) && objOk(k);
   const seed = createHash('sha256')
     .update([ENGINE_VERSION, lib.version, spread, area, second ?? '', analysis.type, analysis.reframe ?? '', ...drawn.map((d) => `${d.id}:${d.ters ? 1 : 0}`), ...(kind === 'rune' ? [`odak:${(analysis.odak ?? []).join(',')}`, analysis.soruYok ? 'sorusuz' : ''] : [])].join('|'))
@@ -278,7 +347,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     u.add(ix); usedVariants.set(variants, u);
     return variants[ix]!;
   };
-  const name = (c: Card, cs?: Case) => (cs ? ek(c.ad, cs, { possessive: c.iyelik }) : c.ad);
+  const name = (c: Card, cs?: Case) => (cs ? (en ? possEn(c.ad) : ek(c.ad, cs, { possessive: c.iyelik })) : c.ad);
   const themeName = (t: string) => lib.themes[t]?.ad ?? t;
   const fill = (tpl: string, vars: Record<string, Card | string | number>) =>
     tpl.replace(/\{(\w+)(?::(in))?\}/g, (_, key: string, cs?: string) => {
@@ -321,8 +390,8 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     return out;
   };
   /** Art arda iki cümle aynı sözcükle başlıyorsa ikincisine bağlaç eklenir (§20); kart adıyla başlayan cümleye dokunulmaz. */
-  const CONNECT = ['Ayrıca', 'Bunun yanında', 'Aynı zamanda'] as const;
-  const startsWithName = (t: string) => cards.some((c) => t.startsWith(c.ad));
+  const CONNECT = R.CONNECT;
+  const startsWithName = (t: string) => cards.some((c) => t.startsWith(c.ad) || (en && t.startsWith(`The ${c.ad}`)));
   const connect = (ss: string[]): string[] => {
     for (let k = 1; k < ss.length; k++) {
       if (firstWordOf(ss[k]!) !== firstWordOf(ss[k - 1]!) || startsWithName(ss[k]!) || !firstWordOf(ss[k]!)) continue;
@@ -375,6 +444,10 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   const egitim = area === 'kisisel-gelisim' && analysis.konuEtiketi === 'egitim';
   const eduText = (s: (typeof S)[number], a: Area): string => {
     const k = s.anlam.kariyer;
+    if (en) {
+      if (!egitim || a !== 'kisisel-gelisim' || !k?.startsWith('At work, ') || R.JOB_SPECIFIC.test(k.slice(9))) return s.anlam[a];
+      return `${analysis.anaOge?.yakin ? 'In school matters,' : 'In your studies,'} ${k.slice(9)}`;
+    }
     if (!egitim || a !== 'kisisel-gelisim' || !k?.startsWith('İş hayatında ') || JOB_SPECIFIC.test(k.slice(13))) return s.anlam[a];
     // Soru bir yakının okulu ya da sınavıysa ("torununuzun okulu") iyeliksiz anılır (denetçi 9b1d560)
     return `${analysis.anaOge?.yakin ? 'Eğitim sürecinde' : 'Eğitim hayatınızda'} ${k.slice(13)}`;
@@ -382,10 +455,12 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   const deepen = (c: Card, ters: boolean, intro: string | null, text0: string, side: (typeof S)[number], i: number): string => {
     const d = lib.depth?.get(c.id);
     // Pozisyon cümlesi kartın ters geldiğini zaten söylüyorsa sonraki cümleler yeniden "Ters …" diye başlamaz (denetçi D3-2)
-    const saidTers = !!intro && /(^|[^\p{L}])ters([^\p{L}]|$)/iu.test(intro);
+    const saidTers = !!intro && (en ? /\breversed\b/iu : /(^|[^\p{L}])ters([^\p{L}]|$)/iu).test(intro);
     // Cümle başındaki "Ters gelişteki mesaj", "Tersinden okunan mesaj", "Ters gelişte …" gibi biçimler de (denetçi F7 notu)
     const own = c.arkana === 'rune' ? 'Runenin' : 'Kartın';
-    const unTers = (t: string) => (!saidTers ? t : t
+    const unTers = (t: string) => (!saidTers ? t : en ? t
+      .replace(/(^|[.!?] )(?:When reversed|Reversed|In its reversed position|When it comes up reversed), (\p{L})/gu, (_m, p: string, ch: string) => `${p}${ch.toUpperCase()}`)
+      .replace(/(^|[.!?] )The reversed message, /gu, `$1The ${c.arkana === 'rune' ? 'rune' : 'card'}’s message, `) : t
       .replace(/(^|[.!?] )(?:Ters gelişin mesajı|Ters gelişteki mesaj|Ters konumdaki mesaj|Ters gelişte mesaj|Tersinden (?:bakıldığında|okunduğunda|okunan) mesaj),/gu, `$1${own} mesajı,`)
       .replace(/(^|[.!?] )Ters gelişin /gu, `$1${own} `)
       .replace(/(^|[.!?] )Ters (?:gelen|konumdaki|gelişte|konumda) (\p{L})/gu, (_m, p: string, ch: string) => `${p}${upperFirst(ch)}`)
@@ -394,19 +469,19 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     const named = !!intro && intro.includes(c.ad);
     const esc = c.ad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     // Bağlayıcı ve ilk "simgeler;" yüklemi okuma içinde çeşitlenir (denetçi P-3b)
-    const conn = () => pickCycle(c.arkana === 'rune' ? CONN_RUNE : CONN_KART);
-    const text = (named ? unTers(text0).replace(new RegExp(`^(Ters )?${esc}(,)? `, 'u'), (_m, _t, comma: string | undefined) => `${conn()}${comma ?? ''} `) : unTers(text0))
+    const conn = () => pickCycle(c.arkana === 'rune' ? (en ? CONN_RUNE_EN : CONN_RUNE_TR) : (en ? CONN_KART_EN : CONN_KART_TR));
+    const text = (named ? unTers(text0).replace(new RegExp(en ? `^(?:The |the )?${esc.replace(/^The /u, '')}( reversed)?(,)? ` : `^(Ters )?${esc}(,)? `, 'u'), (_m, _t, comma: string | undefined) => `${conn()}${comma ?? ''} `) : unTers(text0))
       .replace(/ simgeler; /u, () => ` ${pickCycle(SIMGELER)} `);
     const base = intro ? `${intro} ${text}` : text;
     // Aynı fikri yineleyen cümle atlanır (4 sözcüklük ortak dizi; ör. konum cümlesi ile anlam cümlesi aynı ifadeyi taşıyorsa)
     const head: string[] = [];
     // 7+ kartta konum başlıkta yazılı; kalıp konum cümlesi kısa metne alınmaz (ters kartta yön bilgisi yapıcı imkân cümlesindedir)
     // Zaman dışı konumlarda (engel, öneri, gizli etki …) sabit konum kalıbı yerine kart × konum cümlesi (özgünlük talimatı madde 2)
-    const k0 = (side.anahtar.find(keyOk) ?? side.anahtar[0] ?? '').toLocaleLowerCase('tr');
+    const k0 = lowerL(side.anahtar.find(keyOk) ?? side.anahtar[0] ?? '');
     // Düz anlamı zorlayıcı kartta ("kaygı", "ilgisizlik") ihtiyaç öbeği kurulmaz (son tur madde 3)
     const kp = ters && c.arkana !== 'rune' ? tersIhtiyac(c) : undefined;
     const posSn = single || cards.length >= 7 || c.arkana === 'rune' ? null
-      : positionSentence(positions[i]!, ters ? `ters ${c.ad}` : c.ad, k0, kp, pickCycle);
+      : positionSentence(positions[i]!, ters ? (en ? labelEn(c.ad, true) : `ters ${c.ad}`) : c.ad, k0, kp, pickCycle);
     const lead = single || cards.length >= 7 ? [] : posSn ? [posSn] : sents(intro);
     for (const sn of [...lead, ...sents(single ? unTers(text0) : text)]) if (!repeats(head, sn)) head.push(sn);
     // Son çare: kartın genel anlam metni (alan metni tek cümleyse ikinci cümle buradan gelir)
@@ -457,7 +532,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   }) : null;
   if (runeBuilt?.cerceveEk) sections[0] = { tur: 'cerceve', metin: `${sections[0]!.metin} ${runeBuilt.cerceveEk}` };
   // Yumuşak sıkıntı sinyali (denetçi önerisi 05.12.2026): yorum verilir, çerçevenin başında destek bilgisi yer alır
-  if (analysis.destekNotu && sections[0]?.tur === 'cerceve') sections[0] = { tur: 'cerceve', metin: `${DESTEK_NOTU} ${sections[0].metin}` };
+  if (analysis.destekNotu && sections[0]?.tur === 'cerceve') sections[0] = { tur: 'cerceve', metin: `${L(DESTEK_NOTU, DESTEK_NOTU_EN)} ${sections[0].metin}` };
 
   // 2) Kart kart okuma
   cards.forEach((c, i) => {
@@ -479,7 +554,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
       : c.pozisyon[pos];
     sections.push({
       tur: 'kart',
-      baslik: single ? `${c.ad}${ters ? ' (Ters)' : ''}` : `${posTitle(pos)} · ${c.ad}${ters ? ' (Ters)' : ''}`,
+      baslik: single ? `${c.ad}${ters ? L(' (Ters)', ' (Reversed)') : ''}` : `${posTitle(pos)} · ${c.ad}${ters ? L(' (Ters)', ' (Reversed)') : ''}`,
       metin: runeBuilt ? runeBuilt.kartMetinleri[i]! : deepen(c, ters, intro, text, S[i]!, i),
       kart: c.id,
       ters,
@@ -499,7 +574,8 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     const c0 = cards[0]!;
     const kind = t.temkinli.includes(c0.id) ? 'temkin' : t.kosullu.includes(c0.id) || drawn[0]!.ters ? 'kosul' : 'destek';
     const label = { destek: 'Destekleyen tema', kosul: 'Koşullara bağlı tema', temkin: 'Temkin öneren tema' }[kind];
-    sections.push({ tur: 'egilim', metin: `Sembolik eğilim: ${label}. ${c0.ad}${drawn[0]!.ters ? ' (ters)' : ''} bu soruda ${kind === 'destek' ? 'destekleyici' : kind === 'kosul' ? 'koşullara bağlı' : 'temkinli olmayı düşündüren'} bir temayı simgeler. Bu bir evet ya da hayır cevabı veya olasılık değildir; kararınızı düşünmeniz için bir çerçevedir.` });
+    if (en) sections.push({ tur: 'egilim', metin: `Symbolic tendency: ${{ destek: 'A supportive theme', kosul: 'A theme that depends on conditions', temkin: 'A theme that suggests caution' }[kind]}. ${labelEn(c0.ad, drawn[0]!.ters)} symbolizes ${kind === 'destek' ? 'a supportive' : kind === 'kosul' ? 'a condition-dependent' : 'a cautionary'} theme for this question. This is not a yes or no answer or a probability; it is a frame to help you think through your decision.` });
+    else sections.push({ tur: 'egilim', metin: `Sembolik eğilim: ${label}. ${c0.ad}${drawn[0]!.ters ? ' (ters)' : ''} bu soruda ${kind === 'destek' ? 'destekleyici' : kind === 'kosul' ? 'koşullara bağlı' : 'temkinli olmayı düşündüren'} bir temayı simgeler. Bu bir evet ya da hayır cevabı veya olasılık değildir; kararınızı düşünmeniz için bir çerçevedir.` });
   }
 
   // 3) Temalar: pozisyon ağırlıklı toplam; kaç kartta göründüğü
@@ -572,7 +648,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   // İkinci konu: son kartın o alandaki anlamı (Baskın Temalar bölümünün sonunda)
   if (!runeBuilt && second && second !== area && cards.length > 1) {
     const at = sections.map((x) => x.tur).lastIndexOf('temalar');
-    const item = { tur: 'temalar' as const, metin: fill(pick(T['ikinci-konu']), { konu: AREA_NAMES[second], metin: S[cards.length - 1]!.anlam[second] }) };
+    const item = { tur: 'temalar' as const, metin: fill(pick(T['ikinci-konu']), { konu: (en ? AREA_NAMES_EN : AREA_NAMES)[second], metin: S[cards.length - 1]!.anlam[second] }) };
     if (at >= 0) sections.splice(at + 1, 0, item); else sections.push(item);
   }
   sections.push(...built.sonra.filter((x) => x.tur === 'ana-mesaj'));
@@ -647,8 +723,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     // Kısa okumada her kart için tek cümlelik öneri. Danışanın bir kusuru varmış gibi başlayan cümle ("Bahane üretmek yerine…")
     // soruya bağlanmadığından atlanır; kartın sonraki öneri cümlesi kullanılır (denetçi 6660665, madde 7)
     // Rakip kıyası 2. tur (bulgu 6): uygulaması zor ya da soruya yabancı öneri cümleleri ("bir burs ya da bağışla…", "içsel devriminizi") da atlanır.
-    const PRESUME = /\b(bahane|kibir|kibre|tembel|bencil|inat|suçla|şikâyet etmek yerine|kaçmak yerine|burs|bağış|içsel devrim|hayvanlara|doğaya)/iu;
-    const CONNECTOR = /^(Yine de|Ancak|Ama|Bu yüzden|Bu nedenle|Öte yandan),?\s+/u;
+    const { PRESUME, CONNECTOR } = R;
     const oneAdvice = (t: string) => {
       const ss = t.split(/(?<=[.!?])\s+/u);
       const k = ss.findIndex((s) => !PRESUME.test(s));
@@ -665,7 +740,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
       // Öneri adayları: kartın öneri metnindeki bütün uygun cümleler (ilki varsayılan; eğilimle çelişirse sonraki denenir)
       const alts = t.split(/(?<=[.!?])\s+/u).filter((sn) => !PRESUME.test(sn)).map((sn) => upperFirst(sn.replace(CONNECTOR, '')));
       const first = oneAdvice(t);
-      return [{ i: x.i, kart: x.ters ? `ters ${x.c.ad}` : x.c.ad, t: first, alts: [first, ...alts.filter((sn) => sn !== first)] }];
+      return [{ i: x.i, kart: x.ters ? (en ? labelEn(x.c.ad, true) : `ters ${x.c.ad}`) : x.c.ad, t: first, alts: [first, ...alts.filter((sn) => sn !== first)] }];
     });
     const dev = single ? null : developmentSection(ctx), guide = single ? null : guidanceSection(ctx);
     const before = sections.findIndex((x) => x.tur === 'ana-mesaj');
@@ -688,7 +763,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
 
   // Genel Özet (§17–18): istisnasız her açılımda
   const ORD = ['', 'birinci', 'ikinci', 'üçüncü', 'dördüncü', 'beşinci', 'altıncı', 'yedinci', 'sekizinci', 'dokuzuncu', 'onuncu', 'on birinci', 'on ikinci'];
-  const sumPoz = (pos: string) => (meth.evler?.[pos] ? `${ORD[Number(pos.slice(3))]} ev (${meth.evler[pos]!.baslik})` : P(pos).ad);
+  const sumPoz = (pos: string) => (meth.evler?.[pos] ? (en ? `${ordinal(Number(pos.slice(3)))} house (${meth.evler[pos]!.baslik})` : `${ORD[Number(pos.slice(3))]} ev (${meth.evler[pos]!.baslik})`) : P(pos).ad);
   // Soru alanıyla en ilgili evler (§18 örneği: aşk sorusunda 5. ve 7. ev); öteki açılımlarda pozisyonun kendi alanı
   const EV_ILGI: Record<Area, readonly string[]> = {
     ask: ['ev-5', 'ev-7'], 'ayrilik-barisma': ['ev-7', 'ev-5'], 'evlilik-aile': ['ev-4', 'ev-7'], kariyer: ['ev-10', 'ev-6'],
@@ -743,7 +818,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   const shortCards: ShortCard[] = cards.map((c, i) => ({
     ad: c.ad, ters: drawn[i]!.ters, ton: tonOf(i), ...(HEAVY_CARDS.has(c.id) ? { agir: true } : {}), gelecek: FUT.has(positions[i]!) || (cards.length > 1 && positions[i] === lastT),
     // Sorunun alanına yabancı anahtar ("aşk sorusunda Tılsım Beşlisi ile gelen maddi zorlanma") seçilmez (rakip kıyası 2. tur, bulgu 6)
-    key: (S[i]!.anahtar.find(keyOk) ?? S[i]!.anahtar[0] ?? topThemeOf(i)?.ad ?? c.ad).toLocaleLowerCase('tr'),
+    key: lowerL(S[i]!.anahtar.find(keyOk) ?? S[i]!.anahtar[0] ?? topThemeOf(i)?.ad ?? c.ad),
     // Ters kart destek konumunda anılırsa gölge teması değil, düz anlamına duyulan ihtiyaç ("ters Ölüm ile gelen dönüşüm ihtiyacı")
     // Düz anlamı zorlayıcı kartta ("ilgisizlik") ihtiyaç öbeği kurulmaz (tek seferde düzeltme madde 7)
     ...(drawn[i]!.ters && tersIhtiyac(c) ? { keyPos: tersIhtiyac(c)! } : {}),
@@ -752,7 +827,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   }));
   const topic = shortTopicPhrase(analysis, asked === 'genel' && def.alan ? def.alan : asked, second && second !== area ? second : null);
   const kisa: ReadingSection[] = [];
-  if (analysis.destekNotu) kisa.push({ tur: 'cerceve', metin: DESTEK_NOTU });
+  if (analysis.destekNotu) kisa.push({ tur: 'cerceve', metin: L(DESTEK_NOTU, DESTEK_NOTU_EN) });
   kisa.push({ tur: 'cevap', metin: shortAnswer(analysis, topic, shortCards, pickCycle, kind === 'rune' ? 'rune' : 'kart') });
   let yerDone = false;
   let leadSeen = false;
@@ -775,28 +850,27 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     // Tek kartta paragraf, kartı soruya bağlayan kısa bir cümleyle açılır; kısa cevapta anılan ilk anahtar yerine kartın ikinci
     // anahtarı kullanılır (yeni bilgi). Sözlük tanımı gibi duran cümle ikinci sıraya geçer (denetçi eadffd4 notu 3).
     if (single && !runeBuilt && ks[0]) {
-      const kart = drawn[i]!.ters ? `ters ${cards[i]!.ad}` : cards[i]!.ad;
+      const kart = drawn[i]!.ters ? (en ? labelEn(cards[i]!.ad, true) : `ters ${cards[i]!.ad}`) : cards[i]!.ad;
       const keys = S[i]!.anahtar.filter(keyOk);
-      const low0 = ks[0].toLocaleLowerCase('tr');
-      const k2 = keys.slice(1).map((k) => k.toLocaleLowerCase('tr')).find((k) => !low0.includes(k) && k !== shortCards[0]!.key);
+      const low0 = lowerL(ks[0]);
+      const k2 = keys.slice(1).map((k) => lowerL(k)).find((k) => !low0.includes(k) && k !== shortCards[0]!.key);
       if (k2) {
-        const lead = pickCycle(['Sorunuz açısından {kart}, en çok {k} temasına işaret ediyor.', 'Bu soruda {kart} öncelikle {k} yanını öne çıkarıyor.', 'Sorduğunuz konuda {kart} en belirgin biçimde {k} temasını taşıyor.']);
+        const lead = pickCycle(en ? LEAD1_EN : LEAD1_TR);
         // Sonraki cümle kartın adıyla başlıyorsa ad yinelenmez ("Kılıç İkilisi, iki seçenek …" → "İki seçenek …")
-        const nm = new RegExp(`^(Ters )?${cards[i]!.ad}, `, 'u');
-        if (nm.test(ks[0])) { const r = ks[0].replace(nm, ''); ks[0] = r.charAt(0).toLocaleUpperCase('tr') + r.slice(1); }
+        const nm = en ? new RegExp(`^(?:The |the )?${cards[i]!.ad.replace(/^The /u, '')}( reversed)?, `, 'u') : new RegExp(`^(Ters )?${cards[i]!.ad}, `, 'u');
+        if (nm.test(ks[0])) { const r = ks[0].replace(nm, ''); ks[0] = en ? up1En(r) : r.charAt(0).toLocaleUpperCase('tr') + r.slice(1); }
         ks.unshift(lead.replace('{kart}', kart).replace('{k}', k2).replace(/en çok çok /u, 'öncelikle çok '));
-      } else ks[0] = anchorCardSentence(ks[0], drawn[i]!.ters ? `Ters ${cards[i]!.ad}` : cards[i]!.ad, pickCycle);
+      } else ks[0] = anchorCardSentence(ks[0], drawn[i]!.ters ? (en ? labelEn(cards[i]!.ad, true) : `Ters ${cards[i]!.ad}`) : cards[i]!.ad, pickCycle);
     }
     if (!runeBuilt && ks[0]) ks[0] = varyPositionOpener(ks[0], pickCycle);
     // Akışa sokulamayan "Kart, … simgeleyebilir." cümlesinde özne kartın adı olur
-    if (!runeBuilt) for (let k = 0; k < ks.length; k++) ks[k] = ks[k]!.replace(/^(Söz konusu kart|Bu kart|Kart), /u, `${drawn[i]!.ters ? `Ters ${cards[i]!.ad}` : cards[i]!.ad}, `);
+    if (!runeBuilt) for (let k = 0; k < ks.length; k++) ks[k] = ks[k]!.replace(en ? /^(The card in question|This card|The card), /u : /^(Söz konusu kart|Bu kart|Kart), /u, `${drawn[i]!.ters ? (en ? labelEn(cards[i]!.ad, true) : `Ters ${cards[i]!.ad}`) : cards[i]!.ad}, `);
     // Tek cümleye düşen kart paragrafı (ters bildirimi atıldığında) kartın kendi metninden ikinci bir cümleyle tamamlanır
     // (özgünlük talimatı madde 5: tek cümleyle geçilen kart olmasın)
     if (!runeBuilt && flowText(ks, () => '').split(/(?<=(?<!\d)[.!?…])\s+/u).filter(Boolean).length < 2) {
-      const TERS_NOTE = /\bters (geldi|duruyor|çıktı)\b/u;
+      const { TERS_NOTE, META } = R;
       // Teknik dil ("düz geldiğinde", "Kartın mesajı,") tamamlama cümlesinde kullanılmaz ya da sadeleşir
-      const META = /\b(düz|ters) (geldiğinde|gelişte|konumda)\b|\bkonumunda\b/u;
-      const plain = (sn: string) => naturalCardSentence(sn, pickCycle).replace(/^(Kartın|Runenin) (düz |ters )?mesajı, /u, 'Asıl mesaj, ');
+      const plain = (sn: string) => (en ? naturalCardSentence(sn, pickCycle).replace(/^The (card|rune)’s (upright |reversed )?message, /u, 'The core message, ') : naturalCardSentence(sn, pickCycle).replace(/^(Kartın|Runenin) (düz |ters )?mesajı, /u, 'Asıl mesaj, '));
       const cand = (pools[i] ?? []).map((sn) => objLead(plain(sn))).filter((sn) => !META.test(sn) && objOk(sn));
       const add = cand
         .find((sn) => !TERS_NOTE.test(sn) && !ks.includes(sn) && !repeats(ks, sn) && !sameIdea(ks, sn))
@@ -808,15 +882,15 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     // alan girişi ("İş hayatında") nesnenin yer öbeğiyle değişir; giriş yoksa cümlenin başına eklenir
     const yer = analysis.anaOge?.yer;
     if (!runeBuilt && yer && !yerDone) {
-      let k = ks.findIndex((sn) => AREA_LEAD.test(sn));
-      if (k >= 0) ks[k] = ks[k]!.replace(AREA_LEAD, `${yer} `);
+      let k = ks.findIndex((sn) => R.AREA_LEAD.test(sn));
+      if (k >= 0) ks[k] = ks[k]!.replace(R.AREA_LEAD, `${yer} `);
       else {
         // "… konumunda X ters geldi" bildirimi flowText'te atılır; öbek ona eklenmez
-        k = ks.findIndex((sn) => !POS_START.test(sn) && !/\bters (geldi|duruyor|çıktı)\b|konumunda/u.test(sn));
+        k = ks.findIndex((sn) => !R.POS_START.test(sn) && !(en ? /\breversed\b|\bposition\b/u : /\bters (geldi|duruyor|çıktı)\b|konumunda/u).test(sn));
         if (k >= 0) {
           const sn = ks[k]!;
           const keep = sn.startsWith(cards[i]!.ad) || /^\p{Lu}{2}/u.test(sn);
-          ks[k] = `${yer} ${keep ? sn : sn.charAt(0).toLocaleLowerCase('tr') + sn.slice(1)}`;
+          ks[k] = `${yer} ${keep ? sn : en ? lowerFirst(sn) : sn.charAt(0).toLocaleLowerCase('tr') + sn.slice(1)}`;
         }
       }
       if (k >= 0) yerDone = true;
@@ -835,11 +909,11 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     const nSent = () => flowText(ks, () => '').split(/(?<=(?<!\d)[.!?…])\s+/u).filter(Boolean).length;
     // Alan girişi ("Barışma ya da ayrılık konusunda", "İş hayatında") okuma başına bir kez; sonrakilerde atılır (tek seferde düzeltme madde 8)
     if (!runeBuilt) for (let k = 0; k < ks.length; k++) {
-      const m = ALAN_GIRIS.exec(ks[k]!);
+      const m = R.ALAN_GIRIS.exec(ks[k]!);
       if (!m) continue;
       if (!leadSeen) { leadSeen = true; continue; }
       const r = ks[k]!.slice(m[0].length);
-      ks[k] = r.charAt(0).toLocaleUpperCase('tr') + r.slice(1);
+      ks[k] = en ? up1En(r) : r.charAt(0).toLocaleUpperCase('tr') + r.slice(1);
     }
     // 9+ kartta en çok 2 cümle (tek seferde düzeltme madde 8)
     const maxS = cards.length >= 9 ? 2 : 3;
@@ -879,18 +953,18 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
   // 3+ kartlı tarotta Rehberlik'ten önce tek cümlelik bağlama cümlesi (son tur madde 5, holdout bulgusu): kart adı anmaz,
   // soru konusuna döner, açılımın baskın iki temasını birlikte söyler. Eski uzun Ana Tema paragrafı değildir.
   const kararNp = kararKonu(analysis, topic);
-  const TK = kararNp ?? `${upperFirst(topic)} konusunda`;
+  const TK = kararNp ?? (en ? `When it comes to ${topic},` : `${upperFirst(topic)} konusunda`);
   let bagLen = 0;
   if (!runeBuilt && cards.length >= 3) {
-    const said = kisa.filter((x) => x.tur === 'cevap').map((x) => (x.metin as string).toLocaleLowerCase('tr')).join(' ');
+    const said = kisa.filter((x) => x.tur === 'cevap').map((x) => lowerL(x.metin as string)).join(' ');
     const names = ranked.map(([id]) => themeName(id)).filter((n, k, a) => a.indexOf(n) === k);
-    const fresh = names.filter((n) => !said.includes(n.toLocaleLowerCase('tr')));
+    const fresh = names.filter((n) => !said.includes(lowerL(n)));
     const [t1, t2] = fresh.length >= 2 ? fresh : names;
     if (t1) {
       // İki tema "ve/ile" ile bağlanmaz (tema adı "ilerleme ve hareket" gibi "ve" taşıyabilir); şablonlar okumalar arasında dağılır
       const bh = createHash('sha256').update(['bag', topic, ...drawn.map((d) => `${d.id}:${d.ters ? 1 : 0}`)].join('|')).digest()[0]!;
       const tpl = t2
-        ? ((xs: readonly string[]) => xs[bh % xs.length]!)([
+        ? ((xs: readonly string[]) => xs[bh % xs.length]!)(en ? BAG_EN : [
           '{TK} kartlar bir araya geldiğinde öne çıkan çizgi {t1}, onu tamamlayan tema ise {t2}.',
           '{TK} okumanın ağırlık merkezi {t1}; {t2} bu temanın nasıl yaşandığını renklendiriyor.',
           '{TK} açılımın bütününe bakıldığında önce {t1}, ardından {t2} göze çarpıyor.',
@@ -898,7 +972,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
           '{TK} tablonun merkezinde {t1} duruyor, kenarında ise {t2}.',
           '{TK} okumayı bir arada tutan tema {t1}; onun yanında belirginleşen tema ise {t2}.',
         ])
-        : '{TK} açılımın bütünü {t1} temasında toplanıyor.';
+        : L('{TK} açılımın bütünü {t1} temasında toplanıyor.', '{TK} the whole spread gathers around the theme of {t1}.');
       const metin = tpl.replace('{TK}', TK).replace('{t1}', t1).replace('{t2}', t2 ?? '');
       bagLen = metin.length + 1;
       kisa.push({ tur: 'ana-mesaj', metin });
@@ -910,7 +984,7 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     const pickIx = [shortCards.indexOf(roles.pos), ...(roles.neg && !single ? [shortCards.indexOf(roles.neg)] : [])];
     const want = single ? 1 : 2;
     // Aşk dışı sorularda ilişki çerçeveli öneri ve soru ("Bir yakınlaşma söz konusuysa…", "Bu ilişkide…") seçilmez (tek seferde düzeltme madde 4)
-    const offLove = (t: string) => !LOVE_AREAS.has(area) && LOVE_TXT.test(t);
+    const offLove = (t: string) => !LOVE_AREAS.has(area) && R.LOVE_TXT.test(t);
     // Öneri kısa cevaptaki eğilimle çelişmez (son tur madde 1): "beklemekten yana" iken eylem çağrısı, "adım atmaktan yana" iken
     // yerinde kalma önerisi seçilmez; kartın öteki öneri cümlesine bakılır. Soru nesnesine uymayan öneri de seçilmez (madde 3).
     const eg = egilimOf(analysis, shortCards);
@@ -923,18 +997,23 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     if (!chosen.length) {
       const c = roles.pos;
       const i = shortCards.indexOf(c);
-      const t = c.ters && c.keyPos
+      const t = en ? (c.ters && c.keyPos
+        ? `Setting aside some calm time for ${c.keyPos.replace(/^the need/u, 'your need')} may offer guidance.`
+        : eg === 'bekle'
+          ? `Taking time to clarify the theme of ${c.key} may give your next step firmer ground.`
+          : `Supporting the theme of ${c.key} with small, concrete steps in daily life may offer guidance.`)
+        : c.ters && c.keyPos
         ? `${upperFirst(c.keyPos.replace(/ihtiyacı$/u, 'ihtiyacınıza'))} sakin bir zaman ayırmak yol gösterici olabilir.`
         : eg === 'bekle'
           ? `${upperFirst(c.key)} temasını netleştirmeye zaman ayırmak, sonraki adımı daha sağlam bir zemine oturtabilir.`
           : `${upperFirst(c.key)} temasını gündelik hayatta küçük ve somut adımlarla desteklemek yol gösterici olabilir.`;
-      chosen.push({ i, kart: c.ters ? `ters ${c.ad}` : c.ad, t });
+      chosen.push({ i, kart: c.ters ? (en ? labelEn(c.ad, true) : `ters ${c.ad}`) : c.ad, t });
     }
     // Öneri, kartı parantez içinde anar; "X şunu hatırlatıyor:" ve "X açısından:" kalıpları yapay bulundu (denetçi 73543a9, rakip kıyası 2. tur)
     const lines = chosen.map((g) => `${g.t.replace(/[.!]$/u, '')} (${g.kart}).`);
     // Öz-yansıtma sorusu (rakip kıyası 3. tur talimatı, madde 4): destek kartının kendi sorusu; kalıp sorular ("Gündelik hayatınızda …
     // en çok nerede", "Şu sıralar … ne anlama geliyor") kullanılmaz
-    const GENERIC_Q = /^Gündelik hayatınızda|^Şu sıralar .* ne anlama geliyor|konumunun işaret ettiği|arasındaki farkı/u;
+    const { GENERIC_Q } = R;
     const posIx = shortCards.indexOf(roles.pos);
     // Aynı kart her okumada aynı soruyu getirmesin (denetçi eadffd4 notu 5): dikkat kartı varsa iki kartın sorusu dönüşümlü seçilir
     const negIx = roles.neg && !single ? shortCards.indexOf(roles.neg) : -1;
@@ -947,14 +1026,14 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     const qh = createHash('sha256').update([area, topic, ...drawn.map((d) => `${d.id}:${d.ters ? 1 : 0}`)].join('|')).digest();
     const own0 = own.length ? own[qh[0]! % own.length] : questions.find(qOk);
     // Konulu soruda kartın sorusu konu öbeğiyle açılır ("Maddi durumunuz açısından devrilen kupaların …"); genel soruda olduğu gibi kalır
-    const qLead = asked === 'genel' && !kararNp ? null : kararNp ?? `${upperFirst(topic)} açısından`;
-    const soru = own0 && qLead && !/karar/iu.test(own0) ? `${qLead} ${own0.charAt(0).toLocaleLowerCase('tr')}${own0.slice(1)}` : own0;
+    const qLead = asked === 'genel' && !kararNp ? null : kararNp ?? (en ? `When it comes to ${topic},` : `${upperFirst(topic)} açısından`);
+    const soru = own0 && qLead && !(en ? /decision|decide/iu : /karar/iu).test(own0) ? `${qLead} ${en ? lowerFirst(own0) : `${own0.charAt(0).toLocaleLowerCase('tr')}${own0.slice(1)}`}` : own0;
     // Soru, kısa okumanın uzunluk sınırını aşacaksa eklenmez (tek kart ~1000 karakter)
     const used = kisa.reduce((t, x) => t + (typeof x.metin === 'string' ? x.metin.length : 0), 0) + lines.join(' ').length
       + (sections.find((x) => x.tur === 'kapanis')?.metin.length ?? 0);
-    const budget = (cards.length === 1 ? 1080 : cards.length <= 3 ? 2550 : cards.length <= 5 ? 3650 : 5150) + bagLen;
+    const budget = Math.round((cards.length === 1 ? 1080 : cards.length <= 3 ? 2550 : cards.length <= 5 ? 3650 : 5150) * (en ? 1.1 : 1)) + bagLen;
     if (soru) {
-      const q = `${pickCycle(['Kendinize şunu sorabilirsiniz:', 'Üzerine düşünmek için bir soru:', 'Bu okumadan yanınıza alabileceğiniz soru:'])} ${soru}`;
+      const q = `${pickCycle(en ? ['You could ask yourself:', 'A question to reflect on:', 'A question to take with you from this reading:'] : ['Kendinize şunu sorabilirsiniz:', 'Üzerine düşünmek için bir soru:', 'Bu okumadan yanınıza alabileceğiniz soru:'])} ${soru}`;
       if (used + q.length + 1 <= budget) lines.push(q);
     }
     if (lines.length) kisa.push({ tur: 'rehberlik', metin: lines.join(' ') });
@@ -972,6 +1051,11 @@ export function interpret(lib: TarotLibrary, analysis: QuestionAnalysis, spread:
     ix.forEach((k, j) => { kisa[k] = { ...kisa[k]!, metin: once[j]! } as ReadingSection; });
   }
   kisa.push(sections.find((x) => x.tur === 'kapanis')!);
+  if (en) {
+    const pol = (xs: ReadingSection[]) => xs.map((x) => (x.tur === 'sorular' ? { ...x, metin: x.metin.map(polishEn) } : { ...x, metin: polishEn(x.metin) }) as ReadingSection);
+    const k2 = pol(kisa), s2 = pol(sections);
+    kisa.length = 0; kisa.push(...k2); sections.length = 0; sections.push(...s2);
+  }
 
   return {
     acilim: spread,

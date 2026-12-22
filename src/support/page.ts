@@ -394,9 +394,16 @@ const ASSETS: Record<string, { readonly type: string; readonly body: Buffer }> =
 /** Yıl İstanbul saatine göre; sayfa önbellekte en çok 5 dakika kalır. */
 const istanbulYear = (now: Date) => Number(new Intl.DateTimeFormat('en', { timeZone: 'Europe/Istanbul', year: 'numeric' }).format(now));
 
-export function registerSupportCenter(app: FastifyInstance, now: () => Date = () => new Date()): void {
-  const sendPage = async (_request: unknown, reply: FastifyReply) =>
-    reply.header('content-security-policy', CSP).header('cache-control', 'public, max-age=300').type('text/html; charset=utf-8').send(supportHtml(istanbulYear(now())));
+/** enHtml (avukat cevabı m.13; yalnız LEGAL_EN_PUBLISHED açıkken verilir): /destek?lang=en İngilizce destek sayfasını döner. */
+export function registerSupportCenter(app: FastifyInstance, now: () => Date = () => new Date(), enHtml?: string): void {
+  const sendPage = async (request: { query?: unknown }, reply: FastifyReply) => {
+    const q = request.query as Record<string, unknown> | undefined;
+    if (enHtml && q?.lang === 'en') {
+      return reply.header('content-security-policy', "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+        .header('cache-control', 'public, max-age=300').type('text/html; charset=utf-8').send(enHtml);
+    }
+    return reply.header('content-security-policy', CSP).header('cache-control', 'public, max-age=300').type('text/html; charset=utf-8').send(supportHtml(istanbulYear(now())));
+  };
   app.get('/destek', sendPage);
   app.get('/destek/', sendPage);
   app.get('/destek/:dosya', async (request, reply) => {

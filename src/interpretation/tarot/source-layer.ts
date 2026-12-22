@@ -1,6 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { bilingual, parseEn, readContent } from '../content/overlay.ts';
 
 import { z } from 'zod';
+
+import { isEn } from '../../i18n/locale.ts';
+import { labelEn, lowerL, up1En } from './en-text.ts';
 
 import type { Area, Card } from '../content/tarot.ts';
 import { SOURCE_KB_DIR } from './source-kb.ts';
@@ -27,7 +30,10 @@ const Kaliplar = z.object({
   aciklamaNotu: z.string(),
 }).strict();
 export type SourceTemplates = z.infer<typeof Kaliplar>;
-export const loadSourceTemplates = (dir: URL = SOURCE_KB_DIR): SourceTemplates => Kaliplar.parse(JSON.parse(readFileSync(new URL('kaliplar.json', dir), 'utf8')));
+export const loadSourceTemplates = (dir: URL = SOURCE_KB_DIR): SourceTemplates => {
+  const u = new URL('kaliplar.json', dir);
+  return bilingual([u], (en) => { const c = readContent(u, en); return parseEn(u, en, () => Kaliplar.parse(c.json)); });
+};
 
 type Seri = keyof SourceTemplates['seri'];
 const SERI: readonly Seri[] = ['asalar', 'tilsimlar', 'kupalar', 'kiliclar'];
@@ -76,7 +82,13 @@ export function cardSourceText(ctx: LayerCtx, i: number, existing: string): stri
   let fullArea = ctx.reversed[i] ? null : role ?? areaText;
   // Alan açılışı tekrarı (bağımsız okuma D4, 28.11.2026): ilk karttan sonra "Kişisel gelişim açısından" atlanır; "İş hayatında bu kart"
   // kartın adıyla kurulur. Soru alanı açılımda zaten belli; anlam değişmez.
-  if (fullArea && fullArea === areaText) {
+  if (fullArea && fullArea === areaText && isEn()) {
+    // İngilizce karşılık (koordinatör notu 2): "At work, this card …", "In terms of personal growth, …"
+    if (/(^|[.!?] )At work,/u.test(existing)) fullArea = fullArea.replace(/^At work, this card /u, `${c.ad} `).replace(/^At work, /u, '').replace(/^\p{Ll}/u, (ch) => ch.toUpperCase());
+    else if (ctx.used.has('#alan-acilisi')) fullArea = fullArea.replace(/^At work, this card /u, `At work, ${c.ad} `);
+    if (ctx.used.has('#alan-acilisi') || /In terms of personal growth,/u.test(existing)) fullArea = fullArea.replace(/^In terms of personal growth, (\p{L})/u, (_m, ch: string) => ch.toUpperCase());
+    ctx.used.add('#alan-acilisi');
+  } else if (fullArea && fullArea === areaText) {
     if (/İş hayatında/u.test(existing)) {
       // Kartın kendi metni zaten "İş hayatında…" diyorsa açılış tekrar edilmez: "Kupa Ası yeni bir iş…" (kart adlarında düzenli
       // ifade özel karakteri yok)
@@ -118,7 +130,7 @@ export function astrologySection(ctx: LayerCtx): string | null {
     const ser = (SERI as readonly string[]).includes(c.takim ?? '') ? (c.takim as Seri) : null;
     if (!ser) return withName(c, t);
     if (!seenSeries.has(ser)) { seenSeries.add(ser); return withName(c, t); }
-    const signs = ctx.T.seri[ser].burclar.split(/,\s*|\s+ve\s+/);
+    const signs = ctx.T.seri[ser].burclar.split(isEn() ? /,\s*(?:and\s+)?|\s+and\s+/ : /,\s*|\s+ve\s+/).filter(Boolean);
     const kept = t.split(/(?<=[.!?])\s+/).filter((x) => !signs.every((g) => x.includes(g))).join(' ');
     if (!kept) return null;
     return withName(c, kept);
@@ -140,7 +152,7 @@ export function astrologySection(ctx: LayerCtx): string | null {
     if (minor.length >= 3) {
       const missing = SERI.filter((s) => !count.has(s));
       const els = missing.map((s) => S[s].element);
-      const elList = els.length <= 1 ? els.join('') : `${els.slice(0, -1).join(', ')} ve ${els.at(-1)}`;
+      const elList = els.length <= 1 ? els.join('') : `${els.slice(0, -1).join(', ')}${isEn() ? (els.length > 2 ? ', and' : ' and') : ' ve'} ${els.at(-1)}`;
       if (missing.length === 1) out.push(ctx.fill(ctx.T.astroloji.elementEksik, { elementler: elList, temalar: S[missing[0]!].tema }));
       else if (missing.length > 1 && missing.length < 4) out.push(ctx.fill(ctx.T.astroloji.elementEksikCok, { elementler: elList }));
     }
@@ -155,7 +167,8 @@ export function astrologySection(ctx: LayerCtx): string | null {
  */
 export const withName = (c: Card, t: string): string => nameFirst(c, t);
 const SER_AD: Record<Seri, string> = { asalar: 'Asa', tilsimlar: 'Tılsım', kupalar: 'Kupa', kiliclar: 'Kılıç' };
-const serName = (s: Seri) => SER_AD[s];
+const SER_AD_EN: Record<Seri, string> = { asalar: 'Wands', tilsimlar: 'Pentacles', kupalar: 'Cups', kiliclar: 'Swords' };
+const serName = (s: Seri) => (isEn() ? SER_AD_EN : SER_AD)[s];
 
 /**
  * Olası Gelişim Süreci: gelecek/sonuç konumlarındaki kartların sembolik yönü. Kartın kaynaktaki zaman göstergesi (ay, gün,
@@ -180,7 +193,7 @@ export function guidanceItems(ctx: LayerCtx): Array<{ readonly i: number; readon
   // Kitapta tavsiyesi olmayan düz kart da atlanmaz (İmparatoriçe, Dünya…): anahtar niteliklerle kurulan öneri
   const kwT = (i: number) => {
     const kw = ctx.keywords[i] ?? [];
-    return kw.length >= 2 ? ctx.fill(ctx.pick(ctx.reversed[i] ? ctx.T.rehberlik.ters : ctx.T.rehberlik.duz), { nit1: kw[0]!.toLocaleLowerCase('tr'), nit2: kw[1]!.toLocaleLowerCase('tr') }).replace(/^\p{Ll}/u, (ch) => ch.toLocaleUpperCase('tr')) : null;
+    return kw.length >= 2 ? ctx.fill(ctx.pick(ctx.reversed[i] ? ctx.T.rehberlik.ters : ctx.T.rehberlik.duz), { nit1: lowerL(kw[0]!), nit2: lowerL(kw[1]!) }).replace(/^\p{Ll}/u, (ch) => (isEn() ? ch.toUpperCase() : ch.toLocaleUpperCase('tr'))) : null;
   };
   // sablon: öneri kartın kendi metninden değil, anahtar nitelik şablonundan kuruldu (kısa okumada kullanılmaz; rakip kıyası 2. tur)
   const own = (i: number, c: Card) => (ctx.reversed[i] ? ctx.tersOneri?.[i] : ctx.src.cards.get(c.id)?.tavsiye) ?? null;
@@ -197,7 +210,7 @@ export function guidanceSection(ctx: LayerCtx): string | null {
 
 /** Tek kartın öneri cümlesi ("X açısından: …"). */
 export const guidanceLine = (ctx: LayerCtx, x: { readonly c: Card; readonly ters: boolean; readonly t: string }) =>
-  ctx.fill(ctx.T.rehberlik.kart, { kart: x.ters ? `Ters ${x.c.ad}` : x.c.ad, metin: x.t });
+  ctx.fill(ctx.T.rehberlik.kart, { kart: x.ters ? (isEn() ? labelEn(x.c.ad, true) : `Ters ${x.c.ad}`) : x.c.ad, metin: x.t });
 
 /** Destekleyici ve dikkat bölümlerine eklenecek kitap notları (en fazla 3 kart, 6+ kartlık açılımda 2; tekrar yok). */
 export function supportNotes(ctx: LayerCtx, kind: 'destek' | 'dikkat', existing: string): Array<{ readonly i: number; readonly raw: string; readonly named: string }> {
@@ -206,15 +219,23 @@ export function supportNotes(ctx: LayerCtx, kind: 'destek' | 'dikkat', existing:
   // Not iki biçimde döner (rakip kıyası bulgusu 06.12.2026: Kılıç Kralı'nın gölgesi Güç (ters) paragrafının ardındaydı):
   // raw → aynı kartın bölüm paragrafına eklenir; named → kartın paragrafı yoksa ilk cümlesinde kart adı olan ayrı paragraf.
   return xs.map(({ c, i, t }) => {
-    const raw = t.replace(/^Destekleyici yönleriyle bu kart([;,])\s*/u, '').replace(/^Destekleyici yönleriyle (?=\p{Lu})/u, '');
+    const raw = isEn()
+      ? t.replace(/^On its supportive side, this card([;,])?\s*/u, '').replace(/^On its supportive side, /u, '')
+      : t.replace(/^Destekleyici yönleriyle bu kart([;,])\s*/u, '').replace(/^Destekleyici yönleriyle (?=\p{Lu})/u, '');
     return { i, raw: upper1(raw), named: nameFirst(c, upper1(raw)) };
   });
 }
-const upper1 = (t: string) => t.charAt(0).toLocaleUpperCase('tr') + t.slice(1);
+const upper1 = (t: string) => (isEn() ? up1En(t) : t.charAt(0).toLocaleUpperCase('tr') + t.slice(1));
 /** İlk cümlesinde kart adı geçen biçim: "Bu kartın …" → "X kartının …", "… bu kart …" → "… X …", yoksa "X: …". */
 function nameFirst(c: Card, t: string): string {
   const [first = t, ...rest] = t.split(/(?<=[.!?])\s+/);
   if (first.includes(c.ad)) return t;
+  if (isEn()) {
+    if (/^This card’s /u.test(first)) return t.replace(/^This card’s /u, `${c.ad}’s `);
+    const reE = /(^|[\s,;:])([Tt]his card)(?=[\s,;:.])/u;
+    if (reE.test(first)) return [first.replace(reE, (_m, p: string) => `${p}${c.ad}`), ...rest].join(' ');
+    return `${c.ad}: ${t}`;
+  }
   if (/^Bu kartın /u.test(first)) return t.replace(/^Bu kartın /u, `${c.ad} kartının `);
   const re = /(^|[\s,;:])([Bb]u kart)(?=[\s,;:.])/u;
   if (re.test(first)) return [first.replace(re, (_m, p: string) => `${p}${c.ad}`), ...rest].join(' ');

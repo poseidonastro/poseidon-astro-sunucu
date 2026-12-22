@@ -5,6 +5,7 @@ import type { NatalChart } from './natal.ts';
 import { PHASE_TR, phaseOf, type Phase } from './progression-engine.ts';
 import type { MoonPhaseName } from './sky.ts';
 import { houseOf, zodiacOf } from './zodiac.ts';
+import { L } from '../i18n/locale.ts';
 
 /**
  * İleri teknik analizler (K41-4, A5): doğum anı Ay fazı, orta noktalar (midpoint), Şans Noktası. Saf hesap; yorum metni yok.
@@ -83,7 +84,7 @@ export function partOfFortune(chart: Pick<NatalChart, 'bodies' | 'angles' | 'hou
   const cusps = chart.houses?.cusps.map((c) => c.longitude) ?? null;
   return {
     boylam: lon, ...zodiacOf(lon), ev: cusps ? houseOf(lon, cusps) : null, mezhep: sect,
-    formul: sect === 'day' ? 'ASC + Ay − Güneş (gündüz)' : 'ASC + Güneş − Ay (gece)',
+    formul: sect === 'day' ? L('ASC + Ay − Güneş (gündüz)', 'ASC + Moon − Sun (day)') : L('ASC + Güneş − Ay (gece)', 'ASC + Sun − Moon (night)'),
   };
 }
 
@@ -92,3 +93,8 @@ export const ADVANCED_METHOD = {
   ortaNokta: `360° dairede yakın orta nokta (kısa yay). İlişki: orta noktaya ya da karşı noktasına ≤ ${MIDPOINT_ORB}° (kavuşum/karşıt).`,
   sansNoktasi: 'Gündüz (Güneş ufkun üstünde): ASC + Ay − Güneş; gece: ASC + Güneş − Ay.',
 } as const;
+export const ADVANCED_METHOD_EN: { readonly [K in keyof typeof ADVANCED_METHOD]: string } = {
+  ayFazi: 'Elongation = Moon longitude − Sun longitude; 0–180° is waxing. The birth phase is read with the eight-phase lunation model: 45° segments starting at 0° (the same model as the progressed Moon). Illumination: Swiss Ephemeris.',
+  ortaNokta: `Nearer midpoint on the 360° circle (shorter arc). Contact: within ${MIDPOINT_ORB}° of the midpoint or its opposite point (conjunction or opposition).`,
+  sansNoktasi: 'Day chart (Sun above the horizon): ASC + Moon − Sun; night chart: ASC + Sun − Moon.',
+};

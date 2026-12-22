@@ -7,7 +7,7 @@ import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
-import { TERMS_VERSION } from '../privacy/terms.ts';
+import { TERMS_OLDER, TERMS_PREVIOUS, TERMS_VERSION } from '../privacy/terms.ts';
 import { escapeHtml, publishedTermsLines, TERMS_SOURCE, termsToHtml } from './terms-page.ts';
 import { termsPlainText } from '../billing/contract-copy.ts';
 
@@ -52,7 +52,7 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
   });
 
   it('imaja giren kopya, avukat imzalı metnin (docs/hukuk) bayt bayt aynısıdır', () => {
-    const docs = readFileSync(new URL('../../../docs/hukuk/kullanim-kosullari-2026-11-29-v3.md', import.meta.url));
+    const docs = readFileSync(new URL('../../../docs/hukuk/kullanim-kosullari-2026-12-22-v4.md', import.meta.url));
     assert.ok(readFileSync(TERMS_SOURCE).equals(docs), 'backend/content/hukuk kopyası docs/hukuk ile aynı olmalı');
   });
 
@@ -65,12 +65,12 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
     assert.doesNotMatch(csp, /script-src/);
     assert.match(res.body, /<title>Poseidon Astro · Kullanım Koşulları ve Abonelik Sözleşmesi<\/title>/);
     assert.match(res.body, /<h1>Poseidon Astro · Kullanım Koşulları ve Abonelik Sözleşmesi<\/h1>/);
-    assert.equal(TERMS_VERSION, 'kosullar-2026-11-29-v3');
-    assert.match(res.body, /Sürüm: 3</);
+    assert.equal(TERMS_VERSION, 'kosullar-2026-12-22-v4');
+    assert.match(res.body, /Sürüm: 4</);
     assert.doesNotMatch(res.body, /<script/);
   });
 
-  it('metin birebir (v3): 16 madde, sağlayıcı bilgileri, örnek cümleler, imza; aktarım notları yayımlanmaz', async () => {
+  it('metin birebir (v4): 16 madde, sağlayıcı bilgileri, örnek cümleler, imza; aktarım notları yayımlanmaz', async () => {
     const res = await app.inject({ method: 'GET', url: '/kosullar' });
     const text = visibleText(res.body);
     assert.equal((res.body.match(/<h2>/g) ?? []).length, 16);
@@ -99,6 +99,19 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
     assert.doesNotMatch(termsPlainText(), /\nAvukat$/);
     assert.match(res.body, /<a href="https:\/\/reportaproblem\.apple\.com\/" rel="noopener noreferrer">/);
     assert.doesNotMatch(text, /avukat imzalı metin|Bu dosya metnin birebir aktarımıdır|docs\/denetim/);
+  });
+
+  it('v4 (avukat cevabı m.2, 22.12.2026): §9 iade süresi avukatın cümlesiyle; sabit "15 gün" iade taahhüdü yok', async () => {
+    const text = visibleText((await app.inject({ method: 'GET', url: '/kosullar' })).body);
+    const lawyer = 'İadesi gereken tutarlar, yürürlükteki mevzuatta öngörülen süreler içerisinde iade edilir.';
+    assert.ok(text.includes(lawyer), 'avukat cümlesi sayfada yok');
+    assert.ok(text.includes(`Kanuni cayma halinde bedel mevzuatta öngörülen süre ve yöntemle iade edilir. ${lawyer}`), '§9 paragrafında yerinde');
+    assert.doesNotMatch(text, /15 gün/);
+    assert.doesNotMatch(termsPlainText(), /15 gün/, 'sözleşme kopyası e-postasında da yok');
+    // v3 ile v4 arasında yalnız bu cümle (ve yayımlanmayan aktarım notu) farklıdır.
+    const v3 = publishedTermsLines(readFileSync(new URL('../../content/hukuk/kullanim-kosullari-2026-11-29-v3.md', import.meta.url), 'utf8')).join('\n');
+    const old = 'Abonelik feshi halinde iadesi gereken sunulmamış hizmet bedeli, uygulanabilir mevzuat uyarınca en geç 15 gün içinde iade edilir.';
+    assert.equal(v3.replace(old, lawyer), publishedTermsLines(readFileSync(TERMS_SOURCE, 'utf8')).join('\n'));
   });
 
   it('kaynak metindeki her paragraf sayfada aynen yer alır (tek harf kaybı yok)', async () => {
@@ -151,6 +164,24 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
       const generic = await app.inject({ method: 'POST', url: '/v1/me/consents', headers: auth(), payload: { kind: 'terms_of_use', documentVersion: TERMS_VERSION, granted: true } });
       assert.equal(generic.statusCode, 400);
       assert.equal((await me()).termsVersion, null);
+    });
+
+    it('v3 önceki sürüm olarak tanınır: v3 onayı kayıtta kalır, güncel sayılmaz (yeniden onay istenir), v3 ile yeni onay 409', async () => {
+      assert.equal(TERMS_PREVIOUS, 'kosullar-2026-11-29-v3');
+      assert.deepEqual([...TERMS_OLDER], [TERMS_PREVIOUS]);
+      assert.ok(!TERMS_OLDER.includes(TERMS_VERSION));
+      const { rows: [u] } = await db.query<{ id: string }>(`select id from users limit 1`);
+      // v3 onayı v4 yürürlüğe girmeden önce verilmiştir (NOW'dan önce).
+      await db.query(`insert into consents (user_id, kind, document_version, granted, created_at) values ($1, 'terms_of_use', $2, true, $3)`, [u!.id, TERMS_PREVIOUS, new Date(NOW.getTime() - 86_400_000)]);
+      const r = await me();
+      assert.equal(r.termsVersion, TERMS_PREVIOUS);
+      assert.equal(r.currentTermsVersion, TERMS_VERSION);
+      assert.notEqual(r.termsVersion, r.currentTermsVersion, 'mobil TermsGate yeniden onay ekranını gösterir');
+      const stale = await accept({ surum: TERMS_PREVIOUS });
+      assert.equal(stale.statusCode, 409);
+      assert.equal(stale.json().error, 'TERMS_VERSION_MISMATCH');
+      assert.equal((await accept({ surum: TERMS_VERSION })).statusCode, 201);
+      assert.equal((await me()).termsVersion, TERMS_VERSION);
     });
 
     it('hesap silinince koşul onayı ispat kaydına (consent_proofs) taşınır', async () => {

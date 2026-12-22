@@ -1,3 +1,4 @@
+import { L } from '../i18n/locale.ts';
 import { findAspects, type Aspect, type AspectPoint } from './aspects.ts';
 import type { NatalChart } from './natal.ts';
 import { houseOf } from './zodiac.ts';
@@ -49,6 +50,6 @@ export function computeSynastry(a: NatalChart, b: NatalChart, options: { include
       return { ...x, applying: null, fromA: first.slice(2), fromB: second.slice(2) };
     });
   const warnings: string[] = [];
-  if (!a.timeKnown || !b.timeKnown) warnings.push('Doğum saati bilinmeyen kişide yükselen, tepe noktası ve evler sinastriye katılmadı; Ay konumu yaklaşıktır.');
+  if (!a.timeKnown || !b.timeKnown) warnings.push(L('Doğum saati bilinmeyen kişide yükselen, tepe noktası ve evler sinastriye katılmadı; Ay konumu yaklaşıktır.', 'For a person whose birth time is unknown, the Ascendant, Midheaven, and houses were excluded from the synastry analysis; the position of the Moon is approximate.'));
   return { aspects, aInBHouses: overlay(a, b), bInAHouses: overlay(b, a), warnings };
 }

@@ -25,6 +25,7 @@ const FILES = [
   'rune/kartlar/runler-01-12.json', 'rune/kartlar/runler-13-24.json',
 ];
 const read = <T>(rel: string): T => JSON.parse(readFileSync(new URL(`../../../content/${rel}`, import.meta.url), 'utf8')) as T;
+export type Dil = 'tr' | 'en';
 
 /** Her karta uyabilecek genel öğüt kalıpları (denetimde "genel" sayılan metinlerin ortak bitişleri). */
 export const GENEL_KALIP: readonly RegExp[] = [
@@ -32,8 +33,16 @@ export const GENEL_KALIP: readonly RegExp[] = [
   /\bkendinize zaman tanima\w* hatirlat\w*/, /\bsabirli olmaya davet\w*/,
 ];
 
+/** İngilizce karşılıklar (İngilizce sürüm, koordinatör notu 1): aynı kalıpların İngilizce söyleyişleri. */
+export const GENEL_KALIP_EN: readonly RegExp[] = [
+  /\binvites? you to (?:review|reconsider|look again)\w*/, /\breminds? you to be careful\b/, /\bin small steps\b/, /\binvites? you to (?:keep|maintain|look after) (?:the |a )?balance\b/,
+  /\breminds? you to give yourself time\b/, /\binvites? you to be patient\b/,
+];
+const STOP_EN = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'over', 'about', 'than', 'that', 'this', 'your', 'you', 'what', 'when', 'something', 'thing', 'things', 'have', 'been', 'being', 'more', 'some', 'their', 'they', 'one', 'own', 'only', 'through', 'need', 'can', 'may', 'might', 'are', 'its']);
+const wordsEn = (t: string) => t.toLowerCase().replace(/[’']s\b/gu, '').split(/[^a-z]+/u).filter((w) => w.length > 2 && !STOP_EN.has(w));
 const STOP = new Set(['ve', 'ya', 'da', 'de', 'bir', 'bu', 'ile', 'icin', 'olan', 'gibi', 'daha', 'cok', 'ama', 'ki', 'ne', 'mi', 'en', 'ise', 'olarak', 'veya']);
-const words = (t: string) => normalizeQuestion(t).split(' ').filter((w) => w.length > 2 && !STOP.has(w));
+let EN = false;
+const words = (t: string) => (EN ? wordsEn(t) : normalizeQuestion(t).split(' ').filter((w) => w.length > 2 && !STOP.has(w)));
 /** Kök: sözcüğün ilk beş harfi (Türkçe ekler köke eklenir; "kıskançlık" ~ "kıskanç"). */
 const stems = (phrases: readonly string[]) => [...new Set(phrases.flatMap((p) => words(p).filter((w) => w.length >= 4).map((w) => w.slice(0, 5))))];
 const hasStem = (text: string, st: readonly string[]) => { const ws = words(text); return st.some((s) => ws.some((w) => w.startsWith(s))); };
@@ -45,9 +54,20 @@ const jaccard = (a: string, b: string) => {
 
 export type Bulgu = { readonly tur: 'anahtar' | 'benzerlik' | 'yon' | 'kalip'; readonly kart: string; readonly yer: string; readonly ayrinti?: string };
 
-export function anlamDenetimi(esik = 0.5): { readonly metin: number; readonly bulgular: readonly Bulgu[] } {
-  const cards = FILES.flatMap((f) => read<CardJson[]>(f));
-  const book = new Map(read<BookCard[]>('tarot/kaynak/kartlar.json').map((b) => [b.id, b]));
+export function anlamDenetimi(esik = 0.5, dil: Dil = 'tr'): { readonly metin: number; readonly bulgular: readonly Bulgu[] } {
+  EN = dil === 'en';
+  try { return denetle(esik); } finally { EN = false; }
+}
+function denetle(esik: number): { readonly metin: number; readonly bulgular: readonly Bulgu[] } {
+  const pre = EN ? 'en/' : '';
+  const cards = FILES.flatMap((f) => read<CardJson[]>(pre + f));
+  const trBook = new Map(read<BookCard[]>('tarot/kaynak/kartlar.json').map((b) => [b.id, b]));
+  // İngilizce kitap listesi kısmi katmandır (id + alanlar.anahtar.deger); durum Türkçe kayıttan gelir
+  const book: Map<string, BookCard> = EN ? new Map(read<BookCard[]>('en/tarot/kaynak/kartlar.json').map((b) => {
+    const t = trBook.get(b.id)?.alanlar.anahtar;
+    return [b.id, { id: b.id, alanlar: { ...(t ? { anahtar: { deger: b.alanlar.anahtar?.deger ?? [], durum: t.durum } } : {}) } }];
+  })) : trBook;
+  const KALIP = EN ? GENEL_KALIP_EN : GENEL_KALIP;
   const bulgular: Bulgu[] = [];
   let metin = 0;
   for (const c of cards) {
@@ -57,8 +77,8 @@ export function anlamDenetimi(esik = 0.5): { readonly metin: number; readonly bu
     for (const d of ['duz', 'ters'] as const) for (const [alan, t] of Object.entries(c.anlam[d] ?? {})) {
       metin++;
       if (!hasStem(t, st)) bulgular.push({ tur: 'anahtar', kart: c.id, yer: `${d}.${alan}` });
-      const f = normalizeQuestion(t);
-      for (const re of GENEL_KALIP) if (re.test(f)) bulgular.push({ tur: 'kalip', kart: c.id, yer: `${d}.${alan}`, ayrinti: re.source });
+      const f = EN ? t.toLowerCase() : normalizeQuestion(t);
+      for (const re of KALIP) if (re.test(f)) bulgular.push({ tur: 'kalip', kart: c.id, yer: `${d}.${alan}`, ayrinti: re.source });
     }
     // Yön: kitabın düz anahtar kavramı ters metinlerde geçip düz metinlerin hiçbirinde geçmiyorsa anlam terse taşınmıştır
     const duzText = Object.values(c.anlam.duz ?? {}).join(' '), tersText = Object.values(c.anlam.ters ?? {}).join(' ');
@@ -80,7 +100,7 @@ export function anlamDenetimi(esik = 0.5): { readonly metin: number; readonly bu
 }
 
 if (import.meta.main) {
-  const { metin, bulgular } = anlamDenetimi();
+  const { metin, bulgular } = anlamDenetimi(0.5, process.argv.includes('--en') ? 'en' : 'tr');
   const say = (t: Bulgu['tur']) => bulgular.filter((b) => b.tur === t).length;
   console.log(`Metin: ${metin} · anahtar eksik ${say('anahtar')} · benzerlik ${say('benzerlik')} · yön ${say('yon')} · genel kalıp ${say('kalip')}`);
   if (process.argv.includes('-v')) for (const b of bulgular) console.log(`  ${b.tur} ${b.kart} ${b.yer}${b.ayrinti ? ` (${b.ayrinti})` : ''}`);

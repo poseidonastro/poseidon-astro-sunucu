@@ -1,4 +1,6 @@
 import type { ActiveTransit } from '../../astrology/transit-analysis.ts';
+import { EN_ASPECT, EN_POINT, houseEn } from '../../i18n/en.ts';
+import { L, localized } from '../../i18n/locale.ts';
 import { aspectValence } from '../consistency.ts';
 import type { AstroLibrary } from '../content/astro.ts';
 import { fitSummary, listTr, paragraphs, sayiYazi, summaryWriter, type GenelOzet } from './genel-ozet.ts';
@@ -9,11 +11,11 @@ import { fitSummary, listTr, paragraphs, sayiYazi, summaryWriter, type GenelOzet
  * (listenin tamamı), Yaşam Alanları, Detaylı Yorum (Premium bütüncül yorum) ve her transitin detay sayfası.
  * Rakam yok (sayılar yazıyla; ev numarası serbest), tarih yok, puan yok.
  */
-const NAME: Record<string, string> = {
+const NAME = localized<Record<string, string>>({
   sun: 'Güneş', moon: 'Ay', mercury: 'Merkür', venus: 'Venüs', mars: 'Mars', jupiter: 'Jüpiter', saturn: 'Satürn', uranus: 'Uranüs', neptune: 'Neptün', pluto: 'Plüton',
   ascendant: 'Yükselen', midheaven: 'Tepe Noktası',
-};
-const ASPECT_TR: Record<string, string> = { conjunction: 'kavuşum', opposition: 'karşıt', square: 'kare', trine: 'üçgen', sextile: 'altmışlık' };
+}, EN_POINT);
+const ASPECT_TR = localized<Record<string, string>>({ conjunction: 'kavuşum', opposition: 'karşıt', square: 'kare', trine: 'üçgen', sextile: 'altmışlık' }, EN_ASPECT);
 const PERSONAL = new Set(['sun', 'moon', 'mercury', 'venus', 'mars']);
 const SOCIAL = new Set(['jupiter', 'saturn']);
 const OUTER = new Set(['uranus', 'neptune', 'pluto']);
@@ -64,7 +66,7 @@ export function transitSummaries(lib: AstroLibrary, opts: {
     const c = fresh([...topT, ...transits]);
     return c && tone !== 'sakin' ? say(`kapanis-${tone}`, { anahtar: key(c.transiting) }) : say('kapanis-genel');
   };
-  const areaText = (a: Area) => `${a.ev}. ev (${evAlani[String(a.ev)]})`;
+  const areaText = (a: Area) => `${L(`${a.ev}. ev`, `the ${houseEn(a.ev)}`)} (${evAlani[String(a.ev)]})`;
   // Göreli sıra ile mutlak düzey karışmasın (denetçi T2): düzeyi düşük olan ilk transit için "en belirgin" denmez
   const mainSentence = (t: ActiveTransit) => say(t.onem.duzey === 'dusuk' ? 'ana-hafif' : 'ana', { a: NAME[t.transiting]!, b: NAME[t.natal]!, aci: ASPECT_TR[t.type]!, anahtar: key(t.transiting), hedef: hedef[t.natal]! });
   /** Yön cümlesi: yaklaşan/ayrılan sayıları yazıyla; hepsi aynı yöndeyse ayrı kalıp ("sıfır tanesi" yazılmaz). */
@@ -103,7 +105,7 @@ export function transitSummaries(lib: AstroLibrary, opts: {
     // "Çoğu" yalnız grup yarıdan fazlaysa (denetçi T3); değilse karma kalıp
     const top = (Object.entries(groupCount) as Array<[string, number]>).sort((a, b) => b[1] - a[1])[0]!;
     const heavy = top[1] * 2 > transits.length ? top[0] : 'karma';
-    const GRUP_TR: Record<string, string> = { kisisel: 'kişisel gezegenler', sosyal: 'sosyal gezegenler', dis: 'dış gezegenler' };
+    const GRUP_TR: Record<string, string> = L({ kisisel: 'kişisel gezegenler', sosyal: 'sosyal gezegenler', dis: 'dış gezegenler' }, { kisisel: 'the personal planets', sosyal: 'the social planets', dis: 'the outer planets' });
     const gruplar = listTr((['kisisel', 'sosyal', 'dis'] as const).filter((g) => groupCount[g] > 0).map((g) => GRUP_TR[g]!));
     const high = transits.filter((t) => t.onem.duzey === 'yuksek').slice(0, 3);
     // Dağılım yalnız sıfır olmayan türlerden ("üç tanesi zorlayıcı"); tek türse "tamamı zorlayıcı açı"
@@ -112,7 +114,7 @@ export function transitSummaries(lib: AstroLibrary, opts: {
     // Denetçi P2 (toplu geçiş): dağılım sayıyla değil tonla (destek, gerilim, denge, kavuşum) ve etkinin kaynağıyla anlatılır
     void nz;
     const ton = conj * 2 > transits.length ? 'kavusum' : soft.length > hard.length * 1.5 ? 'destek' : hard.length > soft.length * 1.5 ? 'gerilim' : 'dengeli';
-    const dist = say(`aktif-ton-${ton}`, { gruplar: gruplar || 'gezegenler' });
+    const dist = say(`aktif-ton-${ton}`, { gruplar: gruplar || L('gezegenler', 'the planets') });
     const evCount = new Map<number, number>();
     for (const t of transits) for (const ev of new Set([t.transitEv, t.hedefEv])) if (ev) evCount.set(ev, (evCount.get(ev) ?? 0) + 1);
     const topEv = [...evCount.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
@@ -120,7 +122,7 @@ export function transitSummaries(lib: AstroLibrary, opts: {
     return done(
       [
         [dist, say(`aktif-${heavy}`, { gruplar, gezegenler: listTr([...new Set(transits.filter((t) => (heavy === 'dis' ? OUTER : heavy === 'sosyal' ? SOCIAL : PERSONAL).has(t.transiting)).map((t) => NAME[t.transiting]!))]) }), evS],
-        [high.length ? say('aktif-onem', { liste: `${listTr(high.map(label))} ${high.length > 1 ? 'açıları' : 'açısı'}` }) : lead ? mainSentence(lead) : null,
+        [high.length ? say('aktif-onem', { liste: L(`${listTr(high.map(label))} ${high.length > 1 ? 'açıları' : 'açısı'}`, listTr(high.map(label))) }) : lead ? mainSentence(lead) : null,
           (() => {
             // Önemi yüksek diye anılan açı burada yeniden anılmaz
             const sd = soft.find((t) => !high.includes(t)), hd = hard.find((t) => !high.includes(t));

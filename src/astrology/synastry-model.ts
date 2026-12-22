@@ -1,5 +1,6 @@
 import { LUMINARY_ORB_BONUS, MAJOR_ASPECTS, separation, type AspectType } from './aspects.ts';
 import type { NatalChart } from './natal.ts';
+import { L } from '../i18n/locale.ts';
 import { computeSynastry } from './synastry.ts';
 import { houseOf, zodiacOf } from './zodiac.ts';
 import { aspectValence } from '../interpretation/consistency.ts';
@@ -34,10 +35,17 @@ const HARD = new Set(['mars', 'saturn', 'pluto', 'uranus']);
 export const POINT_ORBS: Readonly<Partial<Record<AspectType, number>>> = { conjunction: 3, opposition: 3, square: 2 };
 
 export const ORB_POLICY = {
-  aciklama:
-    'Gezegenler ve Yükselen/Tepe Noktası: doğum haritasıyla aynı orb tablosu (K16). Güneş ya da Ay içeren açılara +2° ışık payı. ' +
-    'Ay düğümü ve Chiron: yalnızca kavuşum, karşıt (3°) ve kare (2°). Açı, iki nokta arasındaki en kısa açısal mesafeden hesaplanır; ' +
-    'orb = |mesafe − tam açı|.',
+  /** İstek dilinde (getter: yanıt yazılırken okunur). */
+  get aciklama(): string {
+    return L(
+      'Gezegenler ve Yükselen/Tepe Noktası: doğum haritasıyla aynı orb tablosu (K16). Güneş ya da Ay içeren açılara +2° ışık payı. ' +
+      'Ay düğümü ve Chiron: yalnızca kavuşum, karşıt (3°) ve kare (2°). Açı, iki nokta arasındaki en kısa açısal mesafeden hesaplanır; ' +
+      'orb = |mesafe − tam açı|.',
+      'Planets, Ascendant, and Midheaven: the same orb table as the birth chart. Among these, aspects involving the Sun or the Moon get an extra 2° luminary allowance. ' +
+      'North Node and Chiron: only conjunctions and oppositions (3°) and squares (2°). Each aspect is calculated from the shortest angular distance between the two points; ' +
+      'orb = |distance − exact angle|.',
+    );
+  },
   tablo: (Object.entries(MAJOR_ASPECTS) as Array<[AspectType, { angle: number; orb: number }]>).map(([tur, d]) => ({ tur, aci: d.angle, orb: d.orb })),
   isikPayi: LUMINARY_ORB_BONUS,
   noktalar: POINT_ORBS,
@@ -95,6 +103,7 @@ export type SynastryModel = {
 type AyAraligi = { readonly bas: number; readonly son: number; readonly derece: number; readonly burclar: readonly string[] };
 
 const ASPECT_TR: Record<string, string> = { conjunction: 'Kavuşum', opposition: 'Karşıt', trine: 'Üçgen', square: 'Kare', sextile: 'Altmışlık' };
+const ASPECT_EN: Record<string, string> = { conjunction: 'Conjunction', opposition: 'Opposition', trine: 'Trine', square: 'Square', sextile: 'Sextile' };
 const WEIGHT: Record<string, number> = {
   sun: 10, moon: 10, venus: 9, mars: 8, ascendant: 8, mercury: 7, midheaven: 5, jupiter: 5, saturn: 6, northNode: 4, chiron: 3, uranus: 3, neptune: 3, pluto: 3,
 };
@@ -249,7 +258,8 @@ export function synastryModel(a: NatalChart, b: NatalChart): SynastryModel {
     const def = MAJOR_ASPECTS[x.type as keyof typeof MAJOR_ASPECTS];
     if (!def) continue;
     const lum = x.fromA === 'sun' || x.fromA === 'moon' || x.fromB === 'sun' || x.fromB === 'moon';
-    const kural = `${ASPECT_TR[x.type]} ${def.orb}°${lum ? ` + ışık payı ${LUMINARY_ORB_BONUS}°` : ''} = ${x.maxOrb}°`;
+    const kural = L(`${ASPECT_TR[x.type]} ${def.orb}°${lum ? ` + ışık payı ${LUMINARY_ORB_BONUS}°` : ''} = ${x.maxOrb}°`,
+      `${ASPECT_EN[x.type]} ${def.orb}°${lum ? ` + luminary allowance ${LUMINARY_ORB_BONUS}°` : ''} = ${x.maxOrb}°`);
     const kusaksal = OUTER.has(x.fromA) && OUTER.has(x.fromB);
     const saateBagli = timeSensitive(a, x.fromA, b, x.fromB, x.type, x.maxOrb);
     acilar.push({
@@ -269,7 +279,7 @@ export function synastryModel(a: NatalChart, b: NatalChart): SynastryModel {
       acilar.push({
         id: `a:${pa.nokta}|b:${pb.nokta}|${r.type}`,
         a: pa, b: pb, type: r.type, aciFarki: r.sep, orb: r.orb, izinOrb: r.max,
-        kural: `${ASPECT_TR[r.type]} (düğüm/Chiron) ${r.max}°`,
+        kural: L(`${ASPECT_TR[r.type]} (düğüm/Chiron) ${r.max}°`, `${ASPECT_EN[r.type]} (node/Chiron) ${r.max}°`),
         kategori: 'nokta', kusaksal: false, nitelik: natureOf(r.type, pa.nokta, pb.nokta),
         onem: importance(pa.nokta, pb.nokta, r.orb, r.max, false), saateBagli: timeSensitive(a, pa.nokta, b, pb.nokta, r.type, r.max),
       });
@@ -290,7 +300,8 @@ export function synastryModel(a: NatalChart, b: NatalChart): SynastryModel {
   const notlar: string[] = [];
   for (const [k, c] of [['a', a], ['b', b]] as const) {
     if (!c.timeKnown) {
-      notlar.push(`${k === 'a' ? 'Birinci' : 'İkinci'} kişinin doğum saati bilinmiyor: yükselen, tepe noktası ve evler hesaba katılmadı; harita teknik varsayım olarak yerel 12:00'ye göre kuruldu. Ay gün içinde yaklaşık ${fmtDeg(Math.abs(c.bodies.find((x) => x.key === 'moon')!.speed))}° ilerler; Ay açılarından saate bağlı olanlar işaretlidir.`);
+      const hiz = fmtDeg(Math.abs(c.bodies.find((x) => x.key === 'moon')!.speed));
+      notlar.push(L(`${k === 'a' ? 'Birinci' : 'İkinci'} kişinin doğum saati bilinmiyor: yükselen, tepe noktası ve evler hesaba katılmadı; harita teknik varsayım olarak yerel 12:00'ye göre kuruldu. Ay gün içinde yaklaşık ${hiz}° ilerler; Ay açılarından saate bağlı olanlar işaretlidir.`, `The ${k === 'a' ? 'first' : 'second'} person’s birth time is unknown: the Ascendant, Midheaven, and houses were not taken into account, and the chart was set for 12:00 local time as a technical assumption. The Moon moves about ${hiz.replace(",", ".")}° in a day; Moon aspects that depend on the birth time are marked.`));
     }
   }
   return {

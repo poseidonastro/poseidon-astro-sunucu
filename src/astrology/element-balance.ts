@@ -2,6 +2,7 @@ import type { ChartBodyKey, NatalChart } from './natal.ts';
 import { ELEMENT } from './dignities.ts';
 import { elementsAndModalities } from './natal-details.ts';
 import type { Sign } from './zodiac.ts';
+import { L } from '../i18n/locale.ts';
 
 /**
  * Element ve Nitelikler modülü — MERKEZİ HESAP (talimat 02.12.2026, docs/talimatlar/element-nitelik-modulu.md).
@@ -28,6 +29,15 @@ export const BALANCE_METHOD = {
     'yarısını geçmeyen (element için %12,5 ve altı) "düşük", puan almayan "puanlamada temsil edilmiyor" sayılır. Yalnız en yüksek puanı almak ' +
     '"fazla" sayılmak için yeterli değildir.',
 } as const;
+/** İngilizce yöntem notu (aynı anahtarlar ve sayılar; yalnız açıklama metni çevrilir). */
+const BALANCE_METHOD_EN = {
+  ...BALANCE_METHOD,
+  aciklama:
+    'Each element’s expected share is taken as 25%, and each modality’s as 33.3%. A share that reaches 1.6 times the expected value (40% or more for an element) counts as ' +
+    '“overrepresented”; a positive share no higher than half the expected value (12.5% or less for an element) counts as “low”, and a score of zero counts as “not represented in the scoring”. ' +
+    'Simply having the highest score isn’t enough to count as “overrepresented”.',
+};
+export type BalanceMethod = { readonly surum: string; readonly fazlaKat: number; readonly dusukKat: number; readonly aciklama: string };
 
 export type ElementKey = 'ates' | 'toprak' | 'hava' | 'su';
 export type ModalityKey = 'oncu' | 'sabit' | 'degisken';
@@ -41,7 +51,7 @@ export const MODALITY_KEYS: readonly ModalityKey[] = ['oncu', 'sabit', 'degisken
 export const NATURAL_HOUSES: Readonly<Record<ElementKey, readonly number[]>> = { ates: [1, 5, 9], toprak: [2, 6, 10], hava: [3, 7, 11], su: [4, 8, 12] };
 
 export type ElementBalance = {
-  readonly yontem: typeof BALANCE_METHOD;
+  readonly yontem: BalanceMethod;
   readonly toplamPuan: number;
   readonly saatBiliniyor: boolean;
   readonly ayDahil: boolean;
@@ -129,11 +139,11 @@ export function elementBalance(chart: NatalChart): ElementBalance {
   }])) as unknown as ElementBalance['telafi'];
 
   return {
-    yontem: BALANCE_METHOD,
+    yontem: L<BalanceMethod>(BALANCE_METHOD, BALANCE_METHOD_EN),
     toplamPuan: total,
     saatBiliniyor: chart.timeKnown,
     ayDahil: base.ayDahil,
-    ayNotu: base.ayNotu,
+    ayNotu: base.ayNotu === null ? null : L(base.ayNotu, 'Because the birth time is unknown, the Moon may be in either of two signs on that day, so it was left out of the element and modality scores.'),
     elementler,
     nitelikler,
     polarite: { aktif: { puan: aktif, yuzde: pct1(aktif, total) }, alici: { puan: alici, yuzde: pct1(alici, total) }, baskin: aktif > alici ? 'aktif' : alici > aktif ? 'alici' : 'esit' },

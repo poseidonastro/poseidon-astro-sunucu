@@ -1,3 +1,4 @@
+import { isEn } from '../i18n/locale.ts';
 import { appendFile } from 'node:fs/promises';
 
 import type { FastifyBaseLogger } from 'fastify';
@@ -59,8 +60,9 @@ export class EmailSendError extends Error {
   }
 }
 
-/** Giriş kodu e-postasının konusu ve gövdesi. Korku veya kesinlik dili yok; kod yalnızca gövdede. */
+/** Giriş kodu e-postasının konusu ve gövdesi. Korku veya kesinlik dili yok; kod yalnızca gövdede. Dil, isteğin dilidir (istek sırasında gönderilir). */
 export function loginCodeEmail(code: string, codeTtlMinutes: number, replyTo?: string): { subject: string; text: string; html: string } {
+  if (isEn()) return loginCodeEmailEn(code, codeTtlMinutes, replyTo);
   const subject = 'Poseidon Astro giriş kodunuz';
   // Gönderen adresin gelen kutusu yok: yanıt adresi varsa yanıtlar oraya gider, yoksa yanıt verilmeyeceği belirtilir.
   const contact = replyTo ? `Sorularınız için bu e-postayı yanıtlayabilir ya da ${replyTo} adresine yazabilirsiniz.` : 'Bu e-postaya yanıt verilmez.';
@@ -74,6 +76,21 @@ export function loginCodeEmail(code: string, codeTtlMinutes: number, replyTo?: s
     '<p>Giriş kodunuz:</p>' +
     `<p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p>` +
     `<p>Bu kod ${codeTtlMinutes} dakika geçerlidir. Kodu siz istemediyseniz bu e-postayı yok sayabilirsiniz.</p>` +
+    `<p style="color:#5a6478;font-size:13px">${contact}</p>` +
+    '<p>Poseidon Astro</p></body></html>';
+  return { subject, text, html };
+}
+
+function loginCodeEmailEn(code: string, codeTtlMinutes: number, replyTo?: string): { subject: string; text: string; html: string } {
+  const subject = 'Your Poseidon Astro sign-in code';
+  const contact = replyTo ? `If you have any questions, you can reply to this email or write to ${replyTo}.` : 'Please do not reply to this email.';
+  const valid = `This code is valid for ${codeTtlMinutes} minutes. If you didn’t request it, you can ignore this email.`;
+  const text = `Your sign-in code: ${code}\n\n${valid}\n\n${contact}\n\nPoseidon Astro`;
+  const html =
+    '<!doctype html><html lang="en"><body style="font-family:Arial,sans-serif;color:#0b1b3a">' +
+    '<p>Your sign-in code:</p>' +
+    `<p style="font-size:28px;font-weight:bold;letter-spacing:6px">${code}</p>` +
+    `<p>${valid}</p>` +
     `<p style="color:#5a6478;font-size:13px">${contact}</p>` +
     '<p>Poseidon Astro</p></body></html>';
   return { subject, text, html };

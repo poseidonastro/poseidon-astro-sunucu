@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
+import { localized } from '../../i18n/locale.ts';
 import { BANNED } from './tarot.ts';
 
 /**
@@ -11,6 +12,8 @@ import { BANNED } from './tarot.ts';
  * Kompozit, iki kişinin etkileşimi (sinastri) değil ilişkinin kendi sembolik haritasıdır; sonuç garanti edilmez.
  */
 export const COMPOSITE_FILE = new URL('../../../content/astro/kompozit.json', import.meta.url);
+/** İngilizce sürüm: üst düzey anahtarları Türkçenin yerine geçer (astro.ts yükleyicisiyle aynı yöntem). */
+export const COMPOSITE_EN_FILE = new URL('../../../content/en/astro/kompozit.json', import.meta.url);
 const SIGNS = ['aries', 'taurus', 'gemini', 'cancer', 'leo', 'virgo', 'libra', 'scorpio', 'sagittarius', 'capricorn', 'aquarius', 'pisces'] as const;
 const H12 = Array.from({ length: 12 }, (_, i) => String(i + 1));
 export const COMPOSITE_PLANETS = ['mercury', 'venus', 'mars', 'saturn'] as const;
@@ -81,7 +84,12 @@ export function compositeProblems(obj: unknown): string[] {
 export function loadCompositeTexts(file: URL = COMPOSITE_FILE): { readonly t: CompositeTexts; readonly version: string } | null {
   if (!existsSync(file)) return null;
   const raw = readFileSync(file, 'utf8');
-  return { t: CompositeFile.parse(JSON.parse(raw)), version: createHash('sha256').update(raw.replace(/\r\n/g, '\n')).digest('hex').slice(0, 12) };
+  const tr = CompositeFile.parse(JSON.parse(raw));
+  // Sürüm Türkçe içerikten: tohumlu seçim (çerçeve, kapanış) iki dilde aynı kalır.
+  const version = createHash('sha256').update(raw.replace(/\r\n/g, '\n')).digest('hex').slice(0, 12);
+  if (file.href !== COMPOSITE_FILE.href || !existsSync(COMPOSITE_EN_FILE)) return { t: tr, version };
+  const en = CompositeFile.parse({ ...(JSON.parse(raw) as object), ...(JSON.parse(readFileSync(COMPOSITE_EN_FILE, 'utf8')) as object) });
+  return { t: localized(tr, en), version };
 }
 
 /**

@@ -1,4 +1,6 @@
 import type { WeeklySignReading } from '../../astrology/sign-weekly.ts';
+import { EN_PLANET } from '../../i18n/en.ts';
+import { isEn, localized } from '../../i18n/locale.ts';
 import { aspectValence } from '../consistency.ts';
 import { sadeEv, type Sade } from '../sade/sade.ts';
 import type { AstroLibrary } from '../content/astro.ts';
@@ -27,6 +29,17 @@ const PHASE_TR: Record<string, string> = {
 const PHASE_FAZ: Record<string, string> = {
   new: 'yeni-ay', waxingCrescent: 'hilal', firstQuarter: 'ilk-dordun', waxingGibbous: 'buyuyen-siskin', full: 'dolunay', waningGibbous: 'kuculen-siskin', lastQuarter: 'son-dordun', waningCrescent: 'balzamik',
 };
+/** İngilizce adlar: İngilizcede açının yalın adı ile "-i" hâli aynıdır; ay evreleri sözlük §5'teki gibi. */
+const NAME_EN: Record<string, string> = { ...EN_PLANET, ascendant: 'Ascendant', midheaven: 'Midheaven', northNode: 'North Node', chiron: 'Chiron' };
+const ACI_EN: Record<string, string> = { conjunction: 'conjunction', opposition: 'opposition', square: 'square', trine: 'trine', sextile: 'sextile' };
+const PHASE_EN: Record<string, string> = {
+  new: 'New Moon', waxingCrescent: 'Waxing Crescent', firstQuarter: 'First Quarter Moon', waxingGibbous: 'Waxing Gibbous Moon',
+  full: 'Full Moon', waningGibbous: 'Waning Gibbous Moon', lastQuarter: 'Last Quarter Moon', waningCrescent: 'Waning Crescent',
+};
+const NAME_L = localized(NAME, NAME_EN);
+const ACI_YALIN_L = localized(ACI_YALIN, ACI_EN);
+const ACI_ADI_L = localized(ACI_ADI, ACI_EN);
+const PHASE_L = localized(PHASE_TR, PHASE_EN);
 const valenceKey = (t: string) => aspectValence(t) as 'uyumlu' | 'zorlayici' | 'kavusum';
 
 type Fam = Record<string, readonly string[]>;
@@ -57,7 +70,7 @@ function writer(lib: AstroLibrary, fam: Fam, seed: readonly string[]) {
    */
   const aspect = (f: string, x: Aspect, themed: Set<string>, extra: Record<string, string> = {}, ayni = true): string | null => {
     const ta = themeOf(x.a), tb = themeOf(x.b);
-    const base = { ...extra, a: NAME[x.a] ?? x.a, b: NAME[x.b] ?? x.b, aci: ACI_YALIN[x.type] ?? x.type, aciAdi: ACI_ADI[x.type] ?? x.type };
+    const base = { ...extra, a: NAME_L[x.a] ?? x.a, b: NAME_L[x.b] ?? x.b, aci: ACI_YALIN_L[x.type] ?? x.type, aciAdi: ACI_ADI_L[x.type] ?? x.type };
     const v = valenceKey(x.type);
     if (x.a !== x.b && ta && tb && !themed.has(x.a) && !themed.has(x.b)) { themed.add(x.a); themed.add(x.b); return say(`${f}-${v}`, { ...base, temaA: ta, temaB: tb }); }
     const yalin = say(`${f}-${v}-yalin`, base);
@@ -101,8 +114,15 @@ export function weeklySummary(lib: AstroLibrary, wk: Pick<WeeklySignReading, 'bu
   const w = writer(lib, F, ['haftalik', wk.burc, wk.hafta.baslangic]);
   const themed = new Set<string>();
   const alanUsed = new Set<number>();
-  /** Ev alanı bir kez: ikinci anışta "N. evin". */
-  const alan = (ev: number) => { if (alanUsed.has(ev)) return `${ev}. evin`; alanUsed.add(ev); return EV[String(ev)]!; };
+  /** Ev alanı bir kez: ikinci anışta "N. evin". İngilizcede "this same area" yalnız hemen önce anılan ev için; araya başka ev girdiyse alan adı yinelenir. */
+  let lastEv = -1;
+  const alan = (ev: number) => {
+    if (alanUsed.has(ev)) {
+      if (!isEn()) return `${ev}. evin`;
+      if (ev === lastEv) return 'this same area';
+    }
+    alanUsed.add(ev); lastEv = ev; return EV[String(ev)]!;
+  };
   const sun = wk.konumlar.find((k) => k.kaynak.gezegen === 'sun');
   if (!sun) return null;
   const sunEv = sun.kaynak.ev;
@@ -112,11 +132,11 @@ export function weeklySummary(lib: AstroLibrary, wk: Pick<WeeklySignReading, 'bu
   const same = others.filter((k) => k.kaynak.ev === sunEv).slice(0, 1);
   const diff = others.filter((k) => k.kaynak.ev !== sunEv).slice(0, 3 - same.length);
   const konum = [
-    ...same.map((k) => w.single('konum-ayni', k.kaynak.gezegen!, themed, { gez: NAME[k.kaynak.gezegen!]! })),
+    ...same.map((k) => w.single('konum-ayni', k.kaynak.gezegen!, themed, { gez: NAME_L[k.kaynak.gezegen!]! })),
     ...diff.map((k) => {
       const ev = k.kaynak.ev;
-      if (alanUsed.has(ev)) return w.single('konum-ayni', k.kaynak.gezegen!, themed, { gez: NAME[k.kaynak.gezegen!]! });
-      return w.single('konum', k.kaynak.gezegen!, themed, { gez: NAME[k.kaynak.gezegen!]!, ev: String(ev), alan: alan(ev) });
+      if (alanUsed.has(ev) && (!isEn() || ev === lastEv)) return w.single('konum-ayni', k.kaynak.gezegen!, themed, { gez: NAME_L[k.kaynak.gezegen!]! });
+      return w.single('konum', k.kaynak.gezegen!, themed, { gez: NAME_L[k.kaynak.gezegen!]!, ev: String(ev), alan: alan(ev) });
     }),
   ];
   const rank = (t: string) => ({ duruk: 4, aci: 3, evre: 2, gecis: 1 })[t] ?? 0;
@@ -124,15 +144,15 @@ export function weeklySummary(lib: AstroLibrary, wk: Pick<WeeklySignReading, 'bu
   const olay = ev.map((o) => {
     const k = o.kaynak;
     switch (k.tur) {
-      case 'duruk': return w.say(`duruk-${k.yon ?? 'retrograde'}`, { gez: NAME[k.gezegen!]!, ev: String(k.ev), alan: alan(k.ev) });
+      case 'duruk': return w.say(`duruk-${k.yon ?? 'retrograde'}`, { gez: NAME_L[k.gezegen!]!, ev: String(k.ev), alan: alan(k.ev) });
       case 'aci': return w.aspect('aci', { a: k.gezegen!, b: k.b!, type: k.aci! }, themed, {}, false);
-      case 'evre': return w.say('evre', { evre: PHASE_TR[k.evre ?? 'new']!, ev: String(k.ev), alan: alan(k.ev), fazTema: FAZ[PHASE_FAZ[k.evre ?? 'new']!]! });
-      case 'gecis': return w.say('gecis', { gez: NAME[k.gezegen!]!, evYeni: String(k.ev), alanYeni: alan(k.ev) });
+      case 'evre': return w.say('evre', { evre: PHASE_L[k.evre ?? 'new']!, ev: String(k.ev), alan: alan(k.ev), fazTema: FAZ[PHASE_FAZ[k.evre ?? 'new']!]! });
+      case 'gecis': return w.say('gecis', { gez: NAME_L[k.gezegen!]!, evYeni: String(k.ev), alanYeni: alan(k.ev) });
       default: return null;
     }
   });
   const firstOlay = ev[0]?.kaynak;
-  const gez = firstOlay?.gezegen && firstOlay.tur !== 'evre' ? NAME[firstOlay.gezegen]! : 'Güneş';
+  const gez = firstOlay?.gezegen && firstOlay.tur !== 'evre' ? NAME_L[firstOlay.gezegen]! : NAME_L.sun!;
   return w.done([[gunes, ...konum], olay.length ? olay : [w.say('olay-yok')], [w.say('kapanis', { burc: wk.burcAdi, gez })]]);
 }
 

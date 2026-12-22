@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
+import { parseEn, readContent } from '../content/overlay.ts';
 import { loadSourceKb, SOURCE_KB_DIR, sourced, type SourceCardT, type SourceField, type SourceKb } from './source-kb.ts';
 
 /**
@@ -51,20 +52,40 @@ export const SOURCE_FORBIDDEN: ReadonlyArray<readonly [RegExp, string]> = [
   [/cinsel yönelim|suç işle/iu, 'yasak çıkarım (§14)'],
   [/%\s?\d|yüzde\s?\d/iu, 'yüzde/başarı oranı (§14)'],
 ];
+/** İngilizce kullanıcı metninde geçmeyecek ifadeler (aynı gerekçeler; İngilizce sürüm). */
+export const SOURCE_FORBIDDEN_EN: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(definitely|certainly|guaranteed?|inevitabl[ey]|destined|fated|your fate|without (a )?doubt)\b/iu, 'kesinlik dili (§14)'],
+  [/\byou will (marry|get married|make money|get back together)|\bcheat(s|ed|ing)?\b|\bwill come back\b|something bad (will )?happen/iu, 'olay kehaneti (§14)'],
+  [/\b(spell|curse|evil eye|witchcraft|black magic)s?\b/iu, 'büyü/lanet (§14)'],
+  [/\byour death\b|\byou will die\b|\billness|\bsick(ness)?\b|\bpregnan|\btreatment\b|\bdiagnos|\bmedication\b|\bhealing powers?\b/iu, 'sağlık/ölüm (§14)'],
+  [/\b(lesson|in class|course notes?|in the book|according to the book|the author|we learn|we will see)\b/iu, 'ders/kitap anlatımı (§9, §10)'],
+  [/\b(thief|lazy|liar|unfaithful)\b/iu, 'kişi etiketi (§7, §10)'],
+  [/\bsexual orientation\b|\bcommit(ting)? a crime\b/iu, 'yasak çıkarım (§14)'],
+  [/%\s?\d|\d\s?%|\bpercent\b/iu, 'yüzde/başarı oranı (§14)'],
+];
+/** İngilizce gezegen ve burç adlarının Türkçe karşılığı (bilgi tabanı Türkçedir; denetim Türkçe ada göre yapılır). */
+export const EN_ASTRO_NAMES: Readonly<Record<string, string>> = {
+  Sun: 'Güneş', Moon: 'Ay', Mercury: 'Merkür', Venus: 'Venüs', Mars: 'Mars', Jupiter: 'Jüpiter', Saturn: 'Satürn', Uranus: 'Uranüs', Neptune: 'Neptün', Pluto: 'Plüton', Chiron: 'Chiron',
+  Aries: 'Koç', Taurus: 'Boğa', Gemini: 'İkizler', Cancer: 'Yengeç', Leo: 'Aslan', Virgo: 'Başak', Libra: 'Terazi', Scorpio: 'Akrep', Sagittarius: 'Yay', Capricorn: 'Oğlak', Aquarius: 'Kova', Pisces: 'Balık',
+};
 const PLANETS = ['Güneş', 'Ay', 'Merkür', 'Venüs', 'Mars', 'Jüpiter', 'Satürn', 'Uranüs', 'Neptün', 'Plüton', 'Chiron'];
 const SIGNS = ['Koç', 'Boğa', 'İkizler', 'Yengeç', 'Aslan', 'Başak', 'Terazi', 'Akrep', 'Yay', 'Oğlak', 'Kova', 'Balık'];
 
 /** Bir yorum kaydını bilgi tabanına göre denetler: yasaklı ifade, kaynaksız gezegen/burç, kaynaksız alan, tekrar. */
-export function checkSourceReading(r: SourceReadingCardT, card: SourceCardT | undefined, seriesSigns: readonly string[] = []): string[] {
+export function checkSourceReading(r: SourceReadingCardT, card: SourceCardT | undefined, seriesSigns: readonly string[] = [], en = false): string[] {
   const issues: string[] = [];
   if (!card) return [`${r.id}: bilgi tabanında kart yok`];
   const texts: Array<[string, string]> = [['sembol', r.sembol], ['astroloji', r.astroloji ?? ''], ...AREAS.map((a) => [`alan.${a}`, r.alan[a] ?? ''] as [string, string]),
     ['destek', r.destek ?? ''], ['dikkat', r.dikkat ?? ''], ['tavsiye', r.tavsiye ?? ''], ['zaman', r.zaman ?? '']];
-  for (const [k, t] of texts) for (const [re, why] of SOURCE_FORBIDDEN) if (t && re.test(t)) issues.push(`${r.id} ${k}: ${why} → "${t.match(re)?.[0]}"`);
+  for (const [k, t] of texts) for (const [re, why] of en ? SOURCE_FORBIDDEN_EN : SOURCE_FORBIDDEN) if (t && re.test(t)) issues.push(`${r.id} ${k}: ${why} → "${t.match(re)?.[0]}"`);
   // Kaynaksız astroloji: metinde geçen gezegen/burç adı kartın "kaynakta" astroloji/zaman alanlarında ya da serinin burçlarında olmalı.
   const src = (['gezegen', 'burc', 'element', 'nitelik', 'zaman', 'sembolizm', 'renk', 'temelAnlam'] as SourceField[])
     .map((f) => JSON.stringify(sourced(card, f) ?? '')).join(' ') + ' ' + seriesSigns.join(' ');
-  for (const [k, t] of texts) {
+  if (en) for (const [k, t] of texts) for (const [name, trName] of Object.entries(EN_ASTRO_NAMES)) {
+    if (name === 'Moon' || name === 'Sun') continue;
+    if (new RegExp(`\\b${name}\\b`, 'u').test(t) && !src.includes(trName)) issues.push(`${r.id} ${k}: kaynakta olmayan astrolojik ad "${name}" (${trName})`);
+  }
+  if (!en) for (const [k, t] of texts) {
     for (const name of [...PLANETS, ...SIGNS]) {
       if (name === 'Ay' || name === 'Güneş') continue; // kart adları (Ay, Güneş) ve gündelik kullanım; aşağıda ayrıca denetlenir
       if (new RegExp(`(?<!\\p{L})${name}(?!\\p{L})`, 'u').test(t) && !src.includes(name)) issues.push(`${r.id} ${k}: kaynakta olmayan astrolojik ad "${name}"`);
@@ -88,19 +109,21 @@ export function checkSourceReading(r: SourceReadingCardT, card: SourceCardT | un
 
 export type SourceReadingLib = { readonly kb: SourceKb; readonly cards: ReadonlyMap<string, SourceReadingCardT>; readonly version: string };
 
-export function loadSourceReadings(dir: URL = SOURCE_KB_DIR): SourceReadingLib {
+/** `en`: kart yorumları İngilizce katmandan (content/en/tarot/kaynak/yorum-*.json); bilgi tabanı ve sürüm Türkçeden. */
+export function loadSourceReadings(dir: URL = SOURCE_KB_DIR, en = false): SourceReadingLib {
   const kb = loadSourceKb(dir);
   const map = new Map<string, SourceReadingCardT>();
   const hash = createHash('sha256').update(kb.version);
   for (const f of readdirSync(dir).filter((n) => /^yorum-.*\.json$/.test(n)).sort()) {
-    const raw = readFileSync(new URL(f, dir), 'utf8');
-    hash.update(raw);
-    for (const c of z.array(SourceReadingCard).parse(JSON.parse(raw))) map.set(c.id, c);
+    const u = new URL(f, dir), c = readContent(u, en);
+    hash.update(c.raw);
+    for (const r of parseEn(u, en, () => z.array(SourceReadingCard).parse(c.json))) map.set(r.id, r);
   }
   return { kb, cards: map, version: `kaynak-yorum-${hash.digest('hex').slice(0, 12)}` };
 }
 
-/** Komut satırı: node src/interpretation/tarot/source-reading.ts <yorum-*.json> — şema ve bilgi tabanına göre denetim. */
+/** Komut satırı: node src/interpretation/tarot/source-reading.ts <yorum-*.json> [--en] — şema ve bilgi tabanına göre denetim
+ * (--en: İngilizce yorum dosyası; gezegen/burç adları Türkçe bilgi tabanındaki karşılıklarıyla eşlenir). */
 if (process.argv[1]?.endsWith('source-reading.ts') && process.argv[2]) {
   const kb = loadSourceKb();
   const rules = kb.rules as { bolumler?: Record<string, unknown> };
@@ -111,7 +134,7 @@ if (process.argv[1]?.endsWith('source-reading.ts') && process.argv[2]) {
     console.log(parsed.error.issues.slice(0, 20).map((i) => `${i.path.join('.')}: ${i.message}`).join('\n'));
     process.exitCode = 1;
   } else {
-    const issues = parsed.data.flatMap((r) => { const c = kb.cards.get(r.id); return checkSourceReading(r, c, c?.seri ? SERIES_SIGNS[c.seri] : []); });
+    const issues = parsed.data.flatMap((r) => { const c = kb.cards.get(r.id); return checkSourceReading(r, c, c?.seri ? SERIES_SIGNS[c.seri] : [], process.argv.includes('--en')); });
     const total = parsed.data.reduce((a, r) => a + JSON.stringify({ ...r, id: '', dayanak: [] }).split(/\s+/).length, 0);
     console.log(issues.length ? issues.join('\n') : `TAMAM (${parsed.data.length} kart, ~${total} kelime)`);
     process.exitCode = issues.length ? 1 : 0;

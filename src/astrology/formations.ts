@@ -216,3 +216,9 @@ export const FORMATION_METHOD = {
   stelyum: `Aynı burçta ya da aynı evde en az ${STELLIUM_MIN} gezegen (burç ve ev stelyumu ayrı).`,
   gruplama: 'Kavuşumdaki gezegenlerin oluşturduğu alternatif kombinasyonlar tek ana formasyonda gösterilir; büyük haçın içindeki T-kareler ve uçurtmanın içindeki büyük üçgen ayrıca listelenmez.',
 } as const;
+export const FORMATION_METHOD_EN: { readonly [K in keyof typeof FORMATION_METHOD]: string } = {
+  gokcisimleri: 'Sun, Moon, Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune, Pluto',
+  orb: 'Same as the aspect list (conjunction and opposition 8°, trine and square 7°, sextile 5°; +2° for pairs that include the Sun or Moon). Quincunx 3° for the yod.',
+  stelyum: `At least ${STELLIUM_MIN} planets in the same sign or the same house (sign and house stelliums are counted separately).`,
+  gruplama: 'Alternative combinations formed by conjunct planets are shown as one main pattern; the T-squares within a grand cross and the grand trine within a kite are not listed separately.',
+};

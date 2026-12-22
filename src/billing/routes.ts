@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { L } from '../i18n/locale.ts';
 
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { sendContractCopyOnce } from './contract-copy.ts';
@@ -27,9 +28,9 @@ const RtdnData = z.object({
 const RefundBody = z.object({ reason: z.enum(REFUND_REASONS), confirm: z.literal(true) });
 
 const notConfigured = (reply: FastifyReply) =>
-  reply.status(503).send({ error: 'STORE_NOT_CONFIGURED', message: 'Mağaza bağlantısı henüz yapılandırılmadı.' });
+  reply.status(503).send({ error: 'STORE_NOT_CONFIGURED', message: L('Mağaza bağlantısı henüz yapılandırılmadı.', 'The store connection is not set up yet.') });
 const unavailable = (reply: FastifyReply) =>
-  reply.status(503).send({ error: 'STORE_UNAVAILABLE', message: 'Mağazaya şu an ulaşılamıyor. Satın alımınız kaybolmaz; biraz sonra yeniden deneyin.' });
+  reply.status(503).send({ error: 'STORE_UNAVAILABLE', message: L('Mağazaya şu an ulaşılamıyor. Satın alımınız kaybolmaz; biraz sonra yeniden deneyin.', 'The store can’t be reached right now. Your purchase won’t be lost; please try again in a little while.') });
 
 /**
  * Mağaza satın almaları (K26-A).
@@ -72,7 +73,7 @@ export function registerBillingRoutes(app: FastifyInstance, deps: AuthDeps, stor
     const user = await requireUser(deps, request, reply);
     if (!user) return reply;
     const body = VerifyBody.safeParse(request.body);
-    if (!body.success) return reply.status(400).send({ error: 'INVALID_BODY', message: 'Satın alma bilgisi geçersiz.' });
+    if (!body.success) return reply.status(400).send({ error: 'INVALID_BODY', message: L('Satın alma bilgisi geçersiz.', 'The purchase information is invalid.') });
 
     const now = deps.now();
     const session = { userId: user.userId, publicId: user.publicId };
@@ -91,15 +92,15 @@ export function registerBillingRoutes(app: FastifyInstance, deps: AuthDeps, stor
     } catch (err) {
       if (!(err instanceof StoreVerificationError)) throw err;
       request.log.info({ platform: body.data.platform, kind: err.kind, reason: err.message }, 'satın alma doğrulanamadı');
-      if (err.kind === 'PENDING') return reply.status(202).send({ status: 'pending', message: 'Ödemeniz onay bekliyor. Onaylanınca Premium otomatik açılır.' });
+      if (err.kind === 'PENDING') return reply.status(202).send({ status: 'pending', message: L('Ödemeniz onay bekliyor. Onaylanınca Premium otomatik açılır.', 'Your payment is awaiting approval. Premium turns on automatically once it’s approved.') });
       if (err.kind === 'UNAVAILABLE') return unavailable(reply);
-      return reply.status(422).send({ error: 'PURCHASE_INVALID', message: 'Satın alma doğrulanamadı.' });
+      return reply.status(422).send({ error: 'PURCHASE_INVALID', message: L('Satın alma doğrulanamadı.', 'The purchase could not be verified.') });
     }
 
     if (!result.ok) {
       return result.reason === 'OTHER_ACCOUNT'
-        ? reply.status(409).send({ error: 'PURCHASE_OTHER_ACCOUNT', message: 'Bu abonelik başka bir Poseidon Astro hesabına bağlı. Satın aldığınız hesapla giriş yapın.' })
-        : reply.status(409).send({ error: 'PURCHASE_UNBOUND', message: 'Bu satın alma bir hesaba bağlanamadı. Destek ekibimiz yardımcı olabilir.' });
+        ? reply.status(409).send({ error: 'PURCHASE_OTHER_ACCOUNT', message: L('Bu abonelik başka bir Poseidon Astro hesabına bağlı. Satın aldığınız hesapla giriş yapın.', 'This subscription is linked to another Poseidon Astro account. Please sign in with the account you used to purchase it.') })
+        : reply.status(409).send({ error: 'PURCHASE_UNBOUND', message: L('Bu satın alma bir hesaba bağlanamadı. Destek ekibimiz yardımcı olabilir.', 'This purchase could not be linked to an account. Our support team can help.') });
     }
     await acknowledgeIfNeeded(result, request); // uygulama da işlemi bitirirken onaylar; burada başarısızlık yanıtı değiştirmez
     await contractCopy(result, request);
@@ -132,12 +133,12 @@ export function registerBillingRoutes(app: FastifyInstance, deps: AuthDeps, stor
     const user = await requireUser(deps, request, reply);
     if (!user) return reply;
     const body = RefundBody.safeParse(request.body);
-    if (!body.success) return reply.status(400).send({ error: 'INVALID_BODY', message: 'Gerekçe seçilmeli ve koşullar onaylanmalı.' });
+    if (!body.success) return reply.status(400).send({ error: 'INVALID_BODY', message: L('Gerekçe seçilmeli ve koşullar onaylanmalı.', 'Please choose a reason and accept the terms.') });
     const r = await createRefundRequest(db, user.userId, body.data.reason, deps.now());
     if (!r.ok) {
       return r.reason === 'ALREADY_OPEN'
-        ? reply.status(409).send({ error: 'REFUND_ALREADY_OPEN', message: 'Bu abonelik için açık bir iade talebiniz var.' })
-        : reply.status(422).send({ error: 'REFUND_NOT_ELIGIBLE', message: 'İade istenebilecek etkin bir mağaza aboneliği bulunamadı.' });
+        ? reply.status(409).send({ error: 'REFUND_ALREADY_OPEN', message: L('Bu abonelik için açık bir iade talebiniz var.', 'You already have an open refund request for this subscription.') })
+        : reply.status(422).send({ error: 'REFUND_NOT_ELIGIBLE', message: L('İade istenebilecek etkin bir mağaza aboneliği bulunamadı.', 'No active store subscription eligible for a refund request was found.') });
     }
     request.log.info({ refundRequest: r.request.id }, 'iade talebi alındı');
     return reply.status(201).send(r.request);

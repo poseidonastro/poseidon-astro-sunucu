@@ -1,11 +1,13 @@
 import type { NatalChart } from '../../astrology/natal.ts';
 import type { PersonKey, SynAspect, SynastryModel, SynNature, SynOverlay } from '../../astrology/synastry-model.ts';
 import { zodiacOf } from '../../astrology/zodiac.ts';
+import { EN_ASPECT, EN_SIGN, houseEn, listEn, ordinal, possessive, withThe } from '../../i18n/en.ts';
+import { isEn, L, localized } from '../../i18n/locale.ts';
 import type { AstroLibrary } from '../content/astro.ts';
 import { sadeSinastri, sadeSinastriPaylasim, type Sade } from '../sade/sade.ts';
 import { nameGenitive } from '../text/suffix.ts';
 import { ELEMENT } from './emphasis.ts';
-import { fitSummary, GENEL_OZET_TITLE, listTr, paragraphs, summaryWriter, wordCount, type GenelOzet } from './genel-ozet.ts';
+import { fitSummary, genelOzetTitle, listTr, paragraphs, summaryWriter, wordCount, type GenelOzet } from './genel-ozet.ts';
 
 /**
  * Sinastri yorum motoru (sinastri talimatı §6–7, 23.11.2026). Kurallar:
@@ -40,10 +42,12 @@ export type SynastryReading = {
 };
 
 const ORDER = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto', 'ascendant', 'midheaven', 'northNode', 'chiron'];
-const SIGN_TR: Record<string, string> = {
+const SIGN_TR = localized<Record<string, string>>({
   aries: 'Koç', taurus: 'Boğa', gemini: 'İkizler', cancer: 'Yengeç', leo: 'Aslan', virgo: 'Başak',
   libra: 'Terazi', scorpio: 'Akrep', sagittarius: 'Yay', capricorn: 'Oğlak', aquarius: 'Kova', pisces: 'Balık',
-};
+}, EN_SIGN);
+/** İngilizce artikel: "a square", "an opposition". */
+const an = (w: string) => (/^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`);
 /**
  * Romantik bağlam yalnız kullanıcı ilişki türünü romantik ya da evlilik olarak AÇIKÇA seçtiyse. Belirtilmemişse (null) nötr dil:
  * denetim 06.12.2026 — ilişki türü seçilmeyen, aralarında 43 yaş olan bir çifte "Aşk ve Romantik Çekim" yazılıyordu. Çiftin
@@ -81,9 +85,9 @@ function primaryOf(x: SynAspect, themes: readonly MenuId[]): MenuId | null {
 }
 
 /** Belirtili açı adı ("Güneş–Ay kavuşumu", "Satürn–Venüs karesi"). */
-const ACI_ADI: Record<string, string> = { conjunction: 'kavuşumu', opposition: 'karşıtlığı', square: 'karesi', trine: 'üçgeni', sextile: 'altmışlığı' };
+const ACI_ADI = localized<Record<string, string>>({ conjunction: 'kavuşumu', opposition: 'karşıtlığı', square: 'karesi', trine: 'üçgeni', sextile: 'altmışlığı' }, EN_ASPECT);
 /** Kısa açı adı ("… kare bağı", "… karşıtlık bağı"); "karşıt açı bağı" gibi çift ad kurulmaz. */
-const ACI_KISA: Record<string, string> = { conjunction: 'kavuşum', opposition: 'karşıtlık', square: 'kare', trine: 'üçgen', sextile: 'altmışlık' };
+const ACI_KISA = localized<Record<string, string>>({ conjunction: 'kavuşum', opposition: 'karşıtlık', square: 'kare', trine: 'üçgen', sextile: 'altmışlık' }, EN_ASPECT);
 const natureKey = (type: string) => (type === 'conjunction' ? 'kavusum' : type === 'trine' || type === 'sextile' ? 'uyumlu' : 'zorlayici');
 const nodeKey = (type: string) => (type === 'conjunction' ? 'kavusum' : type === 'opposition' ? 'karsit' : 'kare');
 
@@ -111,8 +115,9 @@ function balanceOf(xs: readonly SynAspect[]): Balance {
 export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, charts: { a: NatalChart; b: NatalChart }, labels: { a: string; b: string }, iliski: Relation | null = null): SynastryReading {
   const Y = lib.synastryText;
   const N = Y.nokta as Record<string, { ad: string; iyelik: string; anlam: string }>;
-  const name = (k: PersonKey) => labels[k] || (k === 'a' ? 'Birinci kişi' : 'İkinci kişi');
-  const gen = (k: PersonKey) => nameGenitive(name(k));
+  const en = isEn();
+  const name = (k: PersonKey) => labels[k] || (k === 'a' ? L('Birinci kişi', 'Person 1') : L('İkinci kişi', 'Person 2'));
+  const gen = (k: PersonKey) => (en ? possessive(name(k)) : nameGenitive(name(k)));
   const phrase = (k: PersonKey, p: string) => `${gen(k)} ${N[p]?.iyelik ?? p}`;
   const romantic = ROMANTIC.has(iliski);
   const fill = (tpl: string, vars: Record<string, string>) => tpl.replace(/\{(\w+)\}/g, (_, k: string) => {
@@ -144,25 +149,29 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
       else {
         const variants = (Y['genel-nitelik'] as Record<string, readonly string[]>)[natureKey(x.type)]!;
         const v = variants[(ORDER.indexOf(p.nokta) + ORDER.indexOf(q.nokta)) % variants.length]!;
-        body = `${vars.x} (${N[p.nokta]?.anlam}) ile ${vars.y} (${N[q.nokta]?.anlam}) arasında ${aci} var. ${v}`;
+        body = en ? `${vars.x} (${N[p.nokta]?.anlam}) and ${vars.y} (${N[q.nokta]?.anlam}) form ${an(aci)}. ${v}`
+          : `${vars.x} (${N[p.nokta]?.anlam}) ile ${vars.y} (${N[q.nokta]?.anlam}) arasında ${aci} var. ${v}`;
       }
     }
     const orbTone = fill(x.orb <= 1 ? Y.orb.dar : x.orb <= 3 ? Y.orb.orta : Y.orb.genis, { orb: fmtOrb(x.orb) });
     const extra = [orbTone, x.kusaksal ? Y.kusaksal : null, x.saateBagli ? Y['saate-bagli'] : null].filter(Boolean).join(' ');
     const temalar = themesOf(x);
     // Kısa metin ilk cümleciktir; "X ile Y kavuşuyor" tek başına anlam taşımadığı için iki noktadan sonrası da alınır
-    const ilk = body.split(/[;:]/)[0]!.trim();
-    const first = /(kavuşuyor|buluşuyor)$/u.test(ilk) ? body.split(/[;.]/)[0]!.trim() : ilk;
+    // İngilizcede cümle sonu da bölücüdür (metinler noktalı virgül yerine nokta kullanabilir); "is conjunct …" Türkçedeki "kavuşuyor" gibi
+    const ilk = body.split(en ? /[;:]|(?<!\b[A-Z])\.(?:\s|$)/ : /[;:]/)[0]!.trim();
+    const first = (en ? / is conjunct .+$| meet at the same point$/u : /(kavuşuyor|buluşuyor)$/u).test(ilk) ? body.split(en ? /;|(?<!\b[A-Z])\.(?:\s|$)/ : /[;.]/)[0]!.trim() : ilk;
     acilar[x.id] = { baslik: head, metin: `${body} ${extra}`, kisa: `${first}.`, temalar, birincil: primaryOf(x, temalar) };
   }
 
   // 2) Ev yerleşimleri (iki yön; aynı eve düşen birden çok gezegen birlikte)
   const rol = lib.synastry.rol as Record<string, string>;
   // Romantik olmayan bağlamda 5. ev "romantizm" yerine ortak keyif olarak anılır (talimat §3.3)
-  const alan = romantic ? lib.synastry['ev-alani'] as Record<string, string> : { ...(lib.synastry['ev-alani'] as Record<string, string>), '5': 'keyif, yaratıcılık ve ortak eğlence' };
-  const overlayText = (o: SynOverlay) =>
-    `${phrase(o.gezegenSahibi, o.gezegen)}, ${gen(o.evSahibi)} ${o.ev}. evine düşüyor: ${gen(o.gezegenSahibi)} ${rol[o.gezegen]}, ${gen(o.evSahibi)} ${alan[String(o.ev)]} alanında hissedilebilir.`
-    + (o.olasiEvler ? ` Doğum saati bilinmediği için Ay gün içinde ${o.olasiEvler.join(', ')}. evlerde olabilir; bu yerleşim saate bağlıdır (öğle varsayımına göre ${o.ev}. ev).` : '');
+  const alan = romantic ? lib.synastry['ev-alani'] as Record<string, string> : { ...(lib.synastry['ev-alani'] as Record<string, string>), '5': L('keyif, yaratıcılık ve ortak eğlence', 'enjoyment, creativity, and shared fun') };
+  const overlayText = (o: SynOverlay) => (en
+    ? `${phrase(o.gezegenSahibi, o.gezegen)} falls in ${gen(o.evSahibi)} ${houseEn(o.ev)}: ${name(o.evSahibi)} may feel the influence of ${gen(o.gezegenSahibi)} ${rol[o.gezegen]} in matters of ${alan[String(o.ev)]}.`
+      + (o.olasiEvler ? ` Because the birth time is unknown, the Moon may fall in the ${listEn(o.olasiEvler.map(ordinal)).replace(/,? and (?=\S+$)/, ' or ')} house during the day; this placement depends on the birth time (${houseEn(o.ev)} assuming noon).` : '')
+    : `${phrase(o.gezegenSahibi, o.gezegen)}, ${gen(o.evSahibi)} ${o.ev}. evine düşüyor: ${gen(o.gezegenSahibi)} ${rol[o.gezegen]}, ${gen(o.evSahibi)} ${alan[String(o.ev)]} alanında hissedilebilir.`
+      + (o.olasiEvler ? ` Doğum saati bilinmediği için Ay gün içinde ${o.olasiEvler.join(', ')}. evlerde olabilir; bu yerleşim saate bağlıdır (öğle varsayımına göre ${o.ev}. ev).` : ''));
   const withText = (rows: readonly SynOverlay[] | null) => (rows ? rows.map((o) => ({ ...o, metin: overlayText(o) })) : null);
   const birlesik: SynSection[] = [];
   for (const rows of [m.evler.aInB, m.evler.bInA]) {
@@ -173,8 +182,8 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
       if (list.length < 2) continue;
       const o = list[0]!;
       birlesik.push({
-        tur: 'ev', baslik: `${gen(o.evSahibi)} ${ev}. evi · ${list.length} gezegen`,
-        metin: fill(Y['ev-birlesik'], { Y: name(o.evSahibi), n: String(ev), liste: list.map((r) => N[r.gezegen]?.ad ?? r.gezegen).join(', '), alan: alan[String(ev)]! }),
+        tur: 'ev', baslik: en ? `${gen(o.evSahibi)} ${houseEn(ev)} · ${list.length} planets` : `${gen(o.evSahibi)} ${ev}. evi · ${list.length} gezegen`,
+        metin: fill(Y['ev-birlesik'], { Y: name(o.evSahibi), n: en ? ordinal(ev) : String(ev), liste: en ? listEn(list.map((r) => withThe(N[r.gezegen]?.ad ?? r.gezegen))) : list.map((r) => N[r.gezegen]?.ad ?? r.gezegen).join(', '), alan: alan[String(ev)]! }),
       });
     }
   }
@@ -209,8 +218,11 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
   const sayAt = (k: string, id: MenuId, vars: Record<string, string> = {}) => { const v = SY[k]!; return w.fill(v[MENU_IX[id] % v.length]!, { A, B, ...vars }); };
   const closingOf = (id: MenuId) => say(`kapanis-menu-${id}`);
   const konuKey = (id: MenuId) => (id === 'ask' && !romantic ? 'ask-diger' : id === 'evlilik' && !romantic ? 'evlilik-diger' : id);
-  const konuVars = (id: MenuId) => ({ konu: KONU[konuKey(id)]!, konuBas: KONU[`${konuKey(id)}-bas`]! });
-  const pointTheme = (p: string) => (GO.gezegen as Record<string, string>)[p] ?? (GO['sinastri-nokta'] as Record<string, string>)[p] ?? N[p]?.anlam ?? p;
+  // İngilizcede cümle başı konu bir giriş öbeğidir ("In terms of …, …"): "Affection and attraction … is" gibi uyum sorunu çıkmaz
+  const konuVars = (id: MenuId) => ({ konu: KONU[konuKey(id)]!, konuBas: en ? `in terms of ${KONU[konuKey(id)]!}` : KONU[`${konuKey(id)}-bas`]! });
+  const pointTheme0 = (p: string) => (GO.gezegen as Record<string, string>)[p] ?? (GO['sinastri-nokta'] as Record<string, string>)[p] ?? N[p]?.anlam ?? p;
+  // Ortak tablo tek kişiye yazılmış ("goals and your role …"); iki kişilik metinde "your" düşer
+  const pointTheme = (p: string) => (en ? pointTheme0(p).replace(/\byour /g, '') : pointTheme0(p));
   const natureOf = (x: SynAspect) => (x.nitelik === 'destekleyici' ? 'destekleyici' : x.nitelik === 'zorlayici' ? 'zorlayici' : 'kavusum');
   /** Açı cümlesi: nokta teması özette bir kez (denetçi N1); iki tema yeniyse tam, biri yeniyse "-tek", hiçbiri değilse "-yalin". */
   const aspectSentence = (fam: 'ana' | 'ikinci', x: SynAspect, themed: Set<string>): string | null => {
@@ -223,7 +235,7 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
     if (fa || fb) { const p0 = fa ? x.a.nokta : x.b.nokta; const s0 = sayFrame(`${k}-tek`, { ...base, tema: pointTheme(p0) }, strict); if (s0) themed.add(p0); return s0; }
     return sayFrame(`${k}-yalin`, base, strict);
   };
-  const summarySection = (g: GenelOzet): SynSection => ({ tur: 'genel-ozet', baslik: GENEL_OZET_TITLE, metin: g.paragraflar.join('\n\n'), paragraflar: g.paragraflar });
+  const summarySection = (g: GenelOzet): SynSection => ({ tur: 'genel-ozet', baslik: genelOzetTitle(), metin: g.paragraflar.join('\n\n'), paragraflar: g.paragraflar });
   const done = (groups: Array<Array<string | null>>, optional: Array<string | null> = []): GenelOzet => ({ paragraflar: paragraphs(...fitSummary(groups, optional)) });
   /** Menüde gösterilen burç satırı (kisi): iki kişinin aynı gezegeninin burçları; saati bilinmeyen Ay iki burçta olabiliyorsa anılmaz. */
   const signPair = (planet: string, themed: Set<string>) => {
@@ -269,7 +281,8 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
     void themed;
     // Genel sayfa açıyı tema ifadesiyle değil, belirleyici olduğu menülerle anlatır (alan özetleriyle ortak dizi oluşmaz)
     const menuler = first ? acilar[first.id]!.temalar.map((t) => MENU_TITLE(t, romantic)) : [];
-    const anaS = first ? (menuler.length ? say(`genel-ana-${natureOf(first)}`, { ...av(first), menuYer: `${listTr(menuler)} ${menuler.length > 1 ? 'başlıklarında' : 'başlığında'}` }) : say('genel-ana-genel', av(first))) : null;
+    const menuYer = en ? `in the ${listEn(menuler.map((t) => `“${t}”`))} ${menuler.length > 1 ? 'sections' : 'section'}` : `${listTr(menuler)} ${menuler.length > 1 ? 'başlıklarında' : 'başlığında'}`;
+    const anaS = first ? (menuler.length ? say(`genel-ana-${natureOf(first)}`, { ...av(first), menuYer }) : say('genel-ana-genel', av(first))) : null;
     const counter = first ? (natureOf(first) === 'destekleyici' ? hard : sup).find((x) => x !== first) : undefined;
     const ikinciS = counter ? say(`genel-karsi-${natureOf(counter) === 'destekleyici' ? 'destekleyici' : 'zorlayici'}`, av(counter)) : null;
     const iyi = areas.find((a) => a.denge === 'destek');
@@ -303,7 +316,7 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
     const tight = [...core].sort((p, q) => p.orb - q.orb)[0];
     const darS = tight && tight !== first ? say('acilar-dar', av(tight)) : null;
     const second = core.find((x) => x !== first && x !== tight);
-    const NIT: Record<string, string> = { destekleyici: 'destekleyici', zorlayici: 'zorlayıcı', kavusum: 'yoğun' };
+    const NIT: Record<string, string> = L({ destekleyici: 'destekleyici', zorlayici: 'zorlayıcı', kavusum: 'yoğun' }, { destekleyici: 'supportive', zorlayici: 'challenging', kavusum: 'intense' });
     const ikinciS = second ? say('acilar-ikinci', { ...av(second), nitelik: NIT[natureOf(second)]! }) : null;
     const kusS = all.some((x) => x.kusaksal) ? say('acilar-kusaksal') : null;
     void bal;
@@ -339,7 +352,7 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
       return say(fam, { ...vars, alan: alan[String(ev)]! });
     };
     const b0 = birlesik[0];
-    const bm = b0 ? /^(.+) (\d+)\. evi · /.exec(b0.baslik ?? '') : null;
+    const bm = b0 ? (en ? /^(.+) (\d+)(?:st|nd|rd|th) house · / : /^(.+) (\d+)\. evi · /).exec(b0.baslik ?? '') : null;
     const birS = bm ? placeSay('evler-birlesik', bm[1]!, Number(bm[2]), { Yin: bm[1]!, ev: bm[2]! }) : null;
     const key = [...(evler.aInB ?? []), ...(evler.bInA ?? [])].find((o) => ['sun', 'moon', 'venus', 'mars'].includes(o.gezegen) && [1, 5, 7].includes(o.ev) && !o.olasiEvler);
     const keyS = key ? placeSay('evler-anahtar', gen(key.evSahibi), key.ev, { Bin: gen(key.evSahibi), ev: String(key.ev), gezegen: phrase(key.gezegenSahibi, key.gezegen), tema: (lib.genelOzet.gezegen as Record<string, string>)[key.gezegen]! }) : null;
@@ -354,7 +367,7 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
     const r = acilar[x.id]!;
     if (r.birincil === id) return { tur: 'madde', baslik: r.baslik, metin: r.metin, kaynak: [x.id] };
     const where = r.birincil ? MENU_TITLE(r.birincil, romantic) : '';
-    return { tur: 'ozet', baslik: r.baslik, metin: `${r.kisa} Ayrıntılı yorum ${where} bölümünde.`, kaynak: [x.id] };
+    return { tur: 'ozet', baslik: r.baslik, metin: en ? `${r.kisa} The full reading is in the “${where}” section.` : `${r.kisa} Ayrıntılı yorum ${where} bölümünde.`, kaynak: [x.id] };
   });
   // Ev yerleşimleri de açılar gibi: tam metin yalnızca birincil menüde, diğerlerinde kısa yönlendirme (eş oturum denetimi B3)
   const HOUSE_MENUS: ReadonlyArray<[MenuId, readonly number[], readonly string[]]> = [
@@ -372,9 +385,9 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
     for (const rows of [evler.aInB, evler.bInA]) {
       for (const o of rows ?? []) {
         if (!menusOfOverlay(o).includes(id)) continue;
-        const baslik = `${name(o.gezegenSahibi)} · ${N[o.gezegen]?.ad} → ${name(o.evSahibi)} · ${o.ev}. ev`;
+        const baslik = `${name(o.gezegenSahibi)} · ${N[o.gezegen]?.ad} → ${name(o.evSahibi)} · ${en ? houseEn(o.ev) : `${o.ev}. ev`}`;
         const p = primaryOfOverlay(o);
-        out.push(p === id ? { tur: 'ev', baslik, metin: o.metin } : { tur: 'ozet', baslik, metin: `${o.metin.split(':')[0]}. Ayrıntılı yorum ${MENU_TITLE(p!, romantic)} bölümünde.` });
+        out.push(p === id ? { tur: 'ev', baslik, metin: o.metin } : { tur: 'ozet', baslik, metin: en ? `${o.metin.split(':')[0]}. The full reading is in the “${MENU_TITLE(p!, romantic)}” section.` : `${o.metin.split(':')[0]}. Ayrıntılı yorum ${MENU_TITLE(p!, romantic)} bölümünde.` });
       }
     }
     return out;
@@ -386,6 +399,10 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
     const s = zodiacOf(lon).sign;
     const text = (Y[key] as Record<string, string>)[s]!;
     const range = body === 'moon' ? m.guvenilirlik.ayAraligi[k] : null;
+    if (en) {
+      const noteEn = range && range.burclar.length > 1 ? ` (Because the birth time is unknown, the Moon may be in ${range.burclar.map((b) => SIGN_TR[b]).join(' or ')} during the day; this line assumes 12:00 local time.)` : '';
+      return { tur: 'kisi' as const, baslik: `${name(k)} · ${N[body]?.ad} in ${SIGN_TR[s]}`, metin: `${phrase(k, body)} is in ${SIGN_TR[s]}. Traditionally, this placement describes someone who ${text}${noteEn}` };
+    }
     const note = range && range.burclar.length > 1 ? ` (Doğum saati bilinmediği için Ay gün içinde ${range.burclar.map((b) => SIGN_TR[b]).join(' ve ')} burçlarında olabilir; bu satır yerel 12:00 varsayımına göre.)` : '';
     return { tur: 'kisi' as const, baslik: `${name(k)} · ${N[body]?.ad} ${SIGN_TR[s]} burcunda`, metin: `${phrase(k, body)} ${SIGN_TR[s]} burcunda. Bu yerleşim geleneksel olarak şöyle yorumlanır: ${text}${note}` };
   };
@@ -402,7 +419,10 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
   };
 
   // Saati bilinmeyen Ay: öğlede olmayıp günün başka saatlerinde oluşabilen açılar (yorumsuz; eş oturum denetimi B1)
-  const possibleMoon: SynSection[] = m.olasiAyAcilari.length ? [{
+  const possibleMoon: SynSection[] = m.olasiAyAcilari.length ? [en ? {
+    tur: 'not', baslik: 'Moon aspects that depend on the birth time',
+    metin: `Because the birth time is unknown, the Moon may also form these aspects at other times of the day; they were not interpreted because they are uncertain: ${m.olasiAyAcilari.map((p) => `${phrase(p.ayKisi, 'moon')} → ${phrase(p.hedefKisi, p.hedef)} ${(Y.aci as Record<string, string>)[p.type]} (between ${p.saatler[0]} and ${p.saatler[1]} local time)`).join('; ')}.`,
+  } : {
     tur: 'not', baslik: 'Saate göre oluşabilecek Ay açıları',
     metin: `Doğum saati bilinmediği için Ay günün başka saatlerinde şu açıları da yapabilir; bunlar kesin olmadığından yorumlanmadı: ${m.olasiAyAcilari.map((p) => `${phrase(p.ayKisi, 'moon')} → ${phrase(p.hedefKisi, p.hedef)} ${(Y.aci as Record<string, string>)[p.type]} (yerel ${p.saatler[0]}–${p.saatler[1]} arası)`).join('; ')}.`,
   }] : [];
@@ -427,29 +447,36 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
   const tight = [...core].sort((p, q) => p.orb - q.orb)[0];
   if (top.length) {
     genel.push({
-      tur: 'ozet', baslik: 'Temel dinamik', kaynak: top.map((x) => x.id),
-      metin: `Kişisel gezegenler ve eksenler arasında ${cnt('destekleyici')} destekleyici, ${cnt('zorlayici')} zorlayıcı ve ${cnt('yogun') + cnt('notr')} kavuşum niteliğinde açı var. `
+      tur: 'ozet', baslik: L('Temel dinamik', 'Core dynamic'), kaynak: top.map((x) => x.id),
+      metin: en
+        ? `Among aspects involving personal planets or angles: ${cnt('destekleyici')} supportive, ${cnt('zorlayici')} challenging, and ${cnt('yogun') + cnt('notr')} intense or neutral conjunctions. `
+          + `The most prominent indicators: ${top.map((x) => `${N[x.a.nokta]?.ad}–${N[x.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[x.type]}`).join(', ')}.`
+          + (tight ? ` The contact closest to exact is the ${N[tight.a.nokta]?.ad}–${N[tight.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[tight.type]}.` : '')
+        : `Kişisel gezegenler ve eksenler arasında ${cnt('destekleyici')} destekleyici, ${cnt('zorlayici')} zorlayıcı ve ${cnt('yogun') + cnt('notr')} kavuşum niteliğinde açı var. `
         + `En belirgin göstergeler: ${top.map((x) => `${N[x.a.nokta]?.ad}–${N[x.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[x.type]}`).join(', ')}.`
         + (tight ? ` Tam açıya en yakın temas ${N[tight.a.nokta]?.ad}–${N[tight.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[tight.type]}.` : ''),
     });
   }
-  if (sup.length) genel.push({ tur: 'ozet', baslik: 'Güçlü destekleyici göstergeler', metin: sup.map((x) => `${acilar[x.id]!.baslik}: ${acilar[x.id]!.kisa}`).join('\n'), kaynak: sup.map((x) => x.id) });
-  if (hard.length) genel.push({ tur: 'ozet', baslik: 'Önemli zorlayıcı ya da yoğun göstergeler', metin: hard.map((x) => `${acilar[x.id]!.baslik}: ${acilar[x.id]!.kisa}`).join('\n'), kaynak: hard.map((x) => x.id) });
+  if (sup.length) genel.push({ tur: 'ozet', baslik: L('Güçlü destekleyici göstergeler', 'Strong supportive indicators'), metin: sup.map((x) => `${acilar[x.id]!.baslik}: ${acilar[x.id]!.kisa}`).join('\n'), kaynak: sup.map((x) => x.id) });
+  if (hard.length) genel.push({ tur: 'ozet', baslik: L('Önemli zorlayıcı ya da yoğun göstergeler', 'Key challenging or intense indicators'), metin: hard.map((x) => `${acilar[x.id]!.baslik}: ${acilar[x.id]!.kisa}`).join('\n'), kaynak: hard.map((x) => x.id) });
   const areaMenus: Array<[keyof typeof G.alan, SynMenu]> = [['duygusal', duygusal], ['iletisim', iletisim], ['ask', ask], ['evlilik', evlilik], ['karmik', karmik]];
   const areaLines: string[] = [];
   const work: string[] = [];
   for (const [k, mm] of areaMenus) {
     const strongest = m.acilar.find((x) => mm.gostergeler.includes(x.id) && !x.kusaksal);
-    const label = k === 'ask' && !romantic ? 'Yakınlık ve sıcaklık' : k === 'evlilik' && !romantic ? 'Uzun vadeli iş birliği' : G.alan[k];
-    areaLines.push(`${label}: ${(G['alan-durum'] as Record<Balance, string>)[mm.denge]}${strongest ? ` (en belirgin: ${N[strongest.a.nokta]?.ad}–${N[strongest.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[strongest.type]})` : ''}. Ayrıntı: ${mm.baslik}.`);
+    const label = k === 'ask' && !romantic ? L('Yakınlık ve sıcaklık', 'Closeness and warmth') : k === 'evlilik' && !romantic ? L('Uzun vadeli iş birliği', 'Long-term cooperation') : G.alan[k];
+    const strongestS = strongest ? `${N[strongest.a.nokta]?.ad}–${N[strongest.b.nokta]?.ad} ${(Y.aci as Record<string, string>)[strongest.type]}` : '';
+    areaLines.push(en
+      ? `${label}: ${(G['alan-durum'] as Record<Balance, string>)[mm.denge]}${strongest ? ` (most prominent: ${strongestS})` : ''}. Details: ${mm.baslik}.`
+      : `${label}: ${(G['alan-durum'] as Record<Balance, string>)[mm.denge]}${strongest ? ` (en belirgin: ${strongestS})` : ''}. Ayrıntı: ${mm.baslik}.`);
     if (mm.denge === 'zor' || mm.denge === 'dengeli') work.push((G.oneri as Record<string, string>)[k]!);
   }
-  genel.push({ tur: 'ozet', baslik: 'Alanlara göre görünüm', metin: areaLines.join('\n') });
-  genel.push({ tur: 'ozet', baslik: 'Üzerinde çalışılabilecek konular', metin: (work.length ? work : [G.oneri.genel]).join('\n') });
+  genel.push({ tur: 'ozet', baslik: L('Alanlara göre görünüm', 'Outlook by area'), metin: areaLines.join('\n') });
+  genel.push({ tur: 'ozet', baslik: L('Üzerinde çalışılabilecek konular', 'Things you can work on'), metin: (work.length ? work : [G.oneri.genel]).join('\n') });
   const gBal = balanceOf(core);
   if (m.guvenilirlik.seviye === 'kismi') genel.push({ tur: 'not', metin: m.guvenilirlik.notlar.join(' ') });
   genel.push(summarySection(generalSummary(core, sup, hard, gBal, areaMenus.map(([, mm]) => mm))));
-  const genelMenu: SynMenu = { id: 'genel', baslik: 'Genel İlişki Analizi', altBaslik: 'İlişkinin temel dinamikleri', bolumler: genel, gostergeler: core.slice(0, 6).map((x) => x.id), denge: gBal };
+  const genelMenu: SynMenu = { id: 'genel', baslik: MENU_TITLE('genel', romantic), altBaslik: MENU_SUB('genel', romantic), bolumler: genel, gostergeler: core.slice(0, 6).map((x) => x.id), denge: gBal };
 
   // Sade sonuç: ekranda gösterilen en belirgin destekleyici ve zorlayıcı gösterge; genelde en kolay ve en çok emek isteyen alan
   const uclar = (x: (typeof core)[number]) => ({ a: (x.a.kisi === 'a' ? x.a : x.b).nokta, b: (x.a.kisi === 'a' ? x.b : x.a).nokta });
@@ -470,22 +497,22 @@ export function interpretSynastryModel(lib: AstroLibrary, m: SynastryModel, char
 
 export function MENU_TITLE(id: MenuId, romantic: boolean): string {
   switch (id) {
-    case 'genel': return 'Genel İlişki Analizi';
-    case 'ask': return romantic ? 'Aşk ve Romantik Çekim' : 'Yakınlık ve Sevgi Dili';
-    case 'duygusal': return 'Duygusal Uyum';
-    case 'iletisim': return 'İletişim ve Zihinsel Uyum';
-    case 'evlilik': return romantic ? 'Evlilik ve Uzun Vadeli Bağlar' : 'Uzun Vadeli Bağlar ve Sorumluluk';
-    case 'karmik': return 'Karmik Bağlar ve Dönüşüm';
+    case 'genel': return L('Genel İlişki Analizi', 'Relationship Analysis');
+    case 'ask': return romantic ? L('Aşk ve Romantik Çekim', 'Love and Romantic Attraction') : L('Yakınlık ve Sevgi Dili', 'Closeness and Love Language');
+    case 'duygusal': return L('Duygusal Uyum', 'Emotional Compatibility');
+    case 'iletisim': return L('İletişim ve Zihinsel Uyum', 'Communication and Mental Rapport');
+    case 'evlilik': return romantic ? L('Evlilik ve Uzun Vadeli Bağlar', 'Marriage and Long-Term Bonds') : L('Uzun Vadeli Bağlar ve Sorumluluk', 'Long-Term Bonds and Responsibility');
+    case 'karmik': return L('Karmik Bağlar ve Dönüşüm', 'Karmic Bonds and Transformation');
   }
 }
 function MENU_SUB(id: MenuId, romantic: boolean): string {
   switch (id) {
-    case 'genel': return 'İlişkinin temel dinamikleri';
-    case 'ask': return romantic ? 'Venüs, Mars ve romantik bağlar' : 'Venüs, Mars ve sıcaklık';
-    case 'duygusal': return 'Ay temasları ve duygusal güven';
-    case 'iletisim': return 'Merkür ve iletişim dinamikleri';
-    case 'evlilik': return 'Satürn ve ortak yaşam temaları';
-    case 'karmik': return 'Ay düğümleri ve dönüşüm';
+    case 'genel': return L('İlişkinin temel dinamikleri', 'The core dynamics of the relationship');
+    case 'ask': return romantic ? L('Venüs, Mars ve romantik bağlar', 'Venus, Mars, and romantic bonds') : L('Venüs, Mars ve sıcaklık', 'Venus, Mars, and warmth');
+    case 'duygusal': return L('Ay temasları ve duygusal güven', 'Moon contacts and emotional security');
+    case 'iletisim': return L('Merkür ve iletişim dinamikleri', 'Mercury and how you communicate');
+    case 'evlilik': return L('Satürn ve ortak yaşam temaları', 'Saturn and shared life themes');
+    case 'karmik': return L('Ay düğümleri ve dönüşüm', 'The lunar nodes and transformation');
   }
 }
 

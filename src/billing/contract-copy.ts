@@ -2,9 +2,11 @@ import type { FastifyBaseLogger } from 'fastify';
 
 import type { EmailSender, NoticeEmail } from '../auth/email-sender.ts';
 import type { Db } from '../db/types.ts';
-import { currentConsents, type ConsentState } from '../privacy/consents.ts';
+import { currentConsents, versionLocale, type ConsentState } from '../privacy/consents.ts';
 import { DEV_LEGAL_CONTACT, type LegalContact } from '../privacy/legal-contact.ts';
-import { PLAN_LABELS, PRE_CONTRACT_PREVIOUS, PRE_CONTRACT_VERSION, preContractSections, preContractText, termsMarkdown } from '../privacy/pre-contract.ts';
+import {
+  EARLY_PERFORMANCE_CONSENT, EARLY_PERFORMANCE_CONSENT_EN, PLAN_LABELS, PRE_CONTRACT_OLDER, PRE_CONTRACT_VERSION, preContractSections, preContractText, termsMarkdown,
+} from '../privacy/pre-contract.ts';
 import { sectionsHtml } from '../web/legal-blocks.ts';
 import { TERMS_VERSION } from '../privacy/terms.ts';
 import { escapeHtml, publishedTermsLines } from '../web/terms-page.ts';
@@ -34,11 +36,15 @@ export const CONTRACT_LINKS = {
 export type ContractCopyResult = 'sent' | 'already' | 'skipped' | 'failed';
 
 const STORE_NAMES: Record<StoreSubscription['source'], string> = { app_store: 'App Store', google_play: 'Google Play' };
-const KIND_LABELS: Record<'terms_of_use' | 'pre_contract' | 'premium_terms', string> = {
+const KIND_LABELS: Record<'terms_of_use' | 'pre_contract' | 'premium_terms' | 'early_performance', string> = {
   terms_of_use: 'Kullanım Koşulları ve Abonelik Sözleşmesi',
   pre_contract: 'Mesafeli Sözleşme Ön Bilgilendirme Formu',
   premium_terms: 'Premium satın alma koşulları ve cayma hakkı bilgilendirmesi',
+  // Avukat cevabı m.1 (22.12.2026): ayrı alınan erken ifa onayı da sürümü, zamanı ve onaylanan metniyle e-postada yer alır.
+  early_performance: 'Erken ifa onayı',
 };
+/** Onaylanan erken ifa metni: onay İngilizce metne verildiyse (sürüm "-en1") İngilizcesi, değilse avukatın Türkçe metni. */
+const earlyPerformanceText = (version: string | null) => (version && versionLocale(version) === 'en' ? EARLY_PERFORMANCE_CONSENT_EN : EARLY_PERFORMANCE_CONSENT);
 
 const trDate = (d: Date) =>
   d.toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -63,13 +69,15 @@ export type ContractCopyInput = {
 export function contractCopyEmail(input: ContractCopyInput, contact: LegalContact = DEV_LEGAL_CONTACT, terms: string = termsPlainText()): NoticeEmail {
   // Kullanıcının onayladığı sürümün metni gönderilir (eski uygulama sürümü önceki formu gösterir)
   const onay = input.consents.find((x) => x.kind === 'pre_contract');
-  const surum = onay?.granted && onay.documentVersion === PRE_CONTRACT_PREVIOUS ? PRE_CONTRACT_PREVIOUS : PRE_CONTRACT_VERSION;
+  const surum = onay?.granted && PRE_CONTRACT_OLDER.includes(onay.documentVersion ?? '') ? onay.documentVersion! : PRE_CONTRACT_VERSION;
   const preContract = preContractText(contact, surum);
   const plan = PLAN_LABELS[input.product];
-  const accepted = (['terms_of_use', 'pre_contract', 'premium_terms'] as const).map((kind) => {
+  const accepted = (['terms_of_use', 'pre_contract', 'premium_terms', 'early_performance'] as const).map((kind) => {
     const c = input.consents.find((x) => x.kind === kind);
-    const when = c?.granted && c.updatedAt ? `sürüm ${c.documentVersion}, kabul: ${trDate(new Date(c.updatedAt))}` : 'kayıt bulunamadı';
-    return `${KIND_LABELS[kind]}: ${when}`;
+    const ok = c?.granted && c.updatedAt;
+    const when = ok ? `sürüm ${c.documentVersion}, kabul: ${trDate(new Date(c.updatedAt!))}` : 'kayıt bulunamadı';
+    const text = ok && kind === 'early_performance' ? ` — "${earlyPerformanceText(c.documentVersion)}"` : '';
+    return `${KIND_LABELS[kind]}: ${when}${text}`;
   });
   const subject = 'Poseidon Astro Premium · kabul ettiğiniz sözleşme metinleri';
   const intro = [

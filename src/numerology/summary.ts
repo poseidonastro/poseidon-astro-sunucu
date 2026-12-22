@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
+import { isEn, localized, runWithLocale } from '../i18n/locale.ts';
 import { fitSummary, paragraphs, summaryWriter, type GenelOzet } from '../interpretation/astro/genel-ozet.ts';
 import { reduce } from './calc.ts';
-import type { NumerologyLibrary } from './content.ts';
+import { readEnOverlay, type NumerologyLibrary } from './content.ts';
 import { entry, joinTr } from './reading.ts';
 
 /**
@@ -15,10 +16,20 @@ import { entry, joinTr } from './reading.ts';
  */
 const File = z.object({ aciklama: z.string(), kaliplar: z.record(z.string().regex(/^[a-z0-9-]+$/), z.array(z.string().min(20)).min(1)) }).strict();
 type Templates = Readonly<Record<string, readonly string[]>>;
-export const loadNumerologySummaryTemplates = (file = new URL('../../content/numeroloji/genel-ozet.json', import.meta.url)): Templates =>
-  File.parse(JSON.parse(readFileSync(file, 'utf8'))).kaliplar;
+/** İngilizce kalıplar content/en/numeroloji/genel-ozet.json'dan bindirilir (varyant sayıları aynı kalmalı: tohumlu seçim iki dilde aynı). */
+export const loadNumerologySummaryTemplates = (file = new URL('../../content/numeroloji/genel-ozet.json', import.meta.url)): Templates => {
+  const obj = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+  const tr = File.parse(obj).kaliplar;
+  const en = readEnOverlay(file, obj);
+  if (en === null) return tr;
+  const e = File.parse(en).kaliplar;
+  for (const [k, v] of Object.entries(tr)) if (e[k]?.length !== v.length) throw new Error(`İngilizce Genel Özet kalıbı ${k}: ${e[k]?.length} varyant, Türkçede ${v.length}`);
+  return localized(tr, e);
+};
 
-const lower = (s: string) => s.charAt(0).toLocaleLowerCase('tr-TR') + s.slice(1);
+const lower = (s: string) => s.charAt(0).toLocaleLowerCase(isEn() ? 'en-US' : 'tr-TR') + s.slice(1);
+/** Tohum Türkçe değerden kurulur: İngilizcede aynı varyantlar seçilir. */
+const trSeed = <T,>(fn: () => T): T => runWithLocale('tr', fn);
 
 export function numerologySummaries(lib: NumerologyLibrary, T: Templates = loadNumerologySummaryTemplates()) {
   const writer = (seed: readonly string[]) => {
@@ -55,7 +66,9 @@ export function numerologySummaries(lib: NumerologyLibrary, T: Templates = loadN
   return {
     /** 1 · Yaşam Yolu Analizi. */
     yasamYolu(n: number, master: boolean, karmikAd: string | null, minor = false): GenelOzet | null {
-      const { say, done } = writer(['yy', String(n), karmikAd ?? '']);
+      // Karmik ad tohuma girer: İngilizce adın Türkçesi bulunur (aynı varyant seçimi)
+      const kSeed = karmikAd && isEn() ? (Object.entries(lib.karmic).find(([, k]) => k.ad === karmikAd)?.[0] ?? null) : null;
+      const { say, done } = writer(['yy', String(n), (kSeed ? trSeed(() => lib.karmic[kSeed]!.ad) : karmikAd) ?? '']);
       return done([
         [say('yy-ana', { n, tema: tema(n) }), master ? say('yy-usta', { n }) : null, karmikAd ? say('yy-karmik', karmikVars(karmikAd)) : null],
         [say('yy-denge', { guclu: guclu(n), gelisim: gelisim(n) }),
@@ -106,8 +119,9 @@ export function numerologySummaries(lib: NumerologyLibrary, T: Templates = loadN
     },
 
     /** 5 · İlişki Numerolojisi. */
-    iliski(o: { readonly e1: string; readonly e2: string; readonly a: number; readonly b: number; readonly tur: string }): GenelOzet | null {
-      const { say, done } = writer(['iliski', String(o.a), String(o.b), o.tur]);
+    /** turTr: tohum için Türkçe tür adı (İngilizcede tur cümle içi ifadedir: "a romantic relationship"). */
+    iliski(o: { readonly e1: string; readonly e2: string; readonly a: number; readonly b: number; readonly tur: string; readonly turTr?: string }): GenelOzet | null {
+      const { say, done } = writer(['iliski', String(o.a), String(o.b), o.turTr ?? o.tur]);
       const ayni = o.a === o.b;
       return done([
         ayni ? [say('iliski-ikisi', { e1: o.e1, e2: o.e2, a: o.a, temaA: tema(o.a) })] : [say('iliski-kisiler', { e1: o.e1, a: o.a, temaA: tema(o.a) }), say('iliski-kisi2', { e2: o.e2, b: o.b, temaB: tema(o.b) })],
@@ -142,16 +156,17 @@ export function numerologySummaries(lib: NumerologyLibrary, T: Templates = loadN
       const cesit = Object.values(o.sayilar).filter((c) => c > 0).length;
       const e = o.eksik.find((x) => x !== t) ?? o.eksik[0];
       return done([
-        [t !== null ? say('matris-tekrar', { t, temaT: tema(t) }) : say('matris-tekrar-yok'), t2 !== null ? say('matris-tekrar-iki', { t2, temaT2: tema(t2) }) : null, say(cesit <= 4 ? 'matris-dar' : 'matris-genis', { cesit })],
+        [t !== null ? say('matris-tekrar', { t, temaT: tema(t) }) : say('matris-tekrar-yok'), t2 !== null ? say('matris-tekrar-iki', { t2, temaT2: tema(t2) }) : null, say(cesit <= 4 ? 'matris-dar' : 'matris-genis', { cesit: isEn() ? (cesit === 1 ? 'a single value' : `${cesit} different values`) : cesit })],
         [o.eksik.length && e !== undefined ? say('matris-eksik', { eksik: joinTr(o.eksik.map(String)), e, temaE: tema(e) }) : say('matris-eksik-yok')],
         [t !== null ? say('matris-kapanis', { t }) : say('matris-kapanis-genel')],
       ]);
     },
 
     /** 8 · Usta ve Karmik Sayılar: en az iki işaret varsa. */
-    ozel(o: { readonly usta: ReadonlyArray<{ readonly kaynak: string; readonly sayi: number }>; readonly karmik: ReadonlyArray<{ readonly kaynak: string; readonly sayi: number; readonly ad: string }> }): GenelOzet | null {
+    /** kaynakTr: tohum için Türkçe kaynak adı (İngilizcede kaynak İngilizcedir). */
+    ozel(o: { readonly usta: ReadonlyArray<{ readonly kaynak: string; readonly kaynakTr?: string; readonly sayi: number }>; readonly karmik: ReadonlyArray<{ readonly kaynak: string; readonly kaynakTr?: string; readonly sayi: number; readonly ad: string }> }): GenelOzet | null {
       if (o.usta.length + o.karmik.length < 2) return null;
-      const { say, done } = writer(['ozel', ...o.usta.map((u) => `${u.kaynak}${u.sayi}`), ...o.karmik.map((k) => `${k.kaynak}${k.sayi}`)]);
+      const { say, done } = writer(['ozel', ...o.usta.map((u) => `${u.kaynakTr ?? u.kaynak}${u.sayi}`), ...o.karmik.map((k) => `${k.kaynakTr ?? k.kaynak}${k.sayi}`)]);
       return done([
         [...o.usta.map((u) => say('ozel-usta', { kaynak: u.kaynak, n: u.sayi, tema: tema(u.sayi) })), ...o.karmik.map((k) => say('ozel-karmik', { kaynak: k.kaynak, ...karmikVars(k.ad) }))],
         [o.usta.length && o.karmik.length ? say('ozel-bag') : null],
@@ -160,11 +175,12 @@ export function numerologySummaries(lib: NumerologyLibrary, T: Templates = loadN
     },
 
     /** 9 · Özel Tarih Analizi: evrensel gün ile kişisel gün (Premium; ikisi birlikte). */
-    tarih(o: { readonly tarih: string; readonly u: number; readonly pd: number }): GenelOzet | null {
+    /** tarih: tohum (GG.AA.YYYY); tarihYazi: metindeki tarih (İngilizcede "24 December 2026"; yoksa tarih). */
+    tarih(o: { readonly tarih: string; readonly tarihYazi?: string; readonly u: number; readonly pd: number }): GenelOzet | null {
       const { say, done } = writer(['tarih', o.tarih, String(o.u), String(o.pd)]);
       const ayni = o.u === o.pd;
       return done([
-        [say('tarih-evrensel', { tarih: o.tarih, u: o.u, temaU: tema(o.u) }), ayni ? say('tarih-kisisel-ayni', { pd: o.pd }) : say('tarih-kisisel', { pd: o.pd, temaP: tema(o.pd) })],
+        [say('tarih-evrensel', { tarih: o.tarihYazi ?? o.tarih, u: o.u, temaU: tema(o.u) }), ayni ? say('tarih-kisisel-ayni', { pd: o.pd }) : say('tarih-kisisel', { pd: o.pd, temaP: tema(o.pd) })],
         [say(ayni ? 'tarih-ayni' : 'tarih-farkli', { u: o.u, pd: o.pd })],
         [ayni ? say('tarih-kapanis-ayni', { pd: o.pd, tema3: tema3(o.pd) }) : say('tarih-kapanis', { u: o.u, pd: o.pd })],
       ]);

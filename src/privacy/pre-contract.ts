@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { TERMS_SOURCE } from '../web/terms-page.ts';
-import { sectionsText, type LegalSection } from '../web/legal-blocks.ts';
+import { sectionsText, type LegalBlock, type LegalSection } from '../web/legal-blocks.ts';
 import { LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from './legal-contact.ts';
 
 /**
@@ -9,16 +9,56 @@ import { LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from './legal-contact.ts';
  *
  * AVUKAT ONAYLI METİN (15.12.2026): docs/hukuk/onay/on-bilgilendirme-onay-taslagi-6-2026-12-15.html, 1–9. maddeler
  * (ilk sayfadaki açıklama ve sorular iç metindir, yayımlanmaz). Açık adres ve telefon depoya yazılmaz; sunucu ortamından gelir (legal-contact.ts).
- * Metin legal-texts.test.ts'te onaylı HTML ile kelimesi kelimesine karşılaştırılır.
+ * on-bilgi-taslak-7 (22.12.2026, avukat cevabı m.1–3): 5.2, 6. madde istisna ve deneme cümleleri, 7. madde ve 9. maddedeki
+ * erken ifa onayı avukatın verdiği Türkçe metinlerle aynen değişti (C:/dev/denetim-raporu/avukat-cevabi-metin.txt).
+ * Metin legal-texts.test.ts'te onaylı HTML + bu değişikliklerle kelimesi kelimesine karşılaştırılır.
  *
  * Mobil karşılığı: mobile/src/legal/pre-contract.ts (sürüm ve metin ikisinde aynı olmalı; mobil testi bunu denetler).
  * Kullanıcının okuduğu sürüm satın almadan önce "pre_contract" onayı olarak kaydedilir (0034).
  */
-export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-6';
-/** Önceki sürüm (04.12.2026): 0.1.10 ve öncesi uygulamada gösterilir ve onaylanır; satın alma e-postası onaylanan sürümün metnini taşır. Yalnız 2. maddesi farklıdır. */
+export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-7';
+/** 15.12.2026 sürümü: 0.1.11–0.1.14 uygulamada gösterilir ve onaylanır; satın alma e-postası onaylanan sürümün metnini taşır. 5.2, 6, 7 ve 9. maddeler farklıdır. */
+export const PRE_CONTRACT_V6 = 'on-bilgi-taslak-6';
+/** Önceki sürüm (04.12.2026): 0.1.10 ve öncesi uygulamada gösterilir ve onaylanır. taslak-6'dan yalnız 2. maddesi farklıdır. */
 export const PRE_CONTRACT_PREVIOUS = 'on-bilgi-taslak-4';
+/** Satın alma e-postasında metni gönderilebilen eski sürümler. */
+export const PRE_CONTRACT_OLDER: readonly string[] = [PRE_CONTRACT_V6, PRE_CONTRACT_PREVIOUS];
 /** Sürümün avukat onay tarihi (sayfada sürümle birlikte gösterilir). */
-export const PRE_CONTRACT_DATE = '15.12.2026';
+export const PRE_CONTRACT_DATE = '22.12.2026';
+
+/**
+ * Erken ifa onayı (avukat cevabı 22.12.2026 m.1): satın alma ekranındaki ayrı, önceden işaretlenmemiş onay kutusu ve formun
+ * 9. maddesi. Onay "early_performance" türünde ayrı kayıt olarak, bu sürümle ve zamanıyla saklanır (consents.ts).
+ * Mobil karşılığı: mobile/src/legal/premium-terms.ts WITHDRAWAL_CONSENT ve EARLY_PERFORMANCE_VERSION.
+ */
+export const EARLY_PERFORMANCE_VERSION = 'erken-ifa-1';
+export const EARLY_PERFORMANCE_CONSENT = 'Premium erişiminin satın alma onayıyla birlikte derhâl başlatılmasını açıkça talep ediyorum. Yasal cayma süresinin uygulanabilir olduğu durumlarda, hizmete erişimin başlaması tek başına cayma hakkımdan vazgeçtiğim anlamına gelmez. Cayma hakkının sona ermesi veya sunulan hizmetle orantılı bir bedelin tahsil edilmesi, ancak yürürlükteki mevzuatta öngörülen koşulların gerçekleşmesi hâlinde mümkündür.';
+/** Aynı onayın uygulamadaki İngilizcesi (mobile/src/legal/premium-terms.ts WITHDRAWAL_CONSENT; EN: hukuki inceleme bekliyor). Sözleşme örneği e-postası, onay İngilizce metne verildiyse bunu gösterir. */
+export const EARLY_PERFORMANCE_CONSENT_EN = 'I expressly request that Premium access begin immediately. Where a statutory withdrawal period applies, starting access does not by itself waive my right of withdrawal. Any loss of that right or proportionate charge applies only where the conditions of applicable law are met.';
+
+/** Avukat cevabı m.2 (5.2) ve m.3 (7. madde) ile m.1 (6. madde) metinleri; aynen. */
+export const PRE_CONTRACT_52: readonly string[] = [
+  '**5.2 Otomatik yenilemenin kapatılması.** Aboneliğinizin otomatik yenilenmesini, satın alma işlemini gerçekleştirdiğiniz App Store veya Google Play abonelik ayarlarından kapatabilirsiniz. Uygulamadaki “Aboneliğimi Yönet” düğmesi sizi ilgili mağazanın abonelik yönetimi sayfasına yönlendirir.',
+  'Otomatik yenilemenin kapatılması hâlinde, kural olarak mevcut ücretli abonelik döneminin sonuna kadar Premium erişiminiz devam eder ve sonraki dönem için ücret tahsil edilmez.',
+  'Otomatik yenilemenin kapatılması tek başına mevcut abonelik dönemine ilişkin otomatik bir iade hakkı doğurmaz. Ancak yürürlükteki mevzuattan ve ilgili uygulama mağazasının iade koşullarından doğan cayma, fesih, iade ve diğer tüketici haklarınız saklıdır.',
+  'İadesi gereken tutarlar, yürürlükteki mevzuatta öngörülen süreler içerisinde iade edilir.',
+];
+export const PRE_CONTRACT_6_EXCEPTION: readonly string[] = [
+  'Elektronik ortamda anında ifa edilen hizmetler ile tüketicinin açık onayı üzerine yasal cayma süresi dolmadan ifasına başlanan hizmetlerde, yürürlükteki mevzuatta öngörülen koşulların gerçekleşmesi hâlinde cayma hakkı sınırlanabilir veya sona erebilir.',
+  'Premium aboneliğine erişimin başlaması, tek başına cayma hakkının sona erdiği anlamına gelmez. Cayma hakkına ilişkin istisnalar, hizmetin niteliği ve uygulanabilir mevzuat hükümleri dikkate alınarak değerlendirilir.',
+  'Ücretsiz deneme süresinin başlatılması tek başına cayma hakkını ortadan kaldırmaz. Tüketicinin emredici mevzuattan doğan hakları saklıdır.',
+];
+export const PRE_CONTRACT_7: readonly LegalBlock[] = [
+  { p: 'Poseidon Astro Premium aboneliklerine ilişkin ödeme işlemleri, aboneliğin satın alındığı Apple App Store veya Google Play üzerinden gerçekleştirilir.' },
+  { p: 'Standart iade taleplerinizi aşağıdaki resmî mağaza kanalları üzerinden iletebilirsiniz:' },
+  { ul: ['**App Store:** https://reportaproblem.apple.com/', '**Google Play:** https://support.google.com/googleplay/workflow/9813244'] },
+  { p: 'Yasal cayma, fesih, kullanılmayan abonelik süresine ilişkin iade, ayıplı hizmet ve diğer tüketici haklarınız kapsamındaki taleplerinizi ayrıca destek@poseidonastro.com adresine veya uygulamadaki Abonelik Yönetimi ekranının “Yasal Başvuru ve Destek” bölümüne iletebilirsiniz.' },
+  { p: 'Bu başvuruların yapılabilmesi için ilgili uygulama mağazasına önceden başvurulmuş veya mağaza tarafından iade talebinin reddedilmiş olması gerekmez.' },
+  { p: 'İadesi gereken tutarlar, ilgili mağazanın ödeme ve iade altyapısı dikkate alınarak yürürlükteki mevzuatta öngörülen süreler içerisinde iade edilir.' },
+  { p: 'Türk hukukunun uygulanması hâlinde, ilgili iade türü için öngörülen yasal süreler esas alınır.' },
+  { p: 'İade edilen döneme ilişkin Premium erişimi, iadenin kapsamına ve yürürlükteki mevzuata uygun olarak sona erdirilir.' },
+  { p: 'Tüketicinin emredici mevzuattan doğan hakları saklıdır.' },
+];
 
 /** Paketler (mağaza ürünleri; backend/src/billing/store-types.ts). Satın alma e-postasındaki paket satırı için. */
 export const PLAN_LABELS: Readonly<Record<string, { readonly title: string; readonly period: string; readonly every: string }>> = {
@@ -35,6 +75,8 @@ export function termsMarkdown(): string {
 /** Onaylı formun 1–9. maddeleri; 1. maddedeki adres ve telefon sunucu ortamından. */
 export function preContractSections(contact: LegalContact, version: string = PRE_CONTRACT_VERSION): LegalSection[] {
   const eski = version === PRE_CONTRACT_PREVIOUS;
+  // taslak-4 ve taslak-6: 5.2, 6, 7 ve 9. maddelerin 15.12.2026 metni (eski uygulamalarda onaylanan sürümün e-posta kopyası için).
+  const v6 = version === PRE_CONTRACT_V6 || eski;
   return [
     {
       heading: '1. Satıcı / hizmet sağlayıcı',
@@ -112,7 +154,7 @@ export function preContractSections(contact: LegalContact, version: string = PRE
       blocks: [
         { p: '**5.1 Süre.** Premium, siz sona erdirene kadar süren ve her ödeme döneminde (aylık, 6 aylık veya yıllık) kendiliğinden yenilenen bir aboneliktir.' },
         { p: 'Aboneliği sona erdirmenin iki yolu vardır:' },
-        { p: '**5.2 Otomatik yenilemeyi kapatma (mağazadan iptal).** Mağazanın abonelik ayarlarından yapılır; uygulamadaki "Aboneliğimi yönet" düğmesi bu sayfayı açar. Bu durumda bir sonraki dönem için ücret alınmaz. Ödediğiniz dönemin sonuna kadar Premium açık kalır ve dönem bitince sona erer. Bu yolda, içinde bulunduğunuz dönem için ödediğiniz ücret iade edilmez ve sonraki bir döneme aktarılmaz.' },
+        ...(v6 ? [{ p: '**5.2 Otomatik yenilemeyi kapatma (mağazadan iptal).** Mağazanın abonelik ayarlarından yapılır; uygulamadaki "Aboneliğimi yönet" düğmesi bu sayfayı açar. Bu durumda bir sonraki dönem için ücret alınmaz. Ödediğiniz dönemin sonuna kadar Premium açık kalır ve dönem bitince sona erer. Bu yolda, içinde bulunduğunuz dönem için ödediğiniz ücret iade edilmez ve sonraki bir döneme aktarılmaz.' }] : PRE_CONTRACT_52.map((p) => ({ p }))),
         { p: '**5.3 Yasal fesih (dönem bitmeden sona erdirme).** Aboneliği içinde bulunduğunuz dönemin bitmesini beklemeden sona erdirmek isterseniz fesih talebinizi destek@poseidonastro.com adresine ya da uygulamadaki Abonelik Yönetimi ekranının "Yasal Başvuru ve Destek" bölümünden iletebilirsiniz. Talebiniz en geç 7 gün içinde işleme alınır. Fesihten sonraki süre için ücret alınmaz; fesih tarihinden sonrasına ait ödediğiniz bir bedel varsa 7. maddeye göre iade edilir.' },
         { p: "**5.4** Uygulamayı silmek, hesaptan çıkmak veya hesabınızı silmek mağaza aboneliğini kendiliğinden iptal etmez; aboneliği 5.2 veya 5.3'teki yollardan biriyle sona erdirmeniz gerekir." },
       ],
@@ -123,8 +165,8 @@ export function preContractSections(contact: LegalContact, version: string = PRE
         {
           ul: [
             'Mesafeli sözleşmelerde tüketici, kural olarak sözleşmenin kurulduğu günden itibaren 14 gün içinde gerekçe göstermeden ve cezai şart ödemeden cayabilir.',
-            '**İstisna:** Elektronik ortamda anında ifa edilen hizmetlerde ve cayma süresi dolmadan tüketicinin onayıyla ifasına başlanan hizmetlerde cayma hakkı kullanılamayabilir. Bu istisna ancak satın almadan önce 9. maddedeki üçüncü onayı ayrıca verdiyseniz ve Premium hemen açıldıysa uygulanır.',
-            'Ücretsiz deneme tek başına cayma hakkını ortadan kaldırmaz.',
+            ...(v6 ? ['**İstisna:** Elektronik ortamda anında ifa edilen hizmetlerde ve cayma süresi dolmadan tüketicinin onayıyla ifasına başlanan hizmetlerde cayma hakkı kullanılamayabilir. Bu istisna ancak satın almadan önce 9. maddedeki üçüncü onayı ayrıca verdiyseniz ve Premium hemen açıldıysa uygulanır.',
+            'Ücretsiz deneme tek başına cayma hakkını ortadan kaldırmaz.'] : PRE_CONTRACT_6_EXCEPTION),
             'Cayma beyanınızı mağazanın iade kanalından (7. madde) ya da destek@poseidonastro.com adresine açık bir beyanla iletebilirsiniz.',
           ],
         },
@@ -132,7 +174,7 @@ export function preContractSections(contact: LegalContact, version: string = PRE
     },
     {
       heading: '7. İade',
-      blocks: [
+      blocks: v6 ? [
         {
           ul: [
             '**App Store:** https://reportaproblem.apple.com/ — iadeyi Apple değerlendirir ve yapar.',
@@ -141,7 +183,7 @@ export function preContractSections(contact: LegalContact, version: string = PRE
             'İade yapıldığında iade edilen döneme ait Premium erişimi sona erer.',
           ],
         },
-      ],
+      ] : [...PRE_CONTRACT_7],
     },
     {
       heading: '8. Şikâyet ve başvuru mercileri',
@@ -159,7 +201,7 @@ export function preContractSections(contact: LegalContact, version: string = PRE
           ol: [
             '"Ön bilgilendirme formunu ve Kullanım Koşulları ve Abonelik Sözleşmesi\'ni okudum, kabul ediyorum."',
             '(Deneme varsa) "Deneme süresi bitince, iptal etmezsem [fiyat] [dönem] ücretin tahsil edileceğini ve aboneliğin kendiliğinden yenileneceğini kabul ediyorum."',
-            '"Premium\'un satın alma onayıyla hemen başlamasını istiyorum. Hizmetin 14 günlük cayma süresi dolmadan ifasına başlandığı için cayma hakkımın sona erebileceği konusunda bilgilendirildim."',
+            v6 ? '"Premium\'un satın alma onayıyla hemen başlamasını istiyorum. Hizmetin 14 günlük cayma süresi dolmadan ifasına başlandığı için cayma hakkımın sona erebileceği konusunda bilgilendirildim."' : `"${EARLY_PERFORMANCE_CONSENT}"`,
           ],
         },
       ],

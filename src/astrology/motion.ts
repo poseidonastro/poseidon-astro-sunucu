@@ -22,3 +22,4 @@ export function motionOf(key: string, speed: number): Motion | null {
 }
 
 export const MOTION_METHOD = `Durağan: boylamdaki günlük hızın mutlak değeri, gezegenin ortalama günlük hareketinin %${STATION_RATIO * 100}'undan küçük (POSEIDON ASTRO tanımı; evrensel standart değildir).`;
+export const MOTION_METHOD_EN = `Stationary: the absolute daily speed in longitude is less than ${STATION_RATIO * 100}% of the planet’s mean daily motion (a Poseidon Astro definition, not a universal standard).`;

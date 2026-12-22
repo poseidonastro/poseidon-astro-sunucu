@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import type { Db } from '../db/types.ts';
+import { listFriendReports } from '../friends/friends.ts';
 import { proofEmailHash } from '../privacy/deletion-proof.ts';
 import { LIVE_WINDOW_MS, liveUsers } from './live.ts';
 
@@ -309,7 +310,7 @@ export async function liveMembers(db: Db, adminId: string, now: Date): Promise<L
   });
 }
 
-type Action = 'uye-ozet' | 'uye-liste' | 'uye-ara' | 'uye-kontrol' | 'uye-csv' | 'silinen-ozet';
+type Action = 'uye-ozet' | 'uye-liste' | 'uye-ara' | 'uye-kontrol' | 'uye-csv' | 'silinen-ozet' | 'arkadas-bildirim';
 async function audit(db: Db, adminId: string, action: Action, filter: Record<string, unknown>, count: number | null, now: Date): Promise<void> {
   await db.query('insert into admin_audit_log (admin_user_id, action, filter, result_count, created_at) values ($1, $2, $3::jsonb, $4, $5)',
     [adminId, action, JSON.stringify(filter), count, now]);
@@ -405,5 +406,15 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AuthDeps): void
     const out = await deletedSummary(deps.db, now);
     await audit(deps.db, user.userId, 'silinen-ozet', {}, out.son30GunListe.length, now);
     return out;
+  });
+
+  /** K6: Arkadaşlarım kötüye kullanım bildirimleri (son 200). Üye listesiyle aynı erişim kuralı (yönetici + izinli IP) ve günlük. */
+  app.get('/v1/yonetim/arkadas-bildirimleri', async (request, reply) => {
+    const user = await gate(request, reply);
+    if (!user) return reply;
+    const now = deps.now();
+    const bildirimler = await listFriendReports(deps.db);
+    await audit(deps.db, user.userId, 'arkadas-bildirim', {}, bildirimler.length, now);
+    return { bildirimler };
   });
 }

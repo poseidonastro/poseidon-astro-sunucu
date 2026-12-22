@@ -47,7 +47,8 @@ export function inactivityNoticeEmail(deleteAfter: Date): NoticeEmail {
   const paragraphs = [
     'Merhaba,',
     "Poseidon Astro hesabınızda 2 yıldır hiçbir işlem yapılmadı. Gizlilik Politikası'nın 7. maddesine göre 2 yıl boyunca kullanılmayan hesaplar silinir.",
-    `Hesabınız ve ona bağlı bütün veriler (doğum profilleri, ayarlar, onay ve abonelik kayıtları) ${date} tarihinden sonra kalıcı olarak silinecek. Hesabınızı korumak istiyorsanız bu tarihe kadar uygulamaya giriş yapmanız yeterlidir; giriş yaptığınızda silme işlemi kendiliğinden iptal olur.`,
+    // Avukat cevabı m.4 (22.12.2026): "kalıcı olarak silinecek" yerine avukatın kalıbı (aktif sistemler + yedek süresi).
+    `Hesabınız ve ona bağlı bütün veriler (doğum profilleri, ayarlar, onay ve abonelik kayıtları) ${date} tarihinden sonra silinecek. Silme işlemi gerçekleştirildiğinde ilgili bilgiler aktif sistemlerden kaldırılır. Yedekleme sistemlerinde bulunabilecek kopyalar, Gizlilik Politikası'nda belirtilen saklama ve imha süreleri içerisinde silinir. Hesabınızı korumak istiyorsanız bu tarihe kadar uygulamaya giriş yapmanız yeterlidir; giriş yaptığınızda silme işlemi kendiliğinden iptal olur.`,
     'Silinmeden önce verilerinizin bir kopyasını uygulamada Profil → Hesap ve veriler bölümünden indirebilirsiniz. Hesabınızın silinmesini istiyorsanız bir şey yapmanız gerekmez.',
     'Silinen hesaplar için yalnızca asgari silme ispat kaydı 3 yıl saklanır. Ayrıntılar: https://www.poseidonastro.com/gizlilik',
     'Sorularınız için: destek@poseidonastro.com',

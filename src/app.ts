@@ -1,3 +1,4 @@
+import { LOCALE_HEADER, parseLocale, registerLocale } from './i18n/locale.ts';
 import { registerUsageHook } from './usage/usage.ts';
 import Fastify, { type FastifyInstance } from 'fastify';
 
@@ -24,7 +25,10 @@ import { registerSourceCodePage } from './web/source-code-page.ts';
 import { registerSupportRoutes } from './support/routes.ts';
 import { registerSupportPage } from './web/support-page.ts';
 import { registerConsentPage } from './profiles/consent.ts';
-import { DEFAULT_RATE_LIMIT, RATE_LIMITED_MESSAGE, registerSecurity, type RateLimitOptions } from './security.ts';
+import { DEFAULT_RATE_LIMIT, RATE_LIMITED_MESSAGE, RATE_LIMITED_MESSAGE_EN, registerSecurity, type RateLimitOptions } from './security.ts';
+
+/** Genel hata yanıtlarının dili: hız sınırı ve 404 dil kancasından önce çalışabildiği için doğrudan başlıktan okunur. */
+const enIstek = (request: { headers: Record<string, unknown> }): boolean => parseLocale(request.headers[LOCALE_HEADER]) === 'en';
 
 export const SERVICE_NAME = 'poseidon-astro-api';
 export const API_VERSION = '0.1.0';
@@ -52,6 +56,11 @@ export type BuildAppOptions = {
    * üretimde eksikse sunucu başlamaz). Verilmezse geliştirme yer tutucusu (testler).
    */
   readonly legalContact?: LegalContact;
+  /**
+   * H20: İngilizce Kullanım Koşulları ve Gizlilik Politikası (GET /kosullar?lang=en, /gizlilik?lang=en) yayımlandı mı
+   * (LEGAL_EN_PUBLISHED). Verilmezse false: iki rota yalnız Türkçe sayfayı döner.
+   */
+  readonly legalEnPublished?: boolean;
 };
 
 export function buildApp(options: BuildAppOptions): FastifyInstance {
@@ -74,18 +83,23 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     const status = code >= 400 && code < 600 ? code : 500;
     if (status === 429) {
       const retry = typeof error === 'object' && error !== null && 'retryAfterSeconds' in error ? error.retryAfterSeconds : undefined;
-      return reply.status(429).send({ error: 'RATE_LIMITED', message: RATE_LIMITED_MESSAGE, retryAfterSeconds: retry });
+      return reply.status(429).send({ error: 'RATE_LIMITED', message: enIstek(request) ? RATE_LIMITED_MESSAGE_EN : RATE_LIMITED_MESSAGE, retryAfterSeconds: retry });
     }
     if (status >= 500) request.log.error({ err: error }, 'beklenmeyen hata');
     return reply.status(status).send({
       error: status >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST',
-      message: status >= 500 ? 'Beklenmeyen bir hata oluştu.' : 'İstek işlenemedi.',
+      message: enIstek(request)
+        ? (status >= 500 ? 'An unexpected error occurred.' : 'The request could not be processed.')
+        : (status >= 500 ? 'Beklenmeyen bir hata oluştu.' : 'İstek işlenemedi.'),
     });
   });
 
-  app.setNotFoundHandler((_request, reply) =>
-    reply.status(404).send({ error: 'NOT_FOUND', message: 'Kaynak bulunamadı.' }),
+  app.setNotFoundHandler((request, reply) =>
+    reply.status(404).send({ error: 'NOT_FOUND', message: enIstek(request) ? 'Not found.' : 'Kaynak bulunamadı.' }),
   );
+
+  // İngilizce sürüm: istek dili (x-poseidon-lang; yoksa Türkçe).
+  registerLocale(app);
 
   // Güvenlik eklentileri önce yüklenir; tüm rotalar alt kapsamda tanımlanır ki eklentiler hepsine uygulansın.
   registerSecurity(app, options.rateLimit ?? DEFAULT_RATE_LIMIT, options.corsOrigins ?? []);
@@ -127,20 +141,20 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
     if (options.auth.usage) registerUsageHook(app, options.auth.db, options.auth.usage);
     registerPrivacyRoutes(app, options.auth);
     // F4-02: Google Play hesap silme bağlantısı (uygulama yüklenmeden erişilebilir web sayfası).
-    registerAccountDeletionPage(app);
+    registerAccountDeletionPage(app, options.legalEnPublished ?? false);
     // Gizlilik Politikası ve KVKK Aydınlatma Metni (avukat onaylı, 01.12.2026).
-    registerPrivacyPolicyPage(app, options.legalContact);
+    registerPrivacyPolicyPage(app, options.legalContact, options.legalEnPublished ?? false);
     // Kullanım Koşulları ve Abonelik Sözleşmesi (avukat imzalı metin 29.11.2026).
-    registerTermsPage(app);
+    registerTermsPage(app, options.legalEnPublished ?? false);
     // Mesafeli sözleşme ön bilgilendirme formu (avukat onaylı, 01.12.2026) ve uygulama için satıcı bilgileri.
     registerPreContractPage(app, options.legalContact);
     registerSourceCodePage(app);
     // Destek ve tanıtım sayfası (App Store destek adresi; www kök adresi de buraya yönlenir)
-    registerSupportPage(app);
+    registerSupportPage(app, options.legalEnPublished ?? false);
     // Destek Merkezi talep sistemi (04.12.2026): talep oluşturma, takip, yönetim paneli
     registerSupportRoutes(app, options.auth);
-    // K121: yakın profili açık rıza sayfası (/onay/:anahtar)
-    registerConsentPage(app, options.auth);
+    // K121: yakın profili açık rıza sayfası (/onay/:anahtar); K7: İngilizce sayfa yasal metne LEGAL_EN_PUBLISHED'a göre bağlanır
+    registerConsentPage(app, options.auth, { legalEnPublished: options.legalEnPublished ?? false });
     registerPlaceRoutes(app, options.auth);
     // Arkadaşlarım (09.12.2026): karşılıklı, açık rızalı harita paylaşımı; arkadaş sinastrisi astrology/routes.ts içinde
     registerFriendRoutes(app, options.auth, config.APP_TIME_ZONE);

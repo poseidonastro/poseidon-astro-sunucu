@@ -283,6 +283,10 @@ describe('Rune uç noktaları', () => {
     const day1 = (await post('/v1/rune/acilim', { konu: 'genel', acilim: 'gunun-runu' })).json();
     const day2 = (await post('/v1/rune/acilim', { konu: 'genel', acilim: 'gunun-runu' })).json();
     assert.deepEqual(day1.yorum.kartlar, day2.yorum.kartlar, 'aynı gün aynı rune');
+    // İngilizce sürüm: "aynı gün" cihazın saat dilimine göre; aynı takvim günü → aynı rune; geçersiz saat dilimi 400
+    const dayTz = (await post('/v1/rune/acilim', { konu: 'genel', acilim: 'gunun-runu', timeZone: 'Europe/Istanbul' })).json();
+    assert.deepEqual(dayTz.yorum.kartlar, day1.yorum.kartlar);
+    assert.equal((await post('/v1/rune/acilim', { konu: 'genel', acilim: 'gunun-runu', timeZone: 'Mars/Olympus' })).statusCode, 400);
     const yn = (await postP('/v1/rune/acilim', { soru: 'Bu adımı atarken hangi koşulları göz önünde bulundurmalıyım?', acilim: 'tek' })).json();
     assert.match(yn.yorum.ayrinti.bolumler.find((b: { tur: string }) => b.tur === 'egilim').metin, /^Sembolik eğilim: (Destekleyen|Koşullara bağlı|Temkin öneren) tema..*cevabı veya olasılık değildir/);
     assert.equal((await post('/v1/rune/acilim', { konu: 'genel', acilim: 'ask-hayatim' })).statusCode, 403, 'K107: ücretsizde yalnız günlük açılımlar');

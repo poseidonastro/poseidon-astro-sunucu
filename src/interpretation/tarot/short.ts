@@ -1,4 +1,7 @@
+import { isEn } from '../../i18n/locale.ts';
 import type { QuestionAnalysis } from '../nlu/analyze.ts';
+import { labelEn, low1En, lowerL, up1En } from './en-text.ts';
+import * as EN from './short-en.ts';
 
 /**
  * Kısa okuma (kullanıcı kararı 06.12.2026: "okumaların uzun olmasını istemiyorum … danışan ne okuduğunu ve sorunun cevabını
@@ -30,9 +33,11 @@ export type ShortCard = {
 export type Tone = 'destek' | 'kosul' | 'temkin';
 type Mode = 'evet' | 'karar' | 'zaman' | 'zihin' | 'nasil' | 'genel';
 
-const label = (c: ShortCard) => (c.ters ? `ters ${c.ad}` : c.ad);
-const Label = (c: ShortCard) => (c.ters ? `Ters ${c.ad}` : c.ad);
-const upper1 = (t: string) => t.charAt(0).toLocaleUpperCase('tr') + t.slice(1);
+const label = (c: ShortCard) => (isEn() ? labelEn(c.ad, c.ters) : c.ters ? `ters ${c.ad}` : c.ad);
+const Label = (c: ShortCard) => (isEn() ? labelEn(c.ad, c.ters) : c.ters ? `Ters ${c.ad}` : c.ad);
+const upper1 = (t: string) => (isEn() ? up1En(t) : t.charAt(0).toLocaleUpperCase('tr') + t.slice(1));
+/** İngilizce artikel düzeltmesi: "the the need for …", "the a postponed step" → tek artikel (anahtar nitelik kendi artikelini taşıyabilir). */
+const artEn = (t: string) => (isEn() ? t.replace(/\b([Tt])he (?:the|a|an) /g, '$1he ').replace(/\b([Tt])he theme of the need for /g, '$1he need for ') : t);
 
 /** Ağırlıklı ortalama ton: gelecek konumu 1,5 kat. Eşikler 3 kartlık çekilişlerde yaklaşık %40 / %40 / %20 dağılım verir. */
 export function toneOf(cards: readonly ShortCard[]): Tone {
@@ -67,17 +72,24 @@ export function rolesOf(cards: readonly ShortCard[]): { pos: ShortCard; neg: Sho
 }
 
 type V = { t: string; p: ShortCard; n: ShortCard | null };
-const fillT = (tpl: string, v: V) => tpl
+/** İngilizce: çoğul anahtarlı öbek ("the misunderstandings that X brings stands out") tekil "the theme of …" öbeğine döner (özne-yüklem uyumu). */
+const PLURAL_EN = (k: string | undefined) => !!k && /[a-z]s$/u.test(k) && !/(ss|ness|is|us|ics|ous)$/u.test(k) && !/^the need for /u.test(k);
+const pluralFix = (tpl: string, v: V) => (!isEn() ? tpl : tpl
+  .replace(/\b(the|The) \{pk\} that/gu, (m, t: string) => (PLURAL_EN(v.p === v.n ? v.p.key : v.p.keyPos ?? v.p.key) ? `${t} theme of {pk} that` : m))
+  .replace(/\b(the|The) \{nk\} that/gu, (m, t: string) => (PLURAL_EN(v.n?.key) ? `${t} theme of {nk} that` : m)));
+const fillT = (tpl0: string, v: V) => { const tpl = pluralFix(tpl0, v); return topicCommaEn(v.t, artEn(tpl
   .replace(/\{topic\}/g, v.t).replace(/\{Topic\}/g, upper1(v.t))
   .replace(/\{p\}/g, label(v.p)).replace(/\{P\}/g, Label(v.p)).replace(/\{pk\}/g, v.p === v.n ? v.p.key : v.p.keyPos ?? v.p.key)
   .replace(/\{Pk\}/g, upper1(v.p === v.n ? v.p.key : v.p.keyPos ?? v.p.key))
-  .replace(/\{n\}/g, v.n ? label(v.n) : '').replace(/\{N\}/g, v.n ? Label(v.n) : '').replace(/\{nk\}/g, v.n?.key ?? '');
+  .replace(/\{n\}/g, v.n ? label(v.n) : '').replace(/\{N\}/g, v.n ? Label(v.n) : '').replace(/\{nk\}/g, v.n?.key ?? ''))); };
+/** İngilizce: alt odaklı konu öbeği ("your work life, especially your wish for change") cümle içinde virgülle kapanır. */
+const topicCommaEn = (t: string, s: string) => (isEn() && t.includes(EN.ODAK_SEP) ? s.split(`${t} `).join(`${t}, `) : s);
 
 /**
  * Kısa cevap şablonları: [ilk cümle çeşitleri, dikkat kartı cümlesi çeşitleri (dikkat kartı yoksa yok), kapanış cümlesi çeşitleri].
  * İlk cümle her zaman konuyu anar (cevap ilk paragrafta, konu bağlantısı).
  */
-const A: Record<Exclude<Mode, 'zaman' | 'zihin'>, Record<Tone, readonly [readonly string[], readonly string[], readonly string[]]>> = {
+const A_TR: Record<Exclude<Mode, 'zaman' | 'zihin'>, Record<Tone, readonly [readonly string[], readonly string[], readonly string[]]>> = {
   genel: {
     destek: [[
       '{Topic} konusunda kartların genel tonu olumlu; en belirgin tema {pk} ve bunu en çok {p} taşıyor.',
@@ -221,7 +233,7 @@ const A: Record<Exclude<Mode, 'zaman' | 'zihin'>, Record<Tone, readonly [readonl
 };
 
 /** Dikkat kartı yokken koşullu tonun ilk cümlesi (kart hem imkân hem dikkat noktası taşır). */
-const NEUTRAL: Record<Exclude<Mode, 'zaman' | 'zihin'>, readonly string[]> = {
+const NEUTRAL_TR: Record<Exclude<Mode, 'zaman' | 'zihin'>, readonly string[]> = {
   genel: ['{Topic} konusunda öne çıkan tema {pk}; bunu {p} taşıyor.', 'Kartlar {topic} konusunda en çok {pk} temasına dikkat çekiyor ({p}).',
     '{Topic} konusunda kartların en çok üzerinde durduğu tema {pk}; {p} hem imkânı hem dikkat edilecek yanı taşıyor.'],
   // Evet/hayır ve karar sorusunda kesinlik olmadan bir eğilim söylenir (rakip kıyası 2. tur, bulgu 3)
@@ -238,7 +250,7 @@ const NEUTRAL: Record<Exclude<Mode, 'zaman' | 'zihin'>, readonly string[]> = {
   nasil: ['{Topic} konusunda kartların öne çıkardığı anahtar {pk}; bunu {p} taşıyor.'],
 };
 /** Dikkat kartı yokken koşullu ve zorlayıcı tonun ikinci cümlesi (olumlu fiil yok). */
-const SOLO: Record<Exclude<Tone, 'destek'>, readonly string[]> = {
+const SOLO_TR: Record<Exclude<Tone, 'destek'>, readonly string[]> = {
   kosul: ['Bu temanın hangi yöne evrileceği, ona nasıl yaklaştığınıza bağlı görünüyor.', 'Bu tema hem bir imkân hem de dikkat edilecek bir nokta taşıyor.',
     'Bu temayı bilinçli kullanmak, tablonun yönünü belirleyen asıl etken gibi duruyor.'],
   temkin: ['Bu zorluğu fark etmek ve acele etmemek, atacağınız adımı daha sağlam kılabilir.', 'Önce bu noktayı ele almak, durumu daha net görmenizi sağlayabilir.',
@@ -246,14 +258,14 @@ const SOLO: Record<Exclude<Tone, 'destek'>, readonly string[]> = {
 };
 
 /** Karar ve evet/hayır sorusunda dikkat kartı yokken koşullu tonun ikinci cümlesi: eğilimin nasıl değişebileceği. */
-const SOLO_KARAR: readonly string[] = [
+const SOLO_KARAR_TR: readonly string[] = [
   'Hazırlığınız somutlaştıkça adım atmak için zemin güçlenebilir.',
   'Bu tema netleştiğinde harekete geçmek daha kolay hâle gelebilir.',
   'Bu tema yerine oturduğunda karar vermek de kolaylaşabilir.',
 ];
 
 /** Dikkat kartı olmayan destekleyici cevabın ikinci cümlesi. */
-const CLOSE: Record<Exclude<Mode, 'zaman' | 'zihin'>, readonly string[]> = {
+const CLOSE_TR: Record<Exclude<Mode, 'zaman' | 'zihin'>, readonly string[]> = {
   genel: ['{Pk} temasını bilinçli olarak beslemek, sürecin olumlu tarafını güçlendirebilir.', '{Pk} temasının hayatınızın hangi alanında belirdiğine bakmak, dönemin imkânını görünür kılabilir.',
     '{P} ile gelen {pk}, bu dönemde dayanabileceğiniz en açık kaynak.'],
   evet: ['{Pk} temasına alan açmak bu gelişmeyi somutlaştırabilir.', 'Sonucu belirleyecek olan, {pk} temasını nasıl karşıladığınız.', '{P} ile gelen {pk}, atacağınız adımlarla güçlenebilecek bir imkân.'],
@@ -263,27 +275,27 @@ const CLOSE: Record<Exclude<Mode, 'zaman' | 'zihin'>, readonly string[]> = {
     'Bu yanı her gün küçük bir davranışla çalıştırmak, sorunuzun en uygulanabilir cevabı gibi duruyor.'],
 };
 
-const ZAMAN = [
+const ZAMAN_TR = [
   'Kartlar bir zamanlama göstermez; {topic} konusundaki gelişmenin en çok {pk} ile ilgili koşullara bağlı göründüğünü düşündürür ({p}).',
   '{Topic} konusunda kartlar bir zamanlama bildirmez, ama süreci en çok {pk} temasının besleyebileceğini gösterir ({p}).',
 ] as const;
-const ZAMAN_N = ['{N} ile gelen {nk} ise süreci yavaşlatabilecek etkeni gösteriyor.', 'Süreci yavaşlatabilecek taraf ise {n} ile gelen {nk}.'] as const;
-const ZIHIN = [
+const ZAMAN_N_TR = ['{N} ile gelen {nk} ise süreci yavaşlatabilecek etkeni gösteriyor.', 'Süreci yavaşlatabilecek taraf ise {n} ile gelen {nk}.'] as const;
+const ZIHIN_TR = [
   'Kartlar karşınızdaki kişinin ne düşündüğünü bilemez; ama {topic} konusunda aranızdaki bağın şu sıralar en çok {pk} temasıyla şekillendiğini gösteriyor ({p}).',
   'Karşı tarafın iç dünyası kartlardan okunamaz; {topic} konusunda kartlar sizin gözünüzden en çok {pk} temasını öne çıkarıyor ({p}).',
 ] as const;
 /** Dikkat kartı yokken (tek kart) zamanlama ve başkasının düşüncesi cevabının ikinci cümlesi. */
-const ZAMAN_SOLO: Record<Tone, readonly string[]> = {
+const ZAMAN_SOLO_TR: Record<Tone, readonly string[]> = {
   destek: ['Bu temayı beslemek süreci kolaylaştırabilir.', 'Bu yanı güçlendirmek, gelişmenin önünü açabilir.'],
   kosul: ['Sürecin akışı, bu temayla nasıl ilgilendiğinize bağlı görünüyor.', 'Bu temaya nasıl yaklaştığınız, sürecin hızını etkileyebilir.'],
   temkin: ['Bu temada sabırlı olmak, sürecin yükünü hafifletebilir.', 'Bu zorluğu fark etmek, süreci kendi lehinize çevirmenin ilk adımı olabilir.'],
 };
-const ZIHIN_SOLO: Record<Tone, readonly string[]> = {
+const ZIHIN_SOLO_TR: Record<Tone, readonly string[]> = {
   destek: ['Bu, ilişkide yakınlaşmaya açık bir zemin olabileceğini düşündürüyor.', 'Tablo, iletişime açık bir dönemi akla getiriyor.'],
   kosul: ['Bu tema, aranızda henüz netleşmemiş bir konu olabileceğini düşündürüyor.', 'Bu, aranızdaki bağın biraz belirsiz bir dönemden geçtiğini akla getiriyor.'],
   temkin: ['Bu tema, aranızda bir mesafe ya da gerginlik olabileceğine işaret ediyor.', 'Bu, aranızda konuşulmayı bekleyen bir gerginlik olabileceğini düşündürüyor.'],
 };
-const ZIHIN_N: Record<Tone, readonly string[]> = {
+const ZIHIN_N_TR: Record<Tone, readonly string[]> = {
   destek: ['Bu, ilişkide yakınlaşmaya açık bir zemin olabileceğini düşündürüyor.', 'Tablo, iletişime açık bir dönemi akla getiriyor.'],
   kosul: ['{N} ile gelen {nk} ise aranızda henüz konuşulmamış bir konu olabileceğine işaret ediyor.', '{N} ise {nk} konusunun aranızda belirsiz kaldığını düşündürüyor.'],
   temkin: ['{N} ile gelen {nk}, aranızda mesafe yaratan bir gerginliğe işaret ediyor.', '{N} ise {nk} konusunun aranızda bir mesafe yarattığını düşündürüyor.'],
@@ -315,16 +327,20 @@ export function shortAnswer(a: QuestionAnalysis, topic: string, cards: readonly 
 }
 
 /** Rune okumasında "kart" sözcüğü kullanılmaz (rune düzeltme §2). */
-export const runeWords = (t: string) => t
+export const runeWords = (t: string) => (isEn() ? t.replace(/\bcards\b/g, 'runes').replace(/\bCards\b/g, 'Runes').replace(/\bcard\b/g, 'rune').replace(/\bCard\b/g, 'Rune') : t
   .replace(/(?<!\p{L})Kartların(?!\p{L})/gu, 'Runelerin').replace(/(?<!\p{L})kartların(?!\p{L})/gu, 'runelerin')
   .replace(/(?<!\p{L})Kartlar(?!\p{L})/gu, 'Runeler').replace(/(?<!\p{L})kartlar(?!\p{L})/gu, 'runeler')
-  .replace(/(?<!\p{L})kartlardan(?!\p{L})/gu, 'runelerden');
+  .replace(/(?<!\p{L})kartlardan(?!\p{L})/gu, 'runelerden'));
 
 /**
  * Kısa cevapta konu öbeği: iki alan ya da öğe birlikte anılıyorsa ("iş hayatınız ile iç dünyanız") alt odak eklenmez
  * (denetçi 06.12.2026: "…, özellikle de hedefleriniz ve yönünüz konusunda" kısa cevapta fazla uzun). Ayrıntılı yorum tam öbeği kullanır.
  */
 export function shortTopic(topic: string): string {
+  if (isEn()) {
+    const [b, o] = topic.split(EN.ODAK_SEP);
+    return o !== undefined && / (?:and|with) /u.test(b!) ? b! : topic;
+  }
   const [base, odak] = topic.split(', özellikle de ');
   return odak !== undefined && / (?:ile|ve) /u.test(base!) ? base! : topic;
 }
@@ -341,6 +357,10 @@ function shortAnswerKart(a: QuestionAnalysis, topic0: string, cards: readonly Sh
   const v: V = { t: topic, p: pos, n: neg };
   const mode = modeOf(a);
   const out: string[] = [];
+  const en = isEn();
+  const [A, NEUTRAL, SOLO, SOLO_KARAR, CLOSE, ZAMAN, ZAMAN_N, ZIHIN, ZAMAN_SOLO, ZIHIN_SOLO, ZIHIN_N] = en
+    ? [EN.A, EN.NEUTRAL, EN.SOLO, EN.SOLO_KARAR, EN.CLOSE, EN.ZAMAN, EN.ZAMAN_N, EN.ZIHIN, EN.ZAMAN_SOLO, EN.ZIHIN_SOLO, EN.ZIHIN_N] as const
+    : [A_TR, NEUTRAL_TR, SOLO_TR, SOLO_KARAR_TR, CLOSE_TR, ZAMAN_TR, ZAMAN_N_TR, ZIHIN_TR, ZAMAN_SOLO_TR, ZIHIN_SOLO_TR, ZIHIN_N_TR] as const;
   if (mode === 'zaman') {
     out.push(fillT(pick(ZAMAN), v));
     out.push(fillT(pick(neg ? ZAMAN_N : ZAMAN_SOLO[tone]), v));
@@ -364,9 +384,9 @@ function shortAnswerKart(a: QuestionAnalysis, topic0: string, cards: readonly Sh
     // Bütün kartlar ağırsa destek kartını anan kapanış ("tutunabileceğiniz yan") kurulmaz; nötr kapanış gelir
     const lastL = pos.agir && t !== 'destek' ? SOLO[t] : last;
     // Önceki cümlede geçen "X ile gelen Y" öbeği kapanışta yinelenmez (son tur madde 2: "Tılsım Kraliçesi ile gelen pratik özen" ×2)
-    const prior = out.join(' ').toLocaleLowerCase('tr');
-    const phrases = ['{p} ile gelen {pk}', ...(neg ? ['{n} ile gelen {nk}'] : [])].map((x) => fillT(x, v).toLocaleLowerCase('tr')).filter((x) => prior.includes(x));
-    const dup = (x: string) => { const f = fillT(x, v).toLocaleLowerCase('tr'); return phrases.some((ph) => f.includes(ph)); };
+    const prior = lowerL(out.join(' '));
+    const phrases = (en ? [EN.PHRASE_P, ...(neg ? [EN.PHRASE_N] : [])] : ['{p} ile gelen {pk}', ...(neg ? ['{n} ile gelen {nk}'] : [])]).map((x) => lowerL(fillT(x, v))).filter((x) => prior.includes(x));
+    const dup = (x: string) => { const f = lowerL(fillT(x, v)); return phrases.some((ph) => f.includes(ph)); };
     // Bütün kapanışlar yinelemeye düşerse kartları anmayan koşullu kapanış kullanılır
     const fresh = (xs: readonly string[]) => { const ok = xs.filter((x) => !dup(x)); return ok.length ? ok : t === 'destek' ? xs : A.genel.kosul[2]; };
     if (lastL.length && (t !== 'destek' || !neg)) out.push(fillT(pick(fresh(lastL)), v));
@@ -382,6 +402,10 @@ function shortAnswerKart(a: QuestionAnalysis, topic0: string, cards: readonly Sh
  */
 /** Karar şablonundan konu ifadesini çıkarır (çeşit seçimi aynı kalır). */
 function dropTopic(t: string, np: string): string {
+  if (isEn()) {
+    if (t.startsWith(EN.TOPIC_LEAD)) return `${np} ${t.slice(EN.TOPIC_LEAD.length)}`;
+    return t.replace(EN.TOPIC_MID, low1En(np).replace(/,$/u, ''));
+  }
   if (t.startsWith('{Topic} konusunda ')) return `${np} ${t.slice(18)}`;
   // Cümle içindeki konu öbeği de kısalır ("Kartlar hayatınızın şu anki akışı konusunda …" → "Kartlar bu kararda …"; son tur madde 4)
   return t.replace('{topic} konusunda', np.charAt(0).toLocaleLowerCase('tr') + np.slice(1));
@@ -399,6 +423,12 @@ const KARAR_DEGISIM_NP: Partial<Record<string, string>> = {
 function kararPhrase(a: QuestionAnalysis, topic: string): string | null {
   const area = a.topics[0]?.topic ?? 'genel';
   if (a.anaOge || a.subject !== 'kendisi' || a.altKonu) return null;
+  if (isEn()) {
+    if (area === 'genel') return topic === EN.GENEL_TOPIC ? EN.GENEL_KARAR : null;
+    const [b, o] = topic.split(EN.ODAK_SEP);
+    if (b !== EN.PLAIN_NP[area] || o !== EN.ODAK_DEGISIM) return null;
+    return EN.KARAR_DEGISIM_NP[area] ?? null;
+  }
   if (area === 'genel') return topic === 'hayatınızın şu anki akışı' ? 'Bu kararda' : null;
   const [base, odak] = topic.split(', özellikle de ');
   if (base !== PLAIN_NP[area] || odak !== 'değişim isteğiniz') return null;
@@ -406,6 +436,13 @@ function kararPhrase(a: QuestionAnalysis, topic: string): string | null {
 }
 
 export function naturalCardSentence(t: string, pick: (xs: readonly string[]) => string): string {
+  if (isEn()) {
+    // "The card symbolizes X." → "It brings to mind X." (bağlayıcı özne düşer, okura dönük yüklem)
+    const e = /^(?:The card in question|This card|The card|The rune in question|This rune|The rune),? (?:symbolizes|describes|reflects|evokes) (.+?)([.;])(.*)$/u.exec(t);
+    if (e) return `${pick(EN.NATURAL)} ${e[1]}${e[2]}${e[3]}`;
+    // Alan girişli tanım cümlesi ("At work, it symbolizes …")
+    return t.replace(/^((?:[A-Z][^,.;]*, )?)it symbolizes /u, (_m, pre: string) => `${pre}it ${pick(EN.NATURAL_IT)} `);
+  }
   const m = /^(Söz konusu kart|Bu kart|Kart|Söz konusu rune|Bu rune|Rune), (.+?) (simgeler|anlatır|yansıtır|çağrıştırır)([.;])(.*)$/u.exec(t);
   if (m) return `${upper1(m[2]!)} ${pick(['akla getiriyor', 'düşündürüyor'])}${m[4]}${m[5]}`;
   // Özne bağlayıcısı olmadan biten tanım cümlesi ("İş hayatında … duruşu simgeler.")
@@ -418,6 +455,13 @@ export function naturalCardSentence(t: string, pick: (xs: readonly string[]) => 
  * - Paragrafta en çok bir "olabilir / düşündürür": sonrakiler çeşitlenir ("görünüyor", "anlatıyor", "akla getiriyor").
  */
 export function flowText(sentences: readonly string[], pick: (xs: readonly string[]) => string): string {
+  if (isEn()) {
+    const TERS_EN = /\b(came up|comes up|appears|has come up) reversed\b/u;
+    const keptEn = sentences.filter((s) => !(TERS_EN.test(s.split('; ')[0]!) && sentences.length > 1));
+    // Paragrafta en çok bir "may": sonrakiler kipli eşdeğerle çeşitlenir (her öznede dil bilgisi aynı kalır)
+    let seenEn = 0;
+    return keptEn.join(' ').replace(/\bmay\b/gu, (w: string) => (seenEn++ === 0 ? w : pick(EN.MAY_ALT) || 'might'));
+  }
   const TERS = /\bters (geldi|duruyor|çıktı)\b/u;
   const kept: string[] = [];
   // Ters bildirimi cümlesinin geri kalanı konuma özgü kalıp bir cümledir (ör. "bu yolda temanın daha yavaş … ilerleyebileceği");
@@ -436,6 +480,10 @@ export function flowText(sentences: readonly string[], pick: (xs: readonly strin
  */
 export function capHedges(texts: readonly string[], pick: (xs: readonly string[]) => string, max = 2): string[] {
   let ol = 0, dz = 0;
+  if (isEn()) {
+    return texts.map((t) => t.split(/(?<=[.!?…])\s+/u).map((sn) => sn.endsWith('?') ? sn
+      : sn.replace(/\bmay\b/gu, (w: string) => (ol++ < max ? w : pick(EN.MAY_ALT) || 'might'))).join(' '));
+  }
   // Soru cümleleri ("… ne olabilir?") değişmez
   return texts.map((t) => t.split(/(?<=[.!?…])\s+/u).map((sn) => sn.endsWith('?') ? sn : sn.replace(/(?<!\p{L})(\p{L}+ )?(olabilir|düşündürür|düşündürüyor)(?!\p{L})/gu, (_m: string, pre: string | undefined, w: string) => {
     if (w === 'olabilir') return ol++ < max ? `${pre ?? ''}${w}` : olabilirYerine(pre);
@@ -462,6 +510,14 @@ export function olabilirYerine(pre: string | undefined): string {
  */
 export function anchorCardSentence(t: string, kart: string, pick: (xs: readonly string[]) => string): string {
   if (t.includes(kart)) return t;
+  if (isEn()) {
+    const e = /^(?:(.+?), )?(?:it|It|The card in question|This card|The card|The rune in question|This rune|The rune) (symbolizes|describes|reflects|evokes|represents|highlights|brings forward|reminds you|suggests|brings to mind) (.+?)([.;])(.*)$/u.exec(t);
+    if (!e) return t;
+    const verb = e[2] === 'reminds you' ? 'reminds you' : e[2] === 'suggests' || e[2] === 'brings to mind' ? 'suggests' : 'brings forward';
+    const lead = pick(EN.ANCHOR);
+    // Alan girişi ("In love,") varsa korunur; yoksa soruya bağlayan öbek gelir
+    return `${e[1] ? `${e[1]},` : `${up1En(lead)},`} ${kart} ${verb} ${e[3]}${e[4]}${e[5]}`;
+  }
   const m = /^(.+?) (anlatır|simgeler|yansıtır|çağrıştırır|temsil eder|öne çıkarır|düşündürür|hatırlatır|akla getiriyor|düşündürüyor)([.;])(.*)$/u.exec(t);
   if (!m) return t;
   const verb = m[2] === 'hatırlatır' ? 'hatırlatıyor' : m[2] === 'düşündürür' || m[2] === 'düşündürüyor' ? 'düşündürüyor' : 'öne çıkarıyor';
@@ -476,6 +532,7 @@ export function anchorCardSentence(t: string, kart: string, pick: (xs: readonly 
  * diye başladığı için kalıp hissi veriyordu. Ayrıntılı okumadaki metin değişmez.
  */
 export function varyPositionOpener(t: string, pick: (xs: readonly string[]) => string): string {
+  if (isEn()) return t.replace(/^In the possible development position, /u, () => `${pick(EN.OPENER)} `);
   return t.replace(/^Olası gelişme konumunda /u, () => `${pick(['İleriye bakıldığında', 'Gidişata bakıldığında', 'Olası gelişme açısından'])} `);
 }
 
@@ -486,13 +543,14 @@ export function varyPositionOpener(t: string, pick: (xs: readonly string[]) => s
 export function linkSentence(a: ShortCard, b: ShortCard, pick: (xs: readonly string[]) => string, next = ''): string | null {
   const ka = a.key, kb = b.key;
   // Anahtar sonraki cümlede zaten geçiyorsa geçiş cümlesi tekrar olur
-  if (!ka || !kb || ka === kb || next.toLocaleLowerCase('tr').includes(kb)) return null;
-  const A = a.ters ? `ters ${a.ad}` : a.ad, B = b.ters ? `ters ${b.ad}` : b.ad;
+  if (!ka || !kb || ka === kb || lowerL(next).includes(kb)) return null;
+  const en = isEn();
+  const A = en ? labelEn(a.ad, a.ters) : a.ters ? `ters ${a.ad}` : a.ad, B = en ? labelEn(b.ad, b.ters) : b.ters ? `ters ${b.ad}` : b.ad;
   const same = (a.ton >= 0.3 && b.ton >= 0.3) || (a.ton < 0.3 && b.ton < 0.3);
-  const tpl = same
+  const tpl = en ? pick(same ? EN.LINK_SAME : EN.LINK_DIFF) : same
     ? pick(['{A} kartındaki {ka}, {B} kartında yerini {kb} temasına bırakıyor.', '{A} kartının {ka} temasından sonra {B} kartı {kb} temasını öne çıkarıyor.'])
     : pick(['{A} kartının {ka} teması ile {B} kartının {kb} teması arasında bir gerilim var.', '{A} kartının {ka} teması, {B} kartının {kb} temasıyla belirgin bir karşıtlık kuruyor.']);
-  return upper1(tpl.replace('{A}', A).replace('{B}', B).replace('{ka}', ka).replace('{kb}', kb));
+  return artEn(upper1(tpl.replace('{A}', A).replace('{B}', B).replace('{ka}', ka).replace('{kb}', kb)));
 }
 
 /** Metnin ilk n cümlesi (ondalık sayı ve kısaltma noktası bölünmez). */
@@ -520,35 +578,36 @@ export function integrative(o: {
   readonly konu?: string | null;
 }, pick: (xs: readonly string[]) => string): string | null {
   const out: string[] = [];
+  const I = isEn() ? EN.INTEG : null;
   if (o.ortak) {
-    out.push(fillI(pick([
+    out.push(fillI(I ? pick(I.ortak) : pick([
       // Ana mesaj sorunun özüne döner (rakip kıyası 3. tur talimatı, madde 3)
       'Sorunuz açısından asıl mesele {tema}: {a} ile {b} aynı noktada buluşuyor.',
       'Belirleyici olan {tema}; bu tema hem {a} hem {b} ile görünür oluyor.',
       'Bu soruda asıl düğüm {tema}; {a} ile {b} bu temayı farklı yönlerden taşıyor.',
     ]), { A: Label(o.ortak.a), a: label(o.ortak.a), b: label(o.ortak.b), tema: o.ortak.tema, Tema: upper1(o.ortak.tema) }));
   } else if (o.agirlik?.zayif) {
-    out.push(fillI(pick([
+    out.push(fillI(I ? pick(I.zayif) : pick([
       'Sorunuz açısından asıl mesele {tema}; kartlar bir arada okunduğunda en çok bu tema hissediliyor.',
       'Açılımın genelinde öne çıkan tema {tema}.',
       'Bu soruda kartların ortak paydası {tema}; tek bir kart değil, açılımın bütünü bu temayı taşıyor.',
     ]), { tema: o.agirlik.tema }));
   } else if (o.agirlik) {
-    out.push(fillI(pick([
+    out.push(fillI(I ? pick(I.agirlik) : pick([
       'Sorunuz açısından asıl mesele {tema}; {a} bunu en açık biçimde gösteriyor.',
       'Belirleyici olan {tema}; özellikle {a} bu yöne işaret ediyor.',
       'Bu soruda asıl düğüm {tema}; onu en açık taşıyan kart {a}.',
     ]), { a: label(o.agirlik.c), tema: o.agirlik.tema, Tema: upper1(o.agirlik.tema) }));
   }
   if (o.gerilim) {
-    out.push(fillI(pick([
+    out.push(fillI(I ? pick(I.gerilim) : pick([
       '{A} {ta}, {b} ise {tb} yönüne çekiyor; bu iki ihtiyaç arasındaki denge sorunuzun düğüm noktası gibi görünüyor.',
       'Bir yanda {a} ile gelen {ta}, öte yanda {b} ile gelen {tb} var; ikisini birlikte gözetmek bu sorunun anahtarı olabilir.',
       '{Ta} ile {tb} arasındaki çekişme ({a} ve {b}) bu okumanın ana meselesi gibi duruyor; ikisine de alan açmak işinizi kolaylaştırabilir.',
     ]), { A: Label(o.gerilim.a), a: label(o.gerilim.a), b: label(o.gerilim.b), ta: o.gerilim.ta, Ta: upper1(o.gerilim.ta), tb: o.gerilim.tb }));
   }
   if (o.son) {
-    out.push(fillI(pick([
+    out.push(fillI(I ? pick(I.son) : pick([
       'Mevcut gidişat sürerse {s} ile gelen {sk}, önünüzdeki adımlarda daha belirgin hâle gelebilir.',
       'Bu tablo değişmezse {sk} yanının ağırlık kazanması olası görünüyor; bunu {s} gösteriyor.',
       'Son konumdaki {s}, {sk} temasının ilerleyen adımlarda ağırlık kazanabileceğine işaret ediyor.',
@@ -556,13 +615,13 @@ export function integrative(o: {
   }
   // Yetmezse sorunun konusuna dönen cümle; "Açılımın ana mesajı … olarak özetlenebilir" kalıbı kullanılmaz (özgünlük talimatı madde 5)
   if (out.length < 2 && o.konu) {
-    out.push(fillI(pick([
+    out.push(fillI(I ? pick(I.konu) : pick([
       '{Konu} açısından bu temayı somut bir adıma dönüştürmek, kartların en net çağrısı gibi duruyor.',
       '{Konu} konusunda bu temayı nasıl yaşadığınıza bakmak, sonraki adımı da belirginleştirebilir.',
       'Bu temanın {konu} içinde nerede karşınıza çıktığı, okumanın asıl sorusu gibi görünüyor.',
     ]), { konu: o.konu, Konu: upper1(o.konu) }));
   } else if (out.length < 2 && o.anaMesaj) out.push(firstSentences(o.anaMesaj, 1));
-  return out.length ? out.slice(0, 4).join(' ') : null;
+  return out.length ? artEn(out.slice(0, 4).join(' ')) : null;
 }
 
 /**
@@ -592,9 +651,10 @@ const POS_KEY: Readonly<Record<string, { readonly tavsiye?: boolean; readonly t:
 const POS_ALIAS: Readonly<Record<string, string>> = { zihin: 'dusunce', kalp: 'duygu', 'an-enerjisi': 'durum' };
 
 export function positionSentence(pos: string, kart: string, key: string, keyPos: string | undefined, pick: (xs: readonly string[]) => string): string | null {
-  const d = POS_KEY[POS_ALIAS[pos] ?? pos];
+  const d = (isEn() ? EN.POS_KEY : POS_KEY)[POS_ALIAS[pos] ?? pos];
   if (!d || !key) return null;
   const k = d.tavsiye && keyPos ? keyPos : key;
+  if (isEn()) return artEn(pick(d.t).replace(/\{Kart\}/g, upper1(kart)).replace(/\{kart\}/g, kart).replace(/\{K\}/g, upper1(k)).replace(/\{k\}/g, k));
   return pick(d.t).replace(/\{Kart\}/g, upper1(kart)).replace(/\{kart\}/g, kart).replace(/\{K\}/g, upper1(k)).replace(/\{k\}/g, k);
 }
 
@@ -604,11 +664,12 @@ export function positionSentence(pos: string, kart: string, key: string, keyPos:
  */
 export type ComboCard = { readonly ad: string; readonly ters: boolean; readonly key: string; readonly ton: number; readonly agir: boolean; readonly arkana: string; readonly takim?: string | null };
 export function comboSentence(a: ComboCard, b: ComboCard, pick: (xs: readonly string[]) => string): string | null {
-  const A = a.ters ? `ters ${a.ad}` : a.ad, B = b.ters ? `ters ${b.ad}` : b.ad;
-  const fill = (t: string, m: Record<string, string>) => upper1(t.replace(/\{(\w+)\}/g, (_x, k: string) => m[k] ?? ''));
+  const en = isEn();
+  const A = en ? labelEn(a.ad, a.ters) : a.ters ? `ters ${a.ad}` : a.ad, B = en ? labelEn(b.ad, b.ters) : b.ters ? `ters ${b.ad}` : b.ad;
+  const fill = (t: string, m: Record<string, string>) => artEn(upper1(t.replace(/\{(\w+)\}/g, (_x, k: string) => m[k] ?? '')));
   const [h, u] = a.agir && b.ton >= 0.3 ? [a, b] : b.agir && a.ton >= 0.3 ? [b, a] : [null, null];
   if (h && u) {
-    return fill(pick([
+    return fill(en ? pick(EN.COMBO) : pick([
       '{H} ile gelen {hk} zorlayıcı bir zemin kurarken, {U} ile gelen {uk} bu zeminde nereden güç alabileceğinizi gösteriyor.',
       '{H} {hk} temasını öne çıkarıyor; {U} ise {uk} ile bu süreçte elinizde kalan kaynağa işaret ediyor.',
       '{hk} ({H}) ile {uk} ({U}) aynı tabloda: zorlayıcı olanla iyileştirici olan yan yana duruyor.',
@@ -648,6 +709,16 @@ const BUYUT = '\u0001';
 export const ALAN_TEK = /(?<!\p{L})(aile ilişkilerinde ya da evlilik planlarında|iş hayatında|maddi konularda|evlilik ya da aile konusunda|aile ilişkilerinde|eğitim hayatınızda|eğitim sürecinde|aile içinde|bu ilişki konusunda)(?!\p{L}),?/giu;
 const atStart = (off: number, all: string) => off === 0 || /[.!?…;:]\s*$/u.test(all.slice(0, off));
 export function alanOnce(texts: readonly string[]): string[] {
+  if (isEn()) {
+    // İngilizce alan girişi ("At work,", "In love,", "Around a breakup or reconciliation,"): ilk geçiş kalır, sonrakiler cümle
+    // başında atılır ve sonraki sözcük büyük harfle başlar
+    const seenEn = new Set<string>();
+    return texts.map((t) => t.replace(EN.AREA_ONCE, (m: string, pre: string, g: string, c: string) => {
+      const key = EN.areaKey(g);
+      if (!seenEn.has(key)) { seenEn.add(key); return m; }
+      return `${pre}${c.toUpperCase()}`;
+    }));
+  }
   let seen = false;
   let n = 0;
   const seenTek = new Set<string>();

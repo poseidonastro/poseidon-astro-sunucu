@@ -1,4 +1,5 @@
 import { bodyPosition, ephemerisVersion, moonIllumination, nextEclipse, type Body, type EclipseType } from '../ephemeris/swiss.ts';
+import { L } from '../i18n/locale.ts';
 import { MAJOR_ASPECTS, type AspectType } from './aspects.ts';
 import { moonCalendar } from './moon-calendar.ts';
 import { motionOf, type Motion } from './motion.ts';
@@ -269,9 +270,12 @@ export function skyPacket(date: string, timeZone: string): SkyPacket {
     moon: { ...sky.moon, illumination: aydinlanma.ogle },
     ayBurcAraliklari, evreler, aydinlanma, ayAcilari, bosAy, tutulmalar, yaklasan,
     yontem: {
-      bosAy: "Boşlukta Ay: Ay'ın bir burçta Güneş'ten Plüton'a kadarki gezegenlerle yaptığı son tam ana açıdan bir sonraki burca girişine kadar geçen süre. Bu bir yorum geleneğidir; olumsuz sonuç anlamına gelmez.",
-      aydinlanma: 'Aydınlanma oranı Swiss Ephemeris pheno_ut ile gerçek geometriden hesaplanır; %100 gösterimi yuvarlamadır, kesin Dolunay anı ayrıca verilir.',
-      tutulma: 'Tutulma saati, tutulmanın en büyük evre anıdır; bulunduğunuz yerden görünüp görünmediği hesaplanmaz.',
+      bosAy: L("Boşlukta Ay: Ay'ın bir burçta Güneş'ten Plüton'a kadarki gezegenlerle yaptığı son tam ana açıdan bir sonraki burca girişine kadar geçen süre. Bu bir yorum geleneğidir; olumsuz sonuç anlamına gelmez.",
+        'Void-of-course Moon: the interval between the Moon’s last exact major aspect in its current sign with any of the bodies from the Sun through Pluto and its entry into the next sign. This is an interpretive tradition; it does not mean a negative outcome.'),
+      aydinlanma: L('Aydınlanma oranı Swiss Ephemeris pheno_ut ile gerçek geometriden hesaplanır; %100 gösterimi yuvarlamadır, kesin Dolunay anı ayrıca verilir.',
+        'The illumination percentage is calculated from the actual geometry with Swiss Ephemeris pheno_ut; 100% is a rounded value, and the exact time of the Full Moon is given separately.'),
+      tutulma: L('Tutulma saati, tutulmanın en büyük evre anıdır; bulunduğunuz yerden görünüp görünmediği hesaplanmaz.',
+        'The eclipse time is the moment of greatest eclipse; whether it is visible from your location is not calculated.'),
     },
   };
 }
@@ -379,20 +383,20 @@ export function dailyPacket(natal: NatalChart, date: string, timeZone: string, r
     const wt = W_TRANSIT[t.transiting] ?? 1;
     const base = t.natal === 'descendant' ? 'ascendant' : t.natal === 'imumCoeli' ? 'midheaven' : t.natal;
     let wg = W_TARGET[base] ?? 1;
-    if (ruler && t.natal === ruler) { wg += 1; gerekce.push('Hedef harita yöneticisi'); }
+    if (ruler && t.natal === ruler) { wg += 1; gerekce.push(L('Hedef harita yöneticisi', 'The target is the chart ruler')); }
     const wa = W_ASPECT[t.type] ?? 1;
     const bg = backgroundOrb(t.transiting);
     const close = 1 - (t.orbEnKucuk / bg) * 0.6;
     let puan = wt * wg * wa * close;
-    if (t.kesinlesmeler.length) { puan *= 1.35; gerekce.push('Gün içinde kesinleşiyor'); }
-    else if (t.durum === 'yaklasan') { puan *= 1.1; gerekce.push('Yaklaşan açı'); }
-    if (wt >= 3) gerekce.push('Yavaş gezegen: haftalar ya da aylar süren tema');
-    if (PERSONAL_POINTS.has(t.natal)) gerekce.push('Güneş, Ay ya da harita aksıyla bağlantı');
-    if (t.kapsam === 'arka-plan') { puan *= 0.6; gerekce.push(`Arka plan etkisi (1° dışında, ${String(bg).replace('.', ',')}° içinde)`); }
-    if (gecis && gecis.kesinler.length > 1) { puan *= 1.15; gerekce.push(`Retro hareketle ${gecis.kesinler.length} kez kesinleşiyor`); }
+    if (t.kesinlesmeler.length) { puan *= 1.35; gerekce.push(L('Gün içinde kesinleşiyor', 'Becomes exact during the day')); }
+    else if (t.durum === 'yaklasan') { puan *= 1.1; gerekce.push(L('Yaklaşan açı', 'Applying aspect')); }
+    if (wt >= 3) gerekce.push(L('Yavaş gezegen: haftalar ya da aylar süren tema', 'Slow planet: a theme lasting weeks or months'));
+    if (PERSONAL_POINTS.has(t.natal)) gerekce.push(L('Güneş, Ay ya da harita aksıyla bağlantı', 'Contact with the Sun, the Moon, or a chart angle'));
+    if (t.kapsam === 'arka-plan') { puan *= 0.6; gerekce.push(L(`Arka plan etkisi (1° dışında, ${String(bg).replace('.', ',')}° içinde)`, `Background influence (outside 1°, within ${bg}°)`)); }
+    if (gecis && gecis.kesinler.length > 1) { puan *= 1.15; gerekce.push(L(`Retro hareketle ${gecis.kesinler.length} kez kesinleşiyor`, `Becomes exact ${gecis.kesinler.length} times through retrograde motion`)); }
     // Gün içindeki etkin süre: hızlı cisimlerde hassas orbda kalınan süre önceliğe katılır (denetim G4)
     if (t.vade === 'kisa') puan *= Math.min(1, 0.35 + t.hassasDakika / 360);
-    if (t.yaklasik) { puan *= 0.3; gerekce.push('Doğum saati bilinmediği için doğum Ay\'ının konumu yaklaşık'); }
+    if (t.yaklasik) { puan *= 0.3; gerekce.push(L('Doğum saati bilinmediği için doğum Ay\'ının konumu yaklaşık', 'Because the birth time is unknown, the position of the natal Moon is approximate')); }
     return { ...strip(t), gecis, puan: Math.round(puan * 10) / 10, kategori: 'D' as Category, gerekce };
   });
   // Diğer transitlerle bağlantı: aynı natal noktaya ya da aynı yaşam alanına birden çok transit
@@ -484,7 +488,7 @@ export function dailyPacket(natal: NatalChart, date: string, timeZone: string, r
   // 5) Günün zaman akışı (§16): yerel saat dilimleri
   const day = Temporal.PlainDate.from(date);
   const at = (h: number) => (h >= 24 ? end : day.toZonedDateTime({ timeZone, plainTime: Temporal.PlainTime.from({ hour: h }) }).epochMilliseconds);
-  const BLOCKS: Array<[TimeBlock['id'], string, number, number]> = [['gece-erken', 'Gece (00:00–05:59)', 0, 6], ['sabah', 'Sabah (06:00–11:59)', 6, 12], ['ogle', 'Öğle (12:00–16:59)', 12, 17], ['aksam', 'Akşam (17:00–21:59)', 17, 22], ['gece-gec', 'Gece (22:00–23:59)', 22, 24]];
+  const BLOCKS: Array<[TimeBlock['id'], string, number, number]> = [['gece-erken', L('Gece (00:00–05:59)', 'Night (00:00–05:59)'), 0, 6], ['sabah', L('Sabah (06:00–11:59)', 'Morning (06:00–11:59)'), 6, 12], ['ogle', L('Öğle (12:00–16:59)', 'Midday (12:00–16:59)'), 12, 17], ['aksam', L('Akşam (17:00–21:59)', 'Evening (17:00–21:59)'), 17, 22], ['gece-gec', L('Gece (22:00–23:59)', 'Night (22:00–23:59)'), 22, 24]];
   const clip = <T extends { from: string; to: string }>(xs: readonly T[], a0: number, b0: number) => xs.filter((x) => Date.parse(x.to) > a0 && Date.parse(x.from) < b0).map((x) => ({ ...x, from: iso(Math.max(a0, Date.parse(x.from))), to: iso(Math.min(b0, Date.parse(x.to))) }));
   const exactsAll = transits.flatMap((t) => t.kesinlesmeler.map((k) => ({ id: t.id, at: k })));
   const skyAll = [...sky.events.map((e) => ({ at: e.at, olay: e.kind })), ...sky.ayAcilari.map((e) => ({ at: e.at, olay: 'ay-aci' })), ...sky.bosAy.flatMap((v) => [{ at: v.start, olay: 'bos-ay-basla' }, { at: v.end, olay: 'bos-ay-bitis' }]), ...sky.tutulmalar.map((e) => ({ at: e.at, olay: 'tutulma' }))];

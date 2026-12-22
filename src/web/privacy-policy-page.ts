@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { DEV_LEGAL_CONTACT, LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from '../privacy/legal-contact.ts';
 import { sectionsHtml, type LegalSection } from './legal-blocks.ts';
+import { privacyPolicyHtmlEn, wantsEnglish } from './legal-en-pages.ts';
 import { versionLabel } from '../privacy/version-label.ts';
 
 /**
@@ -30,17 +31,18 @@ import { versionLabel } from '../privacy/version-label.ts';
  *
  * Sürüm, aydınlatma gösterim kaydına (POST /v1/me/aydinlatma, consents.privacy_notice) yazılır.
  */
-export const PRIVACY_POLICY_VERSION = 'taslak-7';
+export const PRIVACY_POLICY_VERSION = 'taslak-8';
 /** Sürümün yürürlük tarihi (sayfada sürümle birlikte gösterilir; §12). taslak-5'e kadar avukat onay tarihi; taslak-6 kullanıcı talimatı tarihi. */
-export const PRIVACY_POLICY_DATE = '09.12.2026';
+export const PRIVACY_POLICY_DATE = '22.12.2026';
 
 // taslak-7 eklemeleri (legal-texts.test.ts aynı sabitlerle onaylı metne uygular).
 export const ARK_VERI = 'Arkadaşlarım (isteğe bağlı)';
-export const ARK_ORNEK = 'Davet kodunun geri çevrilemez özeti ve geçerlilik zamanı; arkadaşlık kaydı (iki hesabın iç kimliği, başlangıç zamanı); her tarafın açık rıza kaydı (rıza metninin sürümü ve zamanı); arkadaşınıza verdiğiniz isteğe bağlı takma ad';
+// taslak-8 (22.12.2026, avukat cevabı m.7–8): Poseidon Astro kullanıcı kodu, isteğe bağlı görünen ad ve iki ayrı açık rıza kaydı.
+export const ARK_ORNEK = 'Davet kodunun geri çevrilemez özeti ve geçerlilik zamanı; arkadaşlık kaydı (iki hesabın iç kimliği, başlangıç zamanı); her tarafın hesap doğrulama bilgilerinin paylaşımı ve astrolojik bilgilerin paylaşımı için ayrı ayrı verdiği açık rıza kayıtları (rıza metninin sürümü ve zamanı); isteğe bağlı görünen adınız ve Poseidon Astro kullanıcı kodunuz; arkadaşınıza verdiğiniz isteğe bağlı takma ad';
 export const ARK_AMAC = 'Kendi seçtiğiniz bir kullanıcıyla harita bilgilerinin karşılıklı paylaşılması ve sinastri karşılaştırması';
 export const CIHAZDA_KALAN = "Gökyüzü Günlüğüm notlarınız yalnız cihazınızda saklanır, sunucumuza gönderilmez. Bildirimler cihazınızda zamanlanır; ana ekran widget'ı yalnız genel gökyüzü bilgisini gösterir.";
 export const ARK_ALICI = "Arkadaşlarım'da arkadaşınız (yalnız davetinizi kabul ettiğinde veya siz onun davetini kabul ettiğinizde)";
-export const ARK_AKTARILAN = '"Kendim" profilinizden hesaplanan Büyük Üçlü burçları; iki harita arasındaki açıların türü ve yakınlığı (sıkı, orta ya da geniş), ev yerleşimleri ve sembolik yorumlar. Doğum tarihiniz, saatiniz, yeriniz, gezegenlerinizin derece ve konumları, profil adınız ve e-posta adresiniz paylaşılmaz. Paylaşılan burç, açı ve ev bilgilerinden, astroloji bilen biri doğum tarihinizi ve yaklaşık doğum saatinizi tahmin edebilir.';
+export const ARK_AKTARILAN = 'Arkadaşlık bağlantısının kurulabilmesi için davet eden ve daveti kabul eden kullanıcıya, karşılıklı doğrulama amacıyla diğer kullanıcının isteğe bağlı olarak belirlediği görünen adı ve Poseidon Astro kullanıcı kodu gösterilebilir. "Kendim" profilinizden hesaplanan Büyük Üçlü burçları; iki harita arasındaki açıların türü ve yakınlığı (sıkı, orta ya da geniş), ev yerleşimleri ve sembolik yorumlar. Doğum tarihiniz, saatiniz, yeriniz, gezegenlerinizin derece ve konumları, profil adınız ve e-posta adresiniz paylaşılmaz. Paylaşılan burç, açı ve ev bilgilerinden, astroloji bilen biri doğum tarihinizi ve yaklaşık doğum saatinizi tahmin edebilir.';
 export const ARK_AKTARIM_AMAC = 'Sizin açık rızanızla karşılıklı harita paylaşımı; arkadaşlığı kaldırdığınızda erişim hemen biter';
 export const ARK_SAKLAMA_VERI = 'Arkadaşlık ve rıza kayıtları, davet kodları';
 export const ARK_SAKLAMA_SURE = 'Arkadaşlık sürdükçe; taraflardan biri arkadaşlığı kaldırdığında, "Kendim" profilini sildiğinde veya hesabını sildiğinde hemen silinir. Davet kodu 48 saat geçerlidir; kullanılan veya süresi dolan davet kayıtları 7 gün içinde silinir.';
@@ -90,7 +92,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
     {
       heading: '4. Yakınlarınızın bilgileri',
       blocks: [
-        { p: 'Başka bir kişi için profil oluşturduğunuzda, o kişiyi bilgilendirdiğinize ve bilgilerini paylaşmak için gerekli yetkiye veya izne sahip olduğunuza dair beyanınız kaydedilir. Bu beyan, ilgili kişinin açık rızası yerine geçmez. Profil, **profil sahibinin açık rızası** alınana kadar "onay bekliyor" durumundadır ve hiçbir hesaplamada kullanılmaz: uygulama size bir onay bağlantısı verir, bağlantıyı profil sahibine siz iletirsiniz (onun iletişim bilgisi bizden istenmez). Profil sahibi bağlantıda girilen bilgileri ve bu konudaki aydınlatmayı görür, açık rıza verir ya da reddeder. Reddederse bilgiler hemen kalıcı olarak silinir; bağlantı 7 gün geçerlidir ve profil 14 gün içinde onaylanmazsa kendiliğinden silinir. Doğum bilgileri değiştirilirse yeniden onay istenir. Tam ad gerekmez; takma ad veya etiket kullanabilirsiniz; doğum saati ve yeri isteğe bağlıdır. Bu bilgiler yalnız sizin hesabınızda görünür, paylaşılmaz ve reklam için kullanılmaz. Profil sahibi rızasını dilediği zaman destek@poseidonastro.com adresine yazarak geri alabilir ve KVKK m.11 haklarını aynı adresten kullanabilir; rıza geri alınınca profil silinir. Profili sildiğinizde bilgiler kalıcı olarak silinir (yedeklerdeki kopyalar 7. maddedeki süre sonunda).' },
+        { p: `Başka bir kişi için profil oluşturduğunuzda, o kişiyi bilgilendirdiğinize ve bilgilerini paylaşmak için gerekli yetkiye veya izne sahip olduğunuza dair beyanınız kaydedilir. Bu beyan, ilgili kişinin açık rızası yerine geçmez. Profil, **profil sahibinin açık rızası** alınana kadar "onay bekliyor" durumundadır ve hiçbir hesaplamada kullanılmaz: uygulama size bir onay bağlantısı verir, bağlantıyı profil sahibine siz iletirsiniz (onun iletişim bilgisi bizden istenmez). Profil sahibi bağlantıda girilen bilgileri ve bu konudaki aydınlatmayı görür, açık rıza verir ya da reddeder. Reddederse bilgiler hemen silinir; bağlantı 7 gün geçerlidir ve profil 14 gün içinde onaylanmazsa kendiliğinden silinir. Doğum bilgileri değiştirilirse yeniden onay istenir. Tam ad gerekmez; takma ad veya etiket kullanabilirsiniz; doğum saati ve yeri isteğe bağlıdır. Bu bilgiler yalnız sizin hesabınızda görünür, paylaşılmaz ve reklam için kullanılmaz. Profil sahibi rızasını dilediği zaman destek@poseidonastro.com adresine yazarak geri alabilir ve KVKK m.11 haklarını aynı adresten kullanabilir; rıza geri alınınca profil silinir. Profil silindiğinde doğum bilgileri aktif sistemlerden kaldırılır. Yedekleme ve yasal saklama süreçleri Gizlilik Politikası'nda belirtilen esaslara göre yürütülür.` },
       ],
     },
     {
@@ -139,7 +141,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
           table: {
             head: ['Veri', 'Süre'],
             rows: [
-              ['Hesap, giriş yöntemleri, doğum profilleri, ayarlar, onay ve gösterim kayıtları, abonelik ve iade kayıtları', 'Hesabınız açık olduğu sürece; profili siz silince profil, hesabı silince hepsi kalıcı olarak silinir. Hesabınızda 2 yıl boyunca hiçbir işlem yapılmazsa kayıtlı e-posta adresinize bildirim gönderilir ve hesabınız silinir.'],
+              ['Hesap, giriş yöntemleri, doğum profilleri, ayarlar, onay ve gösterim kayıtları, abonelik ve iade kayıtları', "Hesabınız açık olduğu sürece; profili siz silince profil, hesabı silince hepsi silinir. Silme işlemi gerçekleştirildiğinde ilgili bilgiler aktif sistemlerden kaldırılır. Yedekleme sistemlerinde bulunabilecek kopyalar, Gizlilik Politikası'nda belirtilen saklama ve imha süreleri içerisinde silinir. Hesabınızda 2 yıl boyunca hiçbir işlem yapılmazsa kayıtlı e-posta adresinize bildirim gönderilir ve hesabınız silinir."],
               ['E-posta giriş kodu', '10 dakika geçerli, ardından günlük temizlikte silinir'],
               ['Giriş denemesi sayaçları', '24 saat'],
               ['Oturumlar', 'Oturum anahtarı cihazınızda (uygulamada cihazın güvenli deposunda, web sitesinde tarayıcıda) saklanır. Oturum son kullanımdan itibaren en çok 30 gün geçerlidir; giriş ekranında "Beni hatırla" seçilirse en çok 90 gün açık kalır, sonra yeniden kod istenir. Hiçbir oturum açılıştan itibaren 90 günü aşmaz; bitiş veya çıkıştan 30 gün sonra silinir'],
@@ -210,8 +212,21 @@ ${sectionsHtml(privacyPolicySections(contact))}
 </html>`;
 }
 
-export function registerPrivacyPolicyPage(app: FastifyInstance, contact: LegalContact = DEV_LEGAL_CONTACT): void {
+/**
+ * enPublished (H20, LEGAL_EN_PUBLISHED; varsayılan false): true ise GET /gizlilik?lang=en İngilizce metni döner
+ * (legal-en-pages.ts). false iken rota bugünkü gibi yalnız Türkçe sayfayı döner.
+ */
+export function registerPrivacyPolicyPage(app: FastifyInstance, contact: LegalContact = DEV_LEGAL_CONTACT, enPublished = false): void {
   const html = privacyPolicyHtml(contact);
-  app.get('/gizlilik', async (_request, reply) =>
-    reply.header('content-security-policy', CSP).header('cache-control', 'public, max-age=300').type('text/html; charset=utf-8').send(html));
+  if (!enPublished) {
+    app.get('/gizlilik', async (_request, reply) =>
+      reply.header('content-security-policy', CSP).header('cache-control', 'public, max-age=300').type('text/html; charset=utf-8').send(html));
+    return;
+  }
+  const htmlEn = privacyPolicyHtmlEn(contact);
+  app.get('/gizlilik', async (request, reply) => {
+    const en = wantsEnglish(request);
+    return reply.header('content-security-policy', CSP).header('cache-control', 'public, max-age=300').header('content-language', en ? 'en' : 'tr')
+      .type('text/html; charset=utf-8').send(en ? htmlEn : html);
+  });
 }

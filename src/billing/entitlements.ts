@@ -1,6 +1,7 @@
 import type { FastifyReply } from 'fastify';
 
 import type { Db } from '../db/types.ts';
+import { L } from '../i18n/locale.ts';
 
 /** Kullanıcının şu anki planı. Premium: geçerli (başlamış, bitmemiş, geri alınmamış) en az bir hak kaydı var. */
 export type Plan = { readonly premium: boolean; readonly premiumUntil: string | null };
@@ -36,7 +37,7 @@ export async function isPremium(db: Db, userId: string, now: Date): Promise<bool
 
 /** Premium gerektiren bir uç noktaya ücretsiz kullanıcı geldiğinde (K24-A). Kilitli veri gönderilmez. */
 export function premiumRequired(reply: FastifyReply, feature: string): FastifyReply {
-  return reply.status(403).send({ error: 'PREMIUM_REQUIRED', message: `${feature} Premium'a dahildir.` });
+  return reply.status(403).send({ error: 'PREMIUM_REQUIRED', message: L(`${feature} Premium'a dahildir.`, `Premium includes ${feature.charAt(0).toLowerCase() + feature.slice(1)}.`) });
 }
 
 // Profil sınırları K104 ile profiles/capacity.ts'e taşındı (toplam sınır, yapılandırmadan; eski "ücretsizde 0 / Premium'da 3 yakın" kuralı kalktı).

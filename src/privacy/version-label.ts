@@ -4,6 +4,7 @@
  * izlenim verdiğinden yalnız sürüm numarası gösterilir. Kopyası: mobile/src/legal/version-label.ts.
  */
 export function versionLabel(id: string): string {
-  const m = /(?:taslak-|-v)(\d+)$/u.exec(id);
+  // K8: İngilizce metnin kimliğindeki "-en<n>" dil soneki etikete yansımaz (Türkçe kimliklerde sonek yoktur).
+  const m = /(?:taslak-|-v)(\d+)$/u.exec(id.replace(/-en\d+$/u, ''));
   return m ? m[1]! : id;
 }

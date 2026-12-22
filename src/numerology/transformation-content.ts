@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
+import { localized } from '../i18n/locale.ts';
+import { readEnOverlay } from './content.ts';
+
 /**
  * Dönüşüm Yılları içerik kütüphanesi (K92-A kural tabanlı, K93, K94; talimat docs/talimatlar/donusum-yillari.md §20–§27).
  * Dosyalar: backend/content/numeroloji/donusum/n1.json … n9.json (sayı başına) ve ortak.json (birleştirici kalıpları).
@@ -99,15 +102,24 @@ export function checkEntryText(e: TransformationEntryT): string[] {
 }
 
 export function loadTransformationLibrary(dir: URL = TRANSFORMATION_CONTENT_DIR) {
-  const entries: Record<number, TransformationEntryT> = {};
+  const tr: Record<number, TransformationEntryT> = {};
+  const en: Record<number, TransformationEntryT> = {};
   const hash = createHash('sha256');
   for (let n = 1; n <= 9; n++) {
-    const raw = readFileSync(new URL(`n${n}.json`, dir), 'utf8');
+    const file = new URL(`n${n}.json`, dir);
+    const raw = readFileSync(file, 'utf8');
     hash.update(raw);
-    const e = TransformationEntry.parse(JSON.parse(raw));
+    const obj = JSON.parse(raw) as unknown;
+    const e = TransformationEntry.parse(obj);
     if (e.sayi !== n) throw new Error(`n${n}.json sayi alanı ${e.sayi}`);
-    entries[n] = e;
+    tr[n] = e;
+    // İngilizce bindirme (content/en/numeroloji/donusum/nN.json): aynı şema; sürüm yalnız Türkçeden
+    const o = readEnOverlay(file, obj);
+    const x = o === null ? e : TransformationEntry.parse(o);
+    if (x.sayi !== n) throw new Error(`en/n${n}.json sayi alanı ${x.sayi}`);
+    en[n] = x;
   }
+  const entries = localized(tr, en);
   return { entries, version: `donusum-icerik-${hash.digest('hex').slice(0, 12)}` };
 }
 

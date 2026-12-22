@@ -4,6 +4,7 @@ import type { ChartBodyKey, NatalChart } from './natal.ts';
 import { ELEMENT, isClassical, lillyDignity, MODALITY, MODERN_RULER, modernRulership, PLANETS, rulerOf, sectOf, TRADITIONAL_RULER, WEIGHTS, type Planet, type RulerSystem } from './dignities.ts';
 import { moonDayRange, moonSamples } from './moon-range.ts';
 import { houseOf, zodiacOf, type Sign } from './zodiac.ts';
+import { L } from '../i18n/locale.ts';
 
 /**
  * Doğum Haritası Merkezi ayrıntıları (K33). Saf hesap: yorum metni içermez; harita (natal.ts) ile aynı ayarlarla çağrılır.
@@ -125,7 +126,7 @@ export function elementsAndModalities(chart: NatalChart) {
     ayDahil: !moonOut,
     /** Saat bilinmiyorsa Ay'ın gün içinde bulunabileceği burçlar (saat biliniyorsa null). */
     ayOlasiBurclar: moonRange ? moonRange.burclar : null,
-    ayNotu: moonOut ? 'Doğum saati bilinmediği için Ay gün içinde iki burçtan birinde olabilir; Ay element ve nitelik puanına katılmadı.' : null,
+    ayNotu: moonOut ? L('Doğum saati bilinmediği için Ay gün içinde iki burçtan birinde olabilir; Ay element ve nitelik puanına katılmadı.', 'Because the birth time is unknown, the Moon may be in either of two signs during the day; it was not included in the element and modality scores.') : null,
     toplamPuan: r1(total),
     elementler: pct(el),
     nitelikler: pct(mo),
@@ -133,7 +134,7 @@ export function elementsAndModalities(chart: NatalChart) {
     baskinNitelik: top(mo),
     baskinElementEsit: ties(el),
     baskinNitelikEsit: ties(mo),
-    yontem: 'POSEIDON ASTRO ağırlıklandırması (evrensel bir standart değildir); yüzdeler en büyük kalan yöntemiyle toplam 100',
+    yontem: L('POSEIDON ASTRO ağırlıklandırması (evrensel bir standart değildir); yüzdeler en büyük kalan yöntemiyle toplam 100', 'Poseidon Astro weighting (not a universal standard); percentages add up to 100 using the largest remainder method'),
     /** Yöntem sürümü (Talimat 8/8 §7.11-20): 15 puanlık sistem. İstemci ya da bir önbellek eski sürümü görürse kullanmaz. */
     yontemSurumu: ELEMENT_METHOD_VERSION,
     eksikElementler: low(el),
@@ -251,7 +252,7 @@ export function asteroids(chart: NatalChart, utc: Date) {
 }
 
 // Formasyonlar (K41-6): formations.ts
-export { FORMATION_METHOD, formations, type Formation } from './formations.ts';
+export { FORMATION_METHOD, FORMATION_METHOD_EN, formations, type Formation } from './formations.ts';
 
 // ---------- Sabit yıldızlar (K33-1) ----------
 
@@ -299,3 +300,8 @@ export const FIXED_STAR_METHOD = {
   konum: 'Doğum tarihinin gerçek ekinoksuna göre tropikal ekliptik konum (Swiss Ephemeris sefstars.txt; presesyon ve özhareket dahil).',
   kavusum: 'Listeleme ölçütü yalnızca ekliptik boylam farkıdır (≤ 1°). Enlem dahil gerçek gök küresi uzaklığı ayrıca verilir.',
 } as const;
+export const FIXED_STAR_METHOD_EN: { readonly orb: number; readonly konum: string; readonly kavusum: string } = {
+  orb: FIXED_STAR_ORB,
+  konum: 'Tropical ecliptic position referred to the true equinox of the birth date (Swiss Ephemeris sefstars.txt; precession and proper motion included).',
+  kavusum: 'Stars are listed by ecliptic longitude difference only (≤ 1°). The true distance on the celestial sphere, including latitude, is given separately.',
+};

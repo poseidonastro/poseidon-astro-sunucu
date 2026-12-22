@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { isEn, L } from '../i18n/locale.ts';
 
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { resolveSession } from '../auth/sessions.ts';
@@ -47,10 +48,11 @@ const ReplyBody = z.object({ talepNo: z.string().regex(TICKET_NO_RE), anahtar: z
 const AdminReplyBody = z.object({ mesaj: text(2, 5000), durum: z.enum(Object.keys(STATUSES) as [Status]).optional() });
 const AdminStatusBody = z.object({ durum: z.enum(Object.keys(STATUSES) as [Status]) });
 
-const bad = (reply: FastifyReply, message = 'Lütfen form alanlarını kontrol edin.') => reply.status(400).send({ error: 'INVALID_BODY', message });
-const notFound = (reply: FastifyReply) => reply.status(404).send({ error: 'NOT_FOUND', message: 'Talep bulunamadı. Talep numarasını ve takip anahtarını kontrol edin.' });
+const bad = (reply: FastifyReply, message = L('Lütfen form alanlarını kontrol edin.', 'Please check the form fields.')) => reply.status(400).send({ error: 'INVALID_BODY', message });
+const notFound = (reply: FastifyReply) => reply.status(404).send({ error: 'NOT_FOUND', message: L('Talep bulunamadı. Talep numarasını ve takip anahtarını kontrol edin.', 'Request not found. Please check the request number and tracking key.') });
 
 export const CREATED_MESSAGE = 'Destek talebiniz başarıyla alınmıştır. Talep numaranız üzerinden başvurunuzu takip edebilirsiniz.';
+export const CREATED_MESSAGE_EN = 'Your support request has been received. You can follow it using your request number.';
 
 /** Tarayıcı isteğinde Origin varsa yalnız sitenin kendi kökeni kabul edilir (telefon uygulaması Origin göndermez). */
 function originAllowed(request: FastifyRequest, deps: AuthDeps): boolean {
@@ -70,6 +72,7 @@ const isAdmin = (deps: AuthDeps, email: string | null | undefined) => !!email &&
 const trackUrl = (no: string, key: string) => `${SITE}/destek#takip=${no}.${key}`;
 
 function receivedEmail(no: string, key: string | null, subject: string) {
+  if (isEn()) return receivedEmailEn(no, key, subject);
   const link = key ? trackUrl(no, key) : `${SITE}/destek#taleplerim`;
   const how = key
     ? 'Talebinizi ve yanıtlarımızı aşağıdaki bağlantıdan takip edebilirsiniz. Bağlantı size özeldir; başkalarıyla paylaşmayın.'
@@ -81,6 +84,21 @@ function receivedEmail(no: string, key: string | null, subject: string) {
     html: `<p>Merhaba,</p><p>"${escapeHtml(subject)}" konulu destek talebiniz alındı. Talep numaranız: <strong>${no}</strong></p>` +
       `<p>${escapeHtml(how)}<br><a href="${link}">${link}</a></p>` +
       '<p>Güvenliğiniz için şifre, ödeme kartı ya da kimlik bilgilerinizi bizimle paylaşmayınız.</p><p>Poseidon Astro Destek</p>',
+  };
+}
+
+/** İngilizce alındı e-postası: talep uygulamadan İngilizce açıldığında (istek sırasında gönderilir). Sonraki yanıt e-postaları yönetici isteğinde gider; dilleri Türkçe kalır. */
+function receivedEmailEn(no: string, key: string | null, subject: string) {
+  const link = key ? trackUrl(no, key) : `${SITE}/destek#taleplerim`;
+  const how = key
+    ? 'You can follow your request and our replies at the link below. The link is personal to you; please don’t share it with others.'
+    : 'You can follow your request and our replies by signing in to your account and opening “My Requests” in the Support Center.';
+  const safety = 'For your security, please don’t share passwords, payment card details, or identity information with us.';
+  return {
+    subject: `We’ve received your support request (${no})`,
+    text: `Hello,\n\nWe’ve received your support request “${subject}”. Your request number: ${no}\n\n${how}\n${link}\n\n${safety}\n\nPoseidon Astro Support`,
+    html: `<p>Hello,</p><p>We’ve received your support request “${escapeHtml(subject)}”. Your request number: <strong>${no}</strong></p>` +
+      `<p>${escapeHtml(how)}<br><a href="${link}">${link}</a></p><p>${escapeHtml(safety)}</p><p>Poseidon Astro Support</p>`,
   };
 }
 
@@ -123,17 +141,17 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
 
   // Yeni talep: IP başına 10 dakikada en çok 5 (genel sınırın yanında).
   app.post('/v1/destek/talepler', { config: { rateLimit: { max: 5, timeWindow: '10 minutes' } } }, async (request, reply) => {
-    if (!originAllowed(request, deps)) return reply.status(403).send({ error: 'FORBIDDEN', message: 'İzin verilmeyen istek.' });
+    if (!originAllowed(request, deps)) return reply.status(403).send({ error: 'FORBIDDEN', message: L('İzin verilmeyen istek.', 'This request is not allowed.') });
     const parsed = CreateBody.safeParse(request.body);
     if (!parsed.success) return bad(reply);
     const b = parsed.data;
     const now = deps.now();
     if (b.web || (b.acilis !== undefined && now.getTime() - b.acilis < 3000 && now.getTime() >= b.acilis)) {
-      return reply.status(400).send({ error: 'REJECTED', message: 'Talebiniz gönderilemedi. Lütfen birkaç saniye sonra tekrar deneyin.' });
+      return reply.status(400).send({ error: 'REJECTED', message: L('Talebiniz gönderilemedi. Lütfen birkaç saniye sonra tekrar deneyin.', 'Your request could not be sent. Please try again in a few seconds.') });
     }
     const user = await optionalUser(deps, request);
     const email = user?.email ? normalizeEmail(user.email) : b.eposta ? normalizeEmail(b.eposta) : null;
-    if (!email) return bad(reply, 'Lütfen e-posta adresinizi yazın.');
+    if (!email) return bad(reply, L('Lütfen e-posta adresinizi yazın.', 'Please enter your email address.'));
     // Başvuru anındaki satın alma platformu ve paket (yönetim için). Yalnız okunur: talep Premium'u etkilemez (revizyon §12).
     const snap = user ? await purchaseSnapshot(deps.db, user.userId, now) : null;
     try {
@@ -153,13 +171,13 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
         }, request);
       }
       reply.header('cache-control', 'no-store');
-      return reply.status(201).send({ talepNo: ticketNo, mesaj: CREATED_MESSAGE, ...(user ? { hesapli: true } : { anahtar: accessKey, takipAdresi: trackUrl(ticketNo, accessKey) }) });
+      return reply.status(201).send({ talepNo: ticketNo, mesaj: L(CREATED_MESSAGE, CREATED_MESSAGE_EN), ...(user ? { hesapli: true } : { anahtar: accessKey, takipAdresi: trackUrl(ticketNo, accessKey) }) });
     } catch (err) {
       if (err instanceof DuplicateTicketError) {
-        return reply.status(409).send({ error: 'DUPLICATE', message: 'Bu talep birkaç dakika önce alındı. Talep numaranız e-posta adresinize gönderildi.' });
+        return reply.status(409).send({ error: 'DUPLICATE', message: L('Bu talep birkaç dakika önce alındı. Talep numaranız e-posta adresinize gönderildi.', 'This request was received a few minutes ago. Your request number has been sent to your email address.') });
       }
       if (err instanceof TooManyTicketsError) {
-        return reply.status(429).send({ error: 'TOO_MANY', message: 'Bu e-posta adresiyle bugün çok sayıda talep oluşturuldu. Mevcut talebinize yanıt yazabilirsiniz.' });
+        return reply.status(429).send({ error: 'TOO_MANY', message: L('Bu e-posta adresiyle bugün çok sayıda talep oluşturuldu. Mevcut talebinize yanıt yazabilirsiniz.', 'Too many requests have been created with this email address today. You can reply to your existing request.') });
       }
       throw err;
     }
@@ -177,7 +195,7 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
 
   // Giriş yapmadan takip: numara + anahtar (anahtar adreste değil gövdede; sunucu loglarına düşmez).
   app.post('/v1/destek/takip', { config: { rateLimit: { max: 20, timeWindow: '10 minutes' } } }, async (request, reply) => {
-    if (!originAllowed(request, deps)) return reply.status(403).send({ error: 'FORBIDDEN', message: 'İzin verilmeyen istek.' });
+    if (!originAllowed(request, deps)) return reply.status(403).send({ error: 'FORBIDDEN', message: L('İzin verilmeyen istek.', 'This request is not allowed.') });
     const parsed = TrackBody.safeParse(request.body);
     if (!parsed.success) return notFound(reply);
     const t = await ticketByKey(deps.db, parsed.data.talepNo, parsed.data.anahtar);
@@ -188,9 +206,9 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
 
   // Kullanıcının talebine ek mesajı (oturum ya da takip anahtarı ile).
   app.post('/v1/destek/yanit', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (request, reply) => {
-    if (!originAllowed(request, deps)) return reply.status(403).send({ error: 'FORBIDDEN', message: 'İzin verilmeyen istek.' });
+    if (!originAllowed(request, deps)) return reply.status(403).send({ error: 'FORBIDDEN', message: L('İzin verilmeyen istek.', 'This request is not allowed.') });
     const parsed = ReplyBody.safeParse(request.body);
-    if (!parsed.success) return bad(reply, 'Lütfen mesajınızı yazın.');
+    if (!parsed.success) return bad(reply, L('Lütfen mesajınızı yazın.', 'Please write your message.'));
     const { talepNo, anahtar, mesaj } = parsed.data;
     let target: { kind: 'user'; userId: string } | { kind: 'key'; accessKey: string };
     if (anahtar) target = { kind: 'key', accessKey: anahtar };
@@ -203,8 +221,8 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
       const ok = await addUserMessage(deps.db, talepNo, target, mesaj, deps.now());
       if (!ok) return notFound(reply);
     } catch (err) {
-      if (err instanceof TicketClosedError) return reply.status(409).send({ error: 'CLOSED', message: 'Bu talep tamamlandı. Yeni bir destek talebi oluşturabilirsiniz.' });
-      if (err instanceof TooManyMessagesError) return reply.status(429).send({ error: 'TOO_MANY', message: 'Bu talebe yazılabilecek mesaj sınırına ulaşıldı. Yeni bir talep oluşturabilirsiniz.' });
+      if (err instanceof TicketClosedError) return reply.status(409).send({ error: 'CLOSED', message: L('Bu talep tamamlandı. Yeni bir destek talebi oluşturabilirsiniz.', 'This request has been completed. You can create a new support request.') });
+      if (err instanceof TooManyMessagesError) return reply.status(429).send({ error: 'TOO_MANY', message: L('Bu talebe yazılabilecek mesaj sınırına ulaşıldı. Yeni bir talep oluşturabilirsiniz.', 'This request has reached its message limit. You can create a new request.') });
       throw err;
     }
     return reply.status(201).send({ ok: true });
@@ -215,7 +233,7 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
     const user = await requireUser(deps, request, reply);
     if (!user) return null;
     if (!isAdmin(deps, user.email)) {
-      await reply.status(404).send({ error: 'NOT_FOUND', message: 'Bulunamadı.' });
+      await reply.status(404).send({ error: 'NOT_FOUND', message: L('Bulunamadı.', 'Not found.') });
       return null;
     }
     reply.header('cache-control', 'no-store');
@@ -234,16 +252,16 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
     if (!(await admin(request, reply))) return reply;
     const no = noParam.safeParse((request.params as { no: string }).no);
     const t = no.success ? await adminGet(deps.db, no.data, deps.now()) : null;
-    return t ?? reply.status(404).send({ error: 'NOT_FOUND', message: 'Talep bulunamadı.' });
+    return t ?? reply.status(404).send({ error: 'NOT_FOUND', message: L('Talep bulunamadı.', 'Request not found.') });
   });
 
   app.post('/v1/yonetim/destek/:no/yanit', async (request, reply) => {
     if (!(await admin(request, reply))) return reply;
     const no = noParam.safeParse((request.params as { no: string }).no);
     const body = AdminReplyBody.safeParse(request.body);
-    if (!no.success || !body.success) return bad(reply, 'Yanıt metni gerekli.');
+    if (!no.success || !body.success) return bad(reply, L('Yanıt metni gerekli.', 'A reply text is required.'));
     const t = await adminReply(deps.db, no.data, body.data.mesaj, body.data.durum ?? 'yanitlandi', deps.now());
-    if (!t) return reply.status(404).send({ error: 'NOT_FOUND', message: 'Talep bulunamadı.' });
+    if (!t) return reply.status(404).send({ error: 'NOT_FOUND', message: L('Talep bulunamadı.', 'Request not found.') });
     await send(t.eposta, answeredEmail(t.talepNo, t.konu, body.data.mesaj, t.hesapli, t.durum === 'tamamlandi'), request);
     return t;
   });
@@ -255,7 +273,7 @@ export function registerSupportRoutes(app: FastifyInstance, deps: AuthDeps): voi
     if (!no.success || !body.success) return bad(reply);
     const before = await adminGet(deps.db, no.data, deps.now());
     const t = await adminSetStatus(deps.db, no.data, body.data.durum, deps.now());
-    if (!t) return reply.status(404).send({ error: 'NOT_FOUND', message: 'Talep bulunamadı.' });
+    if (!t) return reply.status(404).send({ error: 'NOT_FOUND', message: L('Talep bulunamadı.', 'Request not found.') });
     // Yanıtsız kapatma: kullanıcıya kısa bilgi (zaten kapalıysa tekrar gönderilmez).
     if (t.durum === 'tamamlandi' && before?.durum !== 'tamamlandi') await send(t.eposta, closedEmail(t.talepNo, t.konu), request);
     return t;

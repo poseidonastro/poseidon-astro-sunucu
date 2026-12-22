@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
+import { localized } from '../i18n/locale.ts';
 import { aspectValence } from '../interpretation/consistency.ts';
 import type { SkyEvent } from './sky.ts';
 
@@ -29,8 +30,16 @@ const DailyFile = z.object({
   }),
 });
 export type DailyContent = z.infer<typeof DailyFile>;
-export const loadDailyContent = (): DailyContent =>
-  DailyFile.parse(JSON.parse(readFileSync(new URL('../../content/astro/gunluk.json', import.meta.url), 'utf8')));
+/**
+ * İki dilli içerik: content/en/astro/gunluk.json'un üst düzey anahtarları Türkçenin yerine geçer (eksik anahtar Türkçe kalır;
+ * kullanılmayan eski `menu`, `detay` anahtarları çevrilmedi). Okuma anındaki istek diline göre tablo seçilir (localized).
+ */
+export const loadDailyContent = (): DailyContent => {
+  const tr = DailyFile.parse(JSON.parse(readFileSync(new URL('../../content/astro/gunluk.json', import.meta.url), 'utf8')));
+  const enUrl = new URL('../../content/en/astro/gunluk.json', import.meta.url);
+  if (!existsSync(enUrl)) return tr;
+  return localized(tr, DailyFile.parse({ ...tr, ...(JSON.parse(readFileSync(enUrl, 'utf8')) as object) }));
+};
 
 // Açı niteliği tek kaynaktan (modüller arası tutarlılık).
 const classOf = aspectValence;

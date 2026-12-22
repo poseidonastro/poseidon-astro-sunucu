@@ -1,3 +1,4 @@
+import { L, localized } from '../i18n/locale.ts';
 import { createHash, randomInt } from 'node:crypto';
 
 import { calendarDateIn } from '../domain/full-date.ts';
@@ -5,18 +6,29 @@ import type { Db } from '../db/types.ts';
 import { isUnder18 } from '../profiles/validation.ts';
 
 /**
- * Arkadaşlarım (09.12.2026): karşılıklı, açık rızaya dayalı harita paylaşımı. Ayrıntı: migrations/0046_arkadaslar.sql ve
- * docs/ozellikler/arkadaslar/kvkk-taslak.md (avukat onayı bekliyor).
+ * Arkadaşlarım (09.12.2026): karşılıklı, açık rızaya dayalı harita paylaşımı. Ayrıntı: migrations/0046_arkadaslar.sql,
+ * 0048 (K6 güvenlik) ve 0050 (avukat cevabı 22.12.2026: kullanıcı kodu, iki ayrı açık rıza).
  *
  * Arkadaşın gördüğü: "Kendim" profilinden hesaplanan Büyük Üçlü (Güneş, Ay, Yükselen yalnız burç) ve iki harita arasındaki
  * sinastri (açı türleri, yakınlık sınıfı sıkı/orta/geniş, karşılıklı ev yerleşimleri, yorumlar; yorumlarda gezegen burçları
  * geçer; arkadaşın Yükselen/Tepe Noktası açıları yok). Gösterilmeyen: doğum tarihi, saati, yeri, koordinatlar, boylam ve burç
- * içi derece, eksen dereceleri, sayısal orb, profil adı, e-posta, ham harita (UTC an). Her taraf karşısındakini yalnız kendi
- * verdiği takma adla görür.
+ * içi derece, eksen dereceleri, sayısal orb, profil adı, e-posta, ham harita (UTC an). Her taraf karşısındakini kendi verdiği
+ * takma adla görür; ayrıca karşı taraf doğrulama rızası verdiyse onun isteğe bağlı görünen adını ve Poseidon Astro kullanıcı
+ * kodunu (users.poseidon_id) görür (avukat m.7.1, m.8 ikinci yol; maskelenmiş e-posta artık hiçbir yanıtta yok).
+ *
+ * İki ayrı açık rıza (avukat m.7 teknik uygulama): (1) hesap doğrulama bilgisinin (görünen ad + kullanıcı kodu) paylaşımı,
+ * (2) astrolojik bilgilerin paylaşımı. Davet eden ikisini davet oluştururken, kabul eden ikisini kabulde verir; ikinci bir
+ * onay adımı ya da iki taraflı doğrulama kodu yoktur (kullanıcı kararı 22.12.2026, avukat onaylı).
  * Sürüm geçmişi: taslak-1 (derece paylaşılıyordu) → taslak-2 (yalnız burç ve ev, yuvarlanmış orb) → taslak-3 (orb yalnız sınıf,
- * arkadaşın eksen açıları yok; metin çıkarım riskini açıkça söyler).
+ * arkadaşın eksen açıları yok; metin çıkarım riskini açıkça söyler) → arkadas-riza-4 (22.12.2026, avukatın 7.1–7.6 metinleri;
+ * kullanıcı kodu; iki ayrı rıza).
  */
-export const FRIEND_CONSENT_VERSION = 'arkadas-riza-taslak-3';
+export const FRIEND_CONSENT_VERSION = 'arkadas-riza-4';
+/**
+ * Avukat m.9 "Arkadaşlarım – Gizlilik Güncellemesi": var olan (0050 öncesi) arkadaşlıklarda doğrulama bilgisinin paylaşımına
+ * verilen sonradan rıza. Verilmedikçe o tarafın doğrulama bilgisi karşı tarafa gösterilmez; diğer özellikler etkilenmez.
+ */
+export const FRIEND_UPDATE_CONSENT_VERSION = 'arkadas-guncelleme-1';
 export const INVITE_TTL_HOURS = 48;
 export const MAX_ACTIVE_INVITES = 3;
 export const MAX_INVITES_PER_DAY = 10;
@@ -73,10 +85,13 @@ export async function eligibility(db: Db, userId: string, now: Date, appTimeZone
   return { ok: true, profileId: self.id };
 }
 
-export const ELIGIBILITY_MESSAGES: Record<'SELF_PROFILE_REQUIRED' | 'UNDERAGE', string> = {
+export const ELIGIBILITY_MESSAGES: Record<'SELF_PROFILE_REQUIRED' | 'UNDERAGE', string> = localized({
   SELF_PROFILE_REQUIRED: 'Arkadaşlarım için önce kendi doğum profilinizi ("Kendim") ekleyin; arkadaşlarınızla yalnız bu profil paylaşılır.',
   UNDERAGE: 'Arkadaşlarım özelliği yalnız 18 yaşını doldurmuş kullanıcılar içindir.',
-};
+}, {
+  SELF_PROFILE_REQUIRED: 'To use My Friends, first add your own birth profile (“Me”); only this profile is shared with your friends.',
+  UNDERAGE: 'My Friends is only available to users aged 18 or older.',
+});
 
 export type FriendLink = {
   /** Arkadaşlığın genel kimliği. */
@@ -112,8 +127,27 @@ export async function friendLink(db: Db, userId: string, publicId: string, now: 
   return rows[0] ?? null;
 }
 
+/** K6: iki kullanıcı arasında engel. "ben": a, b'yi engellemiş; "o": b, a'yı engellemiş; yoksa null. */
+export async function blockBetween(db: Db, a: string, b: string): Promise<'ben' | 'o' | null> {
+  const { rows } = await db.query<{ blocker: string }>(
+    `select blocker_user_id::text as blocker from friend_blocks
+      where (blocker_user_id = $1 and blocked_user_id = $2) or (blocker_user_id = $2 and blocked_user_id = $1)`,
+    [a, b],
+  );
+  if (rows.some((r) => r.blocker === String(a))) return 'ben';
+  return rows.length ? 'o' : null;
+}
+
+/** K6: kötüye kullanım bildirim nedenleri. */
+export const REPORT_REASONS = ['tanimiyorum', 'taciz', 'sahte_hesap', 'yas_siniri', 'diger'] as const;
+export const MAX_REPORTS_PER_DAY = 10;
+export const MAX_BLOCKS = 200;
+
 /** Takma ad yoksa gösterilecek ad. */
 export const DEFAULT_FRIEND_NAME = 'Arkadaşım';
+export const DEFAULT_FRIEND_NAME_EN = 'My friend';
+/** İstek dilinde varsayılan ad. */
+export const defaultFriendName = (): string => L(DEFAULT_FRIEND_NAME, DEFAULT_FRIEND_NAME_EN);
 
 /** Bakım: süresi dolmuş ya da kullanılmış davetler 7 gün sonra silinir (günlük davet sınırı için kısa süre tutulur). */
 export async function purgeFriendInvites(db: Db, now: Date): Promise<number> {
@@ -122,4 +156,28 @@ export async function purgeFriendInvites(db: Db, now: Date): Promise<number> {
     [new Date(now.getTime() - 7 * 24 * HOUR_MS)],
   );
   return r.rows[0]?.n ?? 0;
+}
+
+/** K6 · yönetim: son kötüye kullanım bildirimleri (yalnız yönetici uç noktası; e-postalar yönetim panelindeki üye listesi gibi açık). */
+export type FriendReportRow = {
+  readonly id: string; readonly neden: string; readonly aciklama: string | null; readonly olusturma: string;
+  readonly bildiren: { readonly id: string; readonly eposta: string | null };
+  readonly bildirilen: { readonly id: string; readonly eposta: string | null };
+  /** Bildirilen kişinin toplam bildirim sayısı (tekrarlayan şikâyetleri görmek için). */
+  readonly bildirilenToplam: number;
+};
+
+export async function listFriendReports(db: Db, limit = 200): Promise<FriendReportRow[]> {
+  const { rows } = await db.query<{ id: string; reason: string; note: string | null; created_at: Date | string; rid: string; remail: string | null; tid: string; temail: string | null; n: number }>(
+    `select r.public_id::text as id, r.reason, r.note, r.created_at,
+            a.public_id::text as rid, a.email as remail, b.public_id::text as tid, b.email as temail,
+            (select count(*)::int from friend_reports x where x.reported_user_id = r.reported_user_id) as n
+       from friend_reports r join users a on a.id = r.reporter_user_id join users b on b.id = r.reported_user_id
+      order by r.created_at desc, r.id desc limit $1`,
+    [limit],
+  );
+  return rows.map((r) => ({
+    id: r.id, neden: r.reason, aciklama: r.note, olusturma: new Date(r.created_at).toISOString(),
+    bildiren: { id: r.rid, eposta: r.remail }, bildirilen: { id: r.tid, eposta: r.temail }, bildirilenToplam: r.n,
+  }));
 }

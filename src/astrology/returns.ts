@@ -1,3 +1,4 @@
+import { L } from '../i18n/locale.ts';
 import { bodyPosition, ut1OffsetMs } from '../ephemeris/swiss.ts';
 import { findAspects, type Aspect, type AspectPoint } from './aspects.ts';
 import { chartAt, type ChartAt, type NatalChart, type NodeType } from './natal.ts';
@@ -72,7 +73,7 @@ export function solarReturn(
   const offsetMs = natal.time.offsetSeconds !== null ? natal.time.offsetSeconds * 1000 : noonOffsetMs(natal);
   const birth = new Date(Date.parse(natal.utc) + offsetMs); // yerel takvim değerleri UTC alanlarında
   if (!Number.isInteger(year) || year <= birth.getUTCFullYear() || year > MAX_YEAR) {
-    throw new ReturnRangeError(`Yıl, doğum yılından sonra ve en fazla ${MAX_YEAR} olmalı.`);
+    throw new ReturnRangeError(L(`Yıl, doğum yılından sonra ve en fazla ${MAX_YEAR} olmalı.`, `The year must be after the birth year and no later than ${MAX_YEAR}.`));
   }
   const target = natal.bodies.find((b) => b.key === 'sun')!.longitude;
   const sunAt = (ms: number) => signedDiff(bodyPosition(new Date(ms), 'sun').longitude, target);
@@ -91,7 +92,7 @@ export function solarReturn(
     lo = t;
     dLo = d;
   }
-  if (Number.isNaN(hi)) throw new ReturnRangeError('Güneş dönüşü bulunamadı.');
+  if (Number.isNaN(hi)) throw new ReturnRangeError(L('Güneş dönüşü bulunamadı.', 'The solar return could not be found.'));
   while (hi - lo > 1000) {
     const mid = (lo + hi) / 2;
     const d = sunAt(mid);
@@ -159,8 +160,8 @@ const PROGRESSED_MOVERS = new Set(['sun', 'moon', 'mercury', 'venus', 'mars']);
 export function progressions(natal: NatalChart, at: Date, birthLatitude: number | null = null, settings: Pick<ChartSettings, 'nodeType'> = {}): Progressions {
   const birth = new Date(natal.utc);
   const ageDays = (at.getTime() - birth.getTime()) / DAY_MS;
-  if (!(ageDays >= 0)) throw new ReturnRangeError('Tarih doğumdan önce olamaz.');
-  if (at.getUTCFullYear() > MAX_YEAR) throw new ReturnRangeError(`Tarih en fazla ${MAX_YEAR} olabilir.`);
+  if (!(ageDays >= 0)) throw new ReturnRangeError(L('Tarih doğumdan önce olamaz.', 'The date cannot be before birth.'));
+  if (at.getUTCFullYear() > MAX_YEAR) throw new ReturnRangeError(L(`Tarih en fazla ${MAX_YEAR} olabilir.`, `The date cannot be later than ${MAX_YEAR}.`));
   const ageYears = ageDays / TROPICAL_YEAR_DAYS;
   const progressedUtc = new Date(progressMs(birth.getTime(), at.getTime(), 1 / TROPICAL_YEAR_DAYS));
   const prog = chartAt(progressedUtc, null, { nodeType: settingsOf(natal, settings).nodeType });
@@ -189,6 +190,6 @@ export function progressions(natal: NatalChart, at: Date, birthLatitude: number 
   }
 
   const warnings: string[] = [];
-  if (!natal.timeKnown) warnings.push('Doğum saati bilinmediği için ilerletilmiş Ay\'ın konumu yaklaşıktır; ilerletilmiş yükselen hesaplanmadı.');
+  if (!natal.timeKnown) warnings.push(L('Doğum saati bilinmediği için ilerletilmiş Ay\'ın konumu yaklaşıktır; ilerletilmiş yükselen hesaplanmadı.', 'Because the birth time is unknown, the position of the progressed Moon is approximate; the progressed Ascendant was not calculated.'));
   return { at: at.toISOString(), progressedUtc: progressedUtc.toISOString(), ageYears, bodies: prog.bodies, aspectsToNatal, solarArc, angles, warnings };
 }

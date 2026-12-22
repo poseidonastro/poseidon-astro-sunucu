@@ -68,7 +68,7 @@ describe('KVKK: onaylar, veri dışa aktarma, hesap silme, temizlik', () => {
       assert.equal(res.statusCode, 200);
       assert.deepEqual(
         res.json().consents.map((c: { kind: string; granted: boolean }) => [c.kind, c.granted]),
-        [['privacy_notice', false], ['ai_data_transfer', false], ['marketing', false], ['premium_terms', false], ['terms_of_use', false], ['pre_contract', false]],
+        [['privacy_notice', false], ['ai_data_transfer', false], ['marketing', false], ['premium_terms', false], ['terms_of_use', false], ['pre_contract', false], ['early_performance', false]],
       );
     });
 

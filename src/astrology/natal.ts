@@ -1,3 +1,4 @@
+import { L } from '../i18n/locale.ts';
 import { resolveLocalTime, type UtcCandidate } from '../domain/local-time.ts';
 import { bodyDeclination, bodyPosition, declinationOf, ephemerisVersion, houses as computeHouses, obliquity, type Body, type HouseSystem } from '../ephemeris/swiss.ts';
 import { findAspects, type Aspect, type AspectPoint } from './aspects.ts';
@@ -88,7 +89,7 @@ export function computeNatal(birth: BirthData, options: NatalOptions = {}): Nata
   const locationKnown = birth.latitude !== null && birth.longitude !== null;
 
   if (timeKnown && birth.timeZone === null) {
-    return { ok: false, code: 'TIME_ZONE_REQUIRED', message: 'Doğum saati için doğum yerinin saat dilimi gerekli; doğum yerini seçin.' };
+    return { ok: false, code: 'TIME_ZONE_REQUIRED', message: L('Doğum saati için doğum yerinin saat dilimi gerekli; doğum yerini seçin.', 'Please select the birthplace so its time zone can be used to interpret the birth time.') };
   }
 
   // Saat bilinmiyorsa yerel öğle kullanılır (Ay ±6,5° belirsiz); ev ve açılar (ASC/MC) hesaplanmaz.
@@ -98,9 +99,9 @@ export function computeNatal(birth: BirthData, options: NatalOptions = {}): Nata
   if (res.status === 'ambiguous' && options.ambiguousChoice === 'later') utc = res.alternatives[1]!.utc;
   if (timeKnown && res.warning) warnings.push(res.warning);
   if (!timeKnown) {
-    warnings.push('Doğum saati bilinmediği için öğle saati kullanıldı: Ay\'ın konumu yaklaşıktır; yükselen, tepe noktası ve evler hesaplanmadı.');
+    warnings.push(L('Doğum saati bilinmediği için öğle saati kullanıldı: Ay\'ın konumu yaklaşıktır; yükselen, tepe noktası ve evler hesaplanmadı.', 'Because the birth time is unknown, noon was used: the position of the Moon is approximate; the Ascendant, Midheaven, and houses were not calculated.'));
   }
-  if (!locationKnown) warnings.push('Doğum yeri koordinatı olmadığı için yükselen, tepe noktası ve evler hesaplanmadı.');
+  if (!locationKnown) warnings.push(L('Doğum yeri koordinatı olmadığı için yükselen, tepe noktası ve evler hesaplanmadı.', 'Because the coordinates of the birthplace are missing, the Ascendant, Midheaven, and houses were not calculated.'));
 
   const location = timeKnown && locationKnown ? { latitude: birth.latitude!, longitude: birth.longitude! } : null;
   const at = chartAt(utc, location, options);

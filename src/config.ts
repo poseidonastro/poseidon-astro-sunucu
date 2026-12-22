@@ -119,6 +119,12 @@ const EnvSchema = z.object({
    */
   LEGAL_CONTACT_ADDRESS: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().max(300).optional()),
   LEGAL_CONTACT_PHONE: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().max(40).optional()),
+  /**
+   * Hukuki inceleme H20 (22.12.2026): İngilizce Kullanım Koşulları ve Gizlilik Politikası yayımlandı mı. true ise
+   * GET /kosullar?lang=en ve GET /gizlilik?lang=en İngilizce metni döner (web/legal-en-pages.ts). Varsayılan false: avukat
+   * onayından önce açılmaz; mobil uygulamadaki karşılığı mobile/src/legal/links.ts LEGAL_EN_PUBLISHED.
+   */
+  LEGAL_EN_PUBLISHED: z.preprocess((v) => (v === undefined || v === '' ? false : v === 'true' || v === true), z.boolean()),
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV !== 'production') return;
   for (const key of ['LEGAL_CONTACT_ADDRESS', 'LEGAL_CONTACT_PHONE'] as const) {

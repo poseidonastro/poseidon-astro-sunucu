@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
+import { possessive } from '../../i18n/en.ts';
+import { isEn, localized } from '../../i18n/locale.ts';
 import { aspectValence } from '../consistency.ts';
 import { nameGenitive } from '../text/suffix.ts';
 
@@ -55,8 +57,17 @@ const SadeFile = z.object({
   }).strict(),
 }).strict();
 
-const C = SadeFile.parse(JSON.parse(readFileSync(new URL('../../../content/astro/sade.json', import.meta.url), 'utf8')));
+const readJson = (path: string): object => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')) as object;
+const TR = SadeFile.parse(readJson('../../../content/astro/sade.json'));
+/** İngilizce sürüm: content/en/astro/sade.json aynı şemayla doğrulanır; tablo okuma anındaki istek diline göre seçilir (localized). */
+const C = localized(TR, SadeFile.parse({ ...TR, ...readJson('../../../content/en/astro/sade.json') }));
 export const SADE_CONTENT = C;
+
+/** Çağıranların Türkçe verdiği zaman sözcükleri (rotalar, haftalık burç yorumu): İngilizce istekte karşılığı yazılır. Tabloda olmayan değer olduğu gibi kalır. */
+const ZAMAN_EN: Readonly<Record<string, string>> = { 'Bugün': 'Today', 'Seçilen günde': 'On the selected day', 'Bu dönemde': 'During this period', 'Bu yaş yılınızda': 'In this year of your life', 'Haftanın genelinde': 'Over the week' };
+const zamanOf = (z: string): string => (isEn() ? ZAMAN_EN[z] ?? z : z);
+/** Sinastri kalıbının paylaşım kartında atılan ad ön eki. */
+const AB_ONEK = { tr: '{A} ile {B} için ', en: 'For {A} and {B}, ' } as const;
 
 const pick = (v: readonly string[], seed: string): string => v[createHash('sha256').update(`sade|${seed}`).digest()[0]! % v.length]!;
 const fill = (tpl: string, vars: Readonly<Record<string, string>>): string => {
@@ -65,7 +76,7 @@ const fill = (tpl: string, vars: Readonly<Record<string, string>>): string => {
     if (v === undefined) throw new Error(`Sade sonuç kalıbında eksik değişken: ${k}`);
     return v;
   });
-  return s.charAt(0).toLocaleUpperCase('tr') + s.slice(1);
+  return s.charAt(0).toLocaleUpperCase(isEn() ? 'en' : 'tr') + s.slice(1);
 };
 
 type Hit = { readonly transiting: string; readonly natal: string; readonly type: string };
@@ -86,8 +97,9 @@ export type SadeOpts = {
 };
 
 /** Transitten sade sonuç: konu natal noktadan (ya da menüden), öneri transit gezegenden, ton açının niteliğinden. */
-export function sadeTransit(zaman: string, t: Hit | null | undefined, seed: string, o: SadeOpts = {}): Sade | null {
+export function sadeTransit(zamanTr: string, t: Hit | null | undefined, seed: string, o: SadeOpts = {}): Sade | null {
   const { menu } = o;
+  const zaman = zamanOf(zamanTr);
   if (!t) return menu ? { sonuc: fill(C.sonuc.sakin[0]!, { zaman, konu: C.menu[menu]!.konu }), ornek: pick(C.ornekSakin, seed) } : null;
   const g = gunSirasi(seed);
   const etkenOf = (h: Hit) => { const c = aspectValence(h.type); return menu ? C.menuEtken[menu][h.transiting]?.[c] : C.etken[h.transiting]?.[c][o.donem ? 2 : g % 2]; };
@@ -113,7 +125,7 @@ export function sadeTransit(zaman: string, t: Hit | null | undefined, seed: stri
 /** Ev vurgusundan sade sonuç (yıllık yorum, yaşam alanları, haftalık burç yorumu). */
 export function sadeEv(zaman: string, ev: number | null | undefined, seed: string): Sade | null {
   const e = ev ? C.ev[String(ev)] : undefined;
-  return e ? { sonuc: fill(pick(C.evSonuc.gun, seed), { zaman, konu: e.konu }), ornek: e.ornek } : null;
+  return e ? { sonuc: fill(pick(C.evSonuc.gun, seed), { zaman: zamanOf(zaman), konu: e.konu }), ornek: e.ornek } : null;
 }
 
 /** Doğum haritası: Güneş, Ay ve Yükselen tek paragrafta. Saat bilinmiyorsa Ay ve Yükselen yazılmaz (burçları kesin değildir). */
@@ -163,7 +175,7 @@ export function sadeSinastriPaylasim(menu: string, bal: SadeBalance, romantic: b
   if (!konu) return null;
   const iyi = menu === 'genel' && ek.iyiAlan ? konuOf(ek.iyiAlan) : undefined, zorKonu = menu === 'genel' && ek.zorAlan ? konuOf(ek.zorAlan) : undefined;
   const kalip = iyi && zorKonu ? S.alanlar.ikisi : iyi ? S.alanlar.iyi : zorKonu ? S.alanlar.zor : S.sonuc[bal];
-  return fill(kalip.replace('{A} ile {B} için ', ''), { konu, ...(iyi ? { iyi } : {}), ...(zorKonu ? { zorKonu } : {}) });
+  return fill(kalip.replace(isEn() ? AB_ONEK.en : AB_ONEK.tr, ''), { konu, ...(iyi ? { iyi } : {}), ...(zorKonu ? { zorKonu } : {}) });
 }
 
 export function sadeSinastri(menu: string, bal: SadeBalance, names: { readonly a: string; readonly b: string }, romantic: boolean, ek: SadeSinastriEk = {}): Sade | null {
@@ -171,9 +183,10 @@ export function sadeSinastri(menu: string, bal: SadeBalance, names: { readonly a
   const S = C.sinastri, k = anahtar(menu), konu = S.konu[k];
   if (!konu) return null;
   const v = { A: names.a, B: names.b };
+  const gen = (n: string) => (isEn() ? possessive(n) : nameGenitive(n));
   const bag = (tur: 'destek' | 'zor', c: SadeCift | null | undefined): string | null => {
     const x = c ? S.tema[c.a] : undefined, y = c ? S.tema[c.b] : undefined;
-    return x && y ? S.bag[tur].replace('{Ain}', nameGenitive(names.a)).replace('{x}', x).replace('{Bin}', nameGenitive(names.b)).replace('{y}', y) : null;
+    return x && y ? S.bag[tur].replace('{Ain}', gen(names.a)).replace('{x}', x).replace('{Bin}', gen(names.b)).replace('{y}', y) : null;
   };
   const ornek = S.ornek[k]![bal];
   if (menu === 'genel') {

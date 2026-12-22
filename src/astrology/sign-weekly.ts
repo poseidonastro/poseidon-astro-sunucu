@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 
 import { bodyPosition, type Body } from '../ephemeris/swiss.ts';
+import { EN_PLANET, EN_SIGN, fillEn, houseEn } from '../i18n/en.ts';
+import { isEn, localized } from '../i18n/locale.ts';
 import { aspectValence, type Claim } from '../interpretation/consistency.ts';
 import type { DailyContent } from './daily-personal.ts';
 import { dailySky, localDayBounds, type SkyEvent } from './sky.ts';
@@ -34,8 +36,12 @@ const File = z.object({
   kapanis: z.string(),
 });
 export type SignContent = z.infer<typeof File>;
-export const loadSignContent = (): SignContent =>
-  File.parse(JSON.parse(readFileSync(new URL('../../content/astro/burclar.json', import.meta.url), 'utf8')));
+const readJson = (path: string): object => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')) as object;
+/** İngilizce sürüm: content/en/astro/burclar.json aynı şemayla doğrulanır; tablo okuma anındaki istek diline göre seçilir. */
+export const loadSignContent = (): SignContent => {
+  const tr = File.parse(readJson('../../content/astro/burclar.json'));
+  return localized(tr, File.parse({ ...tr, ...readJson('../../content/en/astro/burclar.json') }));
+};
 
 const NAME: Record<string, string> = {
   sun: 'Güneş', moon: 'Ay', mercury: 'Merkür', venus: 'Venüs', mars: 'Mars', jupiter: 'Jüpiter', saturn: 'Satürn', uranus: 'Uranüs', neptune: 'Neptün', pluto: 'Plüton',
@@ -44,10 +50,29 @@ export const SIGN_TR: Record<Sign, string> = {
   aries: 'Koç', taurus: 'Boğa', gemini: 'İkizler', cancer: 'Yengeç', leo: 'Aslan', virgo: 'Başak', libra: 'Terazi', scorpio: 'Akrep', sagittarius: 'Yay', capricorn: 'Oğlak', aquarius: 'Kova', pisces: 'Balık',
 };
 const ASPECT_TR: Record<string, string> = { conjunction: 'kavuşum', opposition: 'karşıt açı', square: 'kare açı', trine: 'üçgen açı', sextile: 'altmışlık açı' };
+/** İngilizce adlar: metinde artikelli ad ("an opposition"), başlıkta kısa biçim ("Mars opposite Venus", sözlük §1.14). */
+const ASPECT_EN: Record<string, string> = { conjunction: 'a conjunction', opposition: 'an opposition', square: 'a square', trine: 'a trine', sextile: 'a sextile' };
+const ASPECT_SHORT_EN: Record<string, string> = { conjunction: 'conjunct', opposition: 'opposite', square: 'square', trine: 'trine', sextile: 'sextile' };
+const PHASE_TR = { new: 'Yeni Ay', firstQuarter: 'İlk Dördün', full: 'Dolunay', lastQuarter: 'Son Dördün' } as const;
+const PHASE_EN = { new: 'New Moon', firstQuarter: 'First Quarter', full: 'Full Moon', lastQuarter: 'Last Quarter' } as const;
+const NAME_L = localized<Record<string, string>>(NAME, EN_PLANET);
+/** İstek dilinde burç adı (SIGN_TR başka modüllerde Türkçe ad olarak kullanıldığı için değişmez). */
+/** Hafta aralığı. EN'de aynı aydaysa "21–27 December"; Türkçe biçim değişmez. */
+const weekRange = (fmt: Intl.DateTimeFormat, a: Date, b: Date, en: boolean): string => {
+  if (en) {
+    const part = (d: Date, t: string) => fmt.formatToParts(d).find((p) => p.type === t)?.value;
+    if (part(a, 'month') === part(b, 'month')) return `${part(a, 'day')}–${part(b, 'day')} ${part(a, 'month')}`;
+  }
+  return `${fmt.format(a)} – ${fmt.format(b)}`;
+};
+
+export const signName = (s: Sign): string => (isEn() ? EN_SIGN[s] : SIGN_TR[s]);
 const KONUM_BODIES: readonly Body[] = ['sun', 'mercury', 'venus', 'mars'];
 
 /** Kalıp doldurur; cümle başları büyük harf olur (denetim #22: "{gun} günü", "{evtema} alanında" küçük harfle başlıyordu). Sıra sayısı noktası ("6. ev") cümle sonu sayılmaz. */
-const fill = (tpl: string, v: Record<string, string>) => capSentences(tpl.replace(/\{(\w+)\}/g, (_, k: string) => { if (v[k] === undefined) throw new Error(`Kalıpta eksik: ${k}`); return v[k]!; }));
+const fill = (tpl: string, v: Record<string, string>) => isEn()
+  ? fillEn(tpl, (k) => { if (v[k] === undefined) throw new Error(`Kalıpta eksik: ${k}`); return v[k]!; })
+  : capSentences(tpl.replace(/\{(\w+)\}/g, (_, k: string) => { if (v[k] === undefined) throw new Error(`Kalıpta eksik: ${k}`); return v[k]!; }));
 export const capSentences = (t: string) => t.replace(/(^|(?<!\d)[.!?]\s+)(\p{Ll})/gu, (_, pre: string, ch: string) => pre + ch.toLocaleUpperCase('tr-TR'));
 const cap = (s: string) => (s ? s[0]!.toLocaleUpperCase('tr-TR') + s.slice(1) : s);
 
@@ -100,8 +125,11 @@ function weekEvents(start: string, days: readonly string[], timeZone: string): r
 
 export function weeklySignReading(c: SignContent, daily: DailyContent, sign: Sign, date: string, timeZone: string) {
   const week = weekOf(date);
-  const dayFmt = new Intl.DateTimeFormat('tr-TR', { timeZone, day: 'numeric', month: 'long', weekday: 'long' });
-  const shortFmt = new Intl.DateTimeFormat('tr-TR', { timeZone, day: 'numeric', month: 'long' });
+  const en = isEn();
+  // İngilizce tarih: "Monday 21 December" (sözlük §1.9: gün ay yazıyla)
+  const dayFmt = new Intl.DateTimeFormat(en ? 'en-GB' : 'tr-TR', { timeZone, day: 'numeric', month: 'long', weekday: 'long' });
+  const shortFmt = new Intl.DateTimeFormat(en ? 'en-GB' : 'tr-TR', { timeZone, day: 'numeric', month: 'long' });
+  const evAd = (n: number) => (en ? houseEn(n) : `${n}. ev`);
   const gun = (iso: string) => dayFmt.format(new Date(iso));
   const signAt = (iso: string, body: Body) => zodiacOf(bodyPosition(new Date(iso), body).longitude).sign;
   const evtema = (h: number) => daily.evTema[String(h)]!;
@@ -118,7 +146,7 @@ export function weeklySignReading(c: SignContent, daily: DailyContent, sign: Sig
     const evSon = solarHouse(sEnd, sign);
     const geri = b !== 'sun' && p.retrograde;
     return {
-      baslik: `${NAME[b]} · ${ev}. ev (${SIGN_TR[s]})${evSon !== ev ? ` → ${evSon}. ev (${SIGN_TR[sEnd]})` : ''}`,
+      baslik: `${NAME_L[b]} · ${evAd(ev)} (${signName(s)})${evSon !== ev ? ` → ${evAd(evSon)} (${signName(sEnd)})` : ''}`,
       metin: fill(c.konum[b]!, { ev: String(ev), evtema: evtema(ev), geri: geri ? c.geriEk : '', gecis: evSon !== ev ? fill(c.gecisEk, { ev2: String(evSon) }) : '' }),
       kaynak: { tur: 'konum', gezegen: b, burc: s, ev, geri, at: startAt.toISOString(), ...(evSon !== ev ? { evSon } : {}) },
     };
@@ -135,18 +163,18 @@ export function weeklySignReading(c: SignContent, daily: DailyContent, sign: Sig
       case 'moonPhase': {
         const s = signAt(e.at, 'moon');
         const ev = solarHouse(s, sign);
-        olaylar.push({ baslik: `${cap(g)} · ${{ new: 'Yeni Ay', firstQuarter: 'İlk Dördün', full: 'Dolunay', lastQuarter: 'Son Dördün' }[e.phase]} · ${ev}. ev`, metin: fill(c.evre[e.phase]!, { gun: g, burcAdi: SIGN_TR[s], ev: String(ev), evtema: evtema(ev) }), kaynak: { tur: 'evre', at: e.at, gezegen: 'moon', burc: s, ev, evre: e.phase } });
+        olaylar.push({ baslik: `${cap(g)} · ${(en ? PHASE_EN : PHASE_TR)[e.phase]} · ${evAd(ev)}`, metin: fill(c.evre[e.phase]!, { gun: g, burcAdi: signName(s), ev: String(ev), evtema: evtema(ev) }), kaynak: { tur: 'evre', at: e.at, gezegen: 'moon', burc: s, ev, evre: e.phase } });
         break;
       }
       case 'ingress': {
         const ev = solarHouse(e.sign, sign);
-        olaylar.push({ baslik: `${cap(g)} · ${NAME[e.body]} ${SIGN_TR[e.sign]} burcunda · ${ev}. ev`, metin: fill(c.gecis, { gun: g, gezegen: NAME[e.body]!, burcAdi: SIGN_TR[e.sign], ev: String(ev), gtema: daily.gezegenTema[e.body]!, evtema: evtema(ev) }), kaynak: { tur: 'gecis', at: e.at, gezegen: e.body, burc: e.sign, ev, geri: e.retrograde } });
+        olaylar.push({ baslik: en ? `${g} · ${NAME_L[e.body]} enters ${EN_SIGN[e.sign]} · ${evAd(ev)}` : `${cap(g)} · ${NAME[e.body]} ${SIGN_TR[e.sign]} burcunda · ${ev}. ev`, metin: fill(c.gecis, { gun: g, gezegen: NAME_L[e.body]!, burcAdi: signName(e.sign), ev: String(ev), gtema: daily.gezegenTema[e.body]!, evtema: evtema(ev) }), kaynak: { tur: 'gecis', at: e.at, gezegen: e.body, burc: e.sign, ev, geri: e.retrograde } });
         break;
       }
       case 'station': {
         const s = signAt(e.at, e.body);
         const ev = solarHouse(s, sign);
-        olaylar.push({ baslik: `${cap(g)} · ${NAME[e.body]} ${e.direction === 'retrograde' ? 'geri' : 'düz'} harekete geçiyor · ${ev}. ev`, metin: fill(c.duruk[e.direction]!, { gun: g, gezegen: NAME[e.body]!, burcAdi: SIGN_TR[s], ev: String(ev), gtema: daily.gezegenTema[e.body]!, evtema: evtema(ev) }), kaynak: { tur: 'duruk', at: e.at, gezegen: e.body, burc: s, ev, yon: e.direction } });
+        olaylar.push({ baslik: en ? `${g} · ${NAME_L[e.body]} turns ${e.direction === 'retrograde' ? 'retrograde' : 'direct'} · ${evAd(ev)}` : `${cap(g)} · ${NAME[e.body]} ${e.direction === 'retrograde' ? 'geri' : 'düz'} harekete geçiyor · ${ev}. ev`, metin: fill(c.duruk[e.direction]!, { gun: g, gezegen: NAME_L[e.body]!, burcAdi: signName(s), ev: String(ev), gtema: daily.gezegenTema[e.body]!, evtema: evtema(ev) }), kaynak: { tur: 'duruk', at: e.at, gezegen: e.body, burc: s, ev, yon: e.direction } });
         break;
       }
       case 'aspect': {
@@ -155,8 +183,8 @@ export function weeklySignReading(c: SignContent, daily: DailyContent, sign: Sig
         const evA = solarHouse(sa, sign);
         const evB = solarHouse(sb, sign);
         const v = aspectValence(e.type);
-        const metin = fill(c.aci[v]!, { gun: g, a: NAME[e.a]!, b: NAME[e.b]!, evA: String(evA), evB: String(evB), aciAdi: ASPECT_TR[e.type]!, atema: daily.gezegenTema[e.a]!, btema: daily.gezegenTema[e.b]!, evtemaA: evtema(evA), evtemaB: evtema(evB) });
-        olaylar.push({ baslik: `${cap(g)} · ${NAME[e.a]} ${ASPECT_TR[e.type]} ${NAME[e.b]}`, metin, kaynak: { tur: 'aci', at: e.at, gezegen: e.a, b: e.b, aci: e.type, burc: sa, ev: evA, evB } });
+        const metin = fill(c.aci[v]!, { gun: g, a: NAME_L[e.a]!, b: NAME_L[e.b]!, evA: String(evA), evB: String(evB), aciAdi: (en ? ASPECT_EN : ASPECT_TR)[e.type]!, atema: daily.gezegenTema[e.a]!, btema: daily.gezegenTema[e.b]!, evtemaA: evtema(evA), evtemaB: evtema(evB) });
+        olaylar.push({ baslik: `${cap(g)} · ${NAME_L[e.a]} ${(en ? ASPECT_SHORT_EN : ASPECT_TR)[e.type]} ${NAME_L[e.b]}`, metin, kaynak: { tur: 'aci', at: e.at, gezegen: e.a, b: e.b, aci: e.type, burc: sa, ev: evA, evB } });
         iddialar.push({ modul: 'burclar', kapsam: 'genel', aralik, olay: { a: e.a, b: e.b, aci: e.type }, nitelik: v, metin });
         break;
       }
@@ -166,14 +194,14 @@ export function weeklySignReading(c: SignContent, daily: DailyContent, sign: Sig
 
   return {
     burc: sign,
-    burcAdi: SIGN_TR[sign],
+    burcAdi: signName(sign),
     hafta: { baslangic: week.start, bitis: week.end },
     saatDilimi: timeZone,
     yontem: c.yontem,
-    giris: fill(c.giris, { aralik: `${shortFmt.format(new Date(aralik[0]))} – ${shortFmt.format(new Date(Date.parse(aralik[1]) - 1))}`, burc: SIGN_TR[sign] }),
+    giris: fill(c.giris, { aralik: weekRange(shortFmt, new Date(aralik[0]), new Date(Date.parse(aralik[1]) - 1), en), burc: signName(sign) }),
     konumlar,
     olaylar,
-    bos: olaylar.length ? null : fill(c.bos, { burc: SIGN_TR[sign] }),
+    bos: olaylar.length ? null : fill(c.bos, { burc: signName(sign) }),
     kapanis: c.kapanis,
     iddialar,
   };

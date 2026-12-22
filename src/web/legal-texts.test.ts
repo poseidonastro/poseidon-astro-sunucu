@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { loadConfig } from '../config.ts';
 import { DEV_LEGAL_CONTACT, legalContactFromConfig } from '../privacy/legal-contact.ts';
-import { PRE_CONTRACT_PREVIOUS, preContractSections } from '../privacy/pre-contract.ts';
+import { PRE_CONTRACT_PREVIOUS, PRE_CONTRACT_V6, preContractSections } from '../privacy/pre-contract.ts';
 import { sectionsHtml } from './legal-blocks.ts';
 import { preContractHtml } from './pre-contract-page.ts';
 import {
@@ -59,6 +59,33 @@ function replaceLastCell(html: string, firstCell: string, to: string): string {
   return html.replace(row, row.replace(/<td>(?:(?!<td>)[\s\S])*<\/td><\/tr>$/, `<td>${to}</td></tr>`));
 }
 
+function approvedV6(): string {
+  const html = readFileSync(new URL('on-bilgilendirme-onay-taslagi-6-2026-12-15.html', APPROVED), 'utf8');
+  let body = html.slice(html.indexOf('<h2>1. '), html.indexOf('</div></body>')).replace(/<del>[\s\S]*?<\/del>/g, '');
+  for (const v of [CONTACT.address, CONTACT.phone]) body = replaceOnce(body, '[yayımlanan formda yer alır]', v);
+  return body;
+}
+
+/** Avukat cevabı (22.12.2026) m.1–3: görünen metinde onaylı taslak-6'dan yalnız bu dört parça değişti. */
+const LAWYER_2212: ReadonlyArray<readonly [string, string]> = [
+  [
+    '5.2 Otomatik yenilemeyi kapatma (mağazadan iptal). Mağazanın abonelik ayarlarından yapılır; uygulamadaki "Aboneliğimi yönet" düğmesi bu sayfayı açar. Bu durumda bir sonraki dönem için ücret alınmaz. Ödediğiniz dönemin sonuna kadar Premium açık kalır ve dönem bitince sona erer. Bu yolda, içinde bulunduğunuz dönem için ödediğiniz ücret iade edilmez ve sonraki bir döneme aktarılmaz.',
+    '5.2 Otomatik yenilemenin kapatılması. Aboneliğinizin otomatik yenilenmesini, satın alma işlemini gerçekleştirdiğiniz App Store veya Google Play abonelik ayarlarından kapatabilirsiniz. Uygulamadaki “Aboneliğimi Yönet” düğmesi sizi ilgili mağazanın abonelik yönetimi sayfasına yönlendirir. Otomatik yenilemenin kapatılması hâlinde, kural olarak mevcut ücretli abonelik döneminin sonuna kadar Premium erişiminiz devam eder ve sonraki dönem için ücret tahsil edilmez. Otomatik yenilemenin kapatılması tek başına mevcut abonelik dönemine ilişkin otomatik bir iade hakkı doğurmaz. Ancak yürürlükteki mevzuattan ve ilgili uygulama mağazasının iade koşullarından doğan cayma, fesih, iade ve diğer tüketici haklarınız saklıdır. İadesi gereken tutarlar, yürürlükteki mevzuatta öngörülen süreler içerisinde iade edilir.',
+  ],
+  [
+    'İstisna: Elektronik ortamda anında ifa edilen hizmetlerde ve cayma süresi dolmadan tüketicinin onayıyla ifasına başlanan hizmetlerde cayma hakkı kullanılamayabilir. Bu istisna ancak satın almadan önce 9. maddedeki üçüncü onayı ayrıca verdiyseniz ve Premium hemen açıldıysa uygulanır. Ücretsiz deneme tek başına cayma hakkını ortadan kaldırmaz.',
+    'Elektronik ortamda anında ifa edilen hizmetler ile tüketicinin açık onayı üzerine yasal cayma süresi dolmadan ifasına başlanan hizmetlerde, yürürlükteki mevzuatta öngörülen koşulların gerçekleşmesi hâlinde cayma hakkı sınırlanabilir veya sona erebilir. Premium aboneliğine erişimin başlaması, tek başına cayma hakkının sona erdiği anlamına gelmez. Cayma hakkına ilişkin istisnalar, hizmetin niteliği ve uygulanabilir mevzuat hükümleri dikkate alınarak değerlendirilir. Ücretsiz deneme süresinin başlatılması tek başına cayma hakkını ortadan kaldırmaz. Tüketicinin emredici mevzuattan doğan hakları saklıdır.',
+  ],
+  [
+    'App Store: https://reportaproblem.apple.com/ — iadeyi Apple değerlendirir ve yapar. Google Play: https://support.google.com/googleplay/workflow/9813244 — iade talebi Google Play üzerinden yapılır. Mağazada çözülemeyen yasal iade (ör. fesih sonrası kullanılmayan dönemin bedeli): uygulamadaki Abonelik Yönetimi ekranının "Yasal Başvuru ve Destek" bölümü veya destek@poseidonastro.com. İadesi gereken bedel en geç 15 gün içinde iade edilir. İade yapıldığında iade edilen döneme ait Premium erişimi sona erer.',
+    'Poseidon Astro Premium aboneliklerine ilişkin ödeme işlemleri, aboneliğin satın alındığı Apple App Store veya Google Play üzerinden gerçekleştirilir. Standart iade taleplerinizi aşağıdaki resmî mağaza kanalları üzerinden iletebilirsiniz: App Store: https://reportaproblem.apple.com/ Google Play: https://support.google.com/googleplay/workflow/9813244 Yasal cayma, fesih, kullanılmayan abonelik süresine ilişkin iade, ayıplı hizmet ve diğer tüketici haklarınız kapsamındaki taleplerinizi ayrıca destek@poseidonastro.com adresine veya uygulamadaki Abonelik Yönetimi ekranının “Yasal Başvuru ve Destek” bölümüne iletebilirsiniz. Bu başvuruların yapılabilmesi için ilgili uygulama mağazasına önceden başvurulmuş veya mağaza tarafından iade talebinin reddedilmiş olması gerekmez. İadesi gereken tutarlar, ilgili mağazanın ödeme ve iade altyapısı dikkate alınarak yürürlükteki mevzuatta öngörülen süreler içerisinde iade edilir. Türk hukukunun uygulanması hâlinde, ilgili iade türü için öngörülen yasal süreler esas alınır. İade edilen döneme ilişkin Premium erişimi, iadenin kapsamına ve yürürlükteki mevzuata uygun olarak sona erdirilir. Tüketicinin emredici mevzuattan doğan hakları saklıdır.',
+  ],
+  [
+    '"Premium\'un satın alma onayıyla hemen başlamasını istiyorum. Hizmetin 14 günlük cayma süresi dolmadan ifasına başlandığı için cayma hakkımın sona erebileceği konusunda bilgilendirildim."',
+    '"Premium erişiminin satın alma onayıyla birlikte derhâl başlatılmasını açıkça talep ediyorum. Yasal cayma süresinin uygulanabilir olduğu durumlarda, hizmete erişimin başlaması tek başına cayma hakkımdan vazgeçtiğim anlamına gelmez. Cayma hakkının sona ermesi veya sunulan hizmetle orantılı bir bedelin tahsil edilmesi, ancak yürürlükteki mevzuatta öngörülen koşulların gerçekleşmesi hâlinde mümkündür."',
+  ],
+];
+
 describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
   it('gizlilik politikası taslak-7 (taslak-6 + Arkadaşlarım; taslak-5 + Beni hatırla oturum satırı; taslak-4 + destek formu): taslak-3 onaylı metin + avukatın son hâldeki farkları + kullanıcı onaylı iki kullanım kaydı satırı; adres ortamdan', () => {
     const approved = approvedPublic('gizlilik-politikasi-onay-taslagi-2026-12-01.html');
@@ -84,19 +111,29 @@ describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
     body = replaceOnce(body, /(<tr><td>Kullanım kayıtları<\/td><td>12 ay;[\s\S]*?<\/tr>)/, `$1<tr><td>${ARK_SAKLAMA_VERI}</td><td>${ARK_SAKLAMA_SURE}</td></tr>`);
     body = replaceOnce(body, 'Bir yakınınız için profil oluştururken 4. madde uygulanır.', `Bir yakınınız için profil oluştururken 4. madde uygulanır. ${ARK_YAS}`);
 
+    // taslak-8 (22.12.2026, avukat cevabı m.4.2–4.3): "kalıcı olarak silinir" ifadeleri avukatın metniyle değişti (ARK_ORNEK ve
+    // ARK_AKTARILAN m.7–8 değişiklikleri yukarıdaki sabitlerden gelir).
+    body = replaceOnce(body, 'Reddederse bilgiler hemen kalıcı olarak silinir;', 'Reddederse bilgiler hemen silinir;');
+    body = replaceOnce(body, 'Profili sildiğinizde bilgiler kalıcı olarak silinir (yedeklerdeki kopyalar 7. maddedeki süre sonunda).', "Profil silindiğinde doğum bilgileri aktif sistemlerden kaldırılır. Yedekleme ve yasal saklama süreçleri Gizlilik Politikası'nda belirtilen esaslara göre yürütülür.");
+    body = replaceOnce(body, 'hesabı silince hepsi kalıcı olarak silinir.', "hesabı silince hepsi silinir. Silme işlemi gerçekleştirildiğinde ilgili bilgiler aktif sistemlerden kaldırılır. Yedekleme sistemlerinde bulunabilecek kopyalar, Gizlilik Politikası'nda belirtilen saklama ve imha süreleri içerisinde silinir.");
+
     const served = servedPublic(privacyPolicyHtml(CONTACT));
     assert.equal(visibleText(served.h1), visibleText(approved.h1));
     assert.equal(visibleText(served.body), visibleText(body));
     assert.match(served.body, /yönetici erişimi ek doğrulama ve IP kısıtıyla sınırlıdır\./);
     assert.doesNotMatch(privacyPolicyHtml(CONTACT), /\{\{|class="q"|class="note"|Avukat|KARAR|Önerilen sürüm/);
+    assert.doesNotMatch(privacyPolicyHtml(CONTACT), /kalıcı olarak|maskeli/);
   });
 
-  it('ön bilgilendirme formu on-bilgi-taslak-6 (15.12.2026 avukat onayı): sayfa, onaylanan belgeyle aynı', () => {
-    const html = readFileSync(new URL('on-bilgilendirme-onay-taslagi-6-2026-12-15.html', APPROVED), 'utf8');
-    let body = html.slice(html.indexOf('<h2>1. '), html.indexOf('</div></body>')).replace(/<del>[\s\S]*?<\/del>/g, '');
-    for (const v of [CONTACT.address, CONTACT.phone]) body = replaceOnce(body, '[yayımlanan formda yer alır]', v);
-    assert.equal(visibleText(servedPublic(preContractHtml(CONTACT)).body), visibleText(body));
-    assert.doesNotMatch(preContractHtml(CONTACT), /yayımlanan formda|onayınız/);
+  it('ön bilgilendirme formu on-bilgi-taslak-6 (15.12.2026 avukat onayı): eski sürümle onay verenler için metin, onaylanan belgeyle aynı', () => {
+    assert.equal(visibleText(sectionsHtml(preContractSections(CONTACT, PRE_CONTRACT_V6))), visibleText(approvedV6()));
+  });
+
+  it('ön bilgilendirme formu on-bilgi-taslak-7 (22.12.2026): sayfa = onaylı taslak-6 + avukat cevabı m.1–3 (Türkçe metinler aynen)', () => {
+    let expected = visibleText(approvedV6());
+    for (const [from, to] of LAWYER_2212) expected = replaceOnce(expected, from, to);
+    assert.equal(visibleText(servedPublic(preContractHtml(CONTACT)).body), expected);
+    assert.doesNotMatch(preContractHtml(CONTACT), /yayımlanan formda|onayınız|Mağazada çözülemeyen|hiçbir koşulda iade edilmez/);
   });
 
   it('önceki ön bilgilendirme formu on-bilgi-taslak-4 (taslak-3 + başvuru bölümünün yeni adı): 1–9. maddeler; açık adres ve telefon ortamdan', () => {

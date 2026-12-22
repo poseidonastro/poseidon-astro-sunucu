@@ -21,7 +21,9 @@ const PROFILE = (label: string, birthDate: string, birthTime: string, place: str
 });
 const A_PROFILE = PROFILE('Deneme A', '03.04.1985', '06:15', 'Ankara, Türkiye', 39.92077, 32.85411);
 const B_PROFILE = PROFILE('Deneme B Etiketi', '21.09.1992', '18:40', 'İzmir, Türkiye', 38.41885, 27.12872);
-const CONSENT = { riza: true, rizaSurumu: FRIEND_CONSENT_VERSION };
+const CONSENT = { riza: true, dogrulamaRiza: true, rizaSurumu: FRIEND_CONSENT_VERSION };
+// K6: kabulde kod önizlemesinden sonraki son onay zorunlu.
+const ACCEPT = { ...CONSENT, onay: true };
 
 /** Yanıtta konum bildiren sayısal alanlar (yol listesi). */
 const POSITION_KEYS = new Set(['longitude', 'latitude', 'degreeInSign', 'derece', 'declination', 'speed', 'aciFarki', 'onem', 'asc', 'dsc', 'mc', 'ic', 'bas', 'son', 'cusps', 'utc']);
@@ -90,7 +92,7 @@ describe('Arkadaşlarım: davet, kabul, yetki', () => {
     await selfProfile(alice, A_PROFILE);
     await selfProfile(bob, B_PROFILE);
     const kod = await invite(alice);
-    const r = await req('POST', '/v1/arkadaslar/kabul', bob, { kod, ...CONSENT, takmaAd: 'Okul' });
+    const r = await req('POST', '/v1/arkadaslar/kabul', bob, { kod, ...ACCEPT, takmaAd: 'Okul' });
     assert.equal(r.statusCode, 201, r.body);
     return r.json().id;
   }
@@ -142,7 +144,7 @@ describe('Arkadaşlarım: davet, kabul, yetki', () => {
   it('kendi davet kodu kabul edilemez', async () => {
     await selfProfile(alice, A_PROFILE);
     const kod = await invite(alice);
-    const r = await req('POST', '/v1/arkadaslar/kabul', alice, { kod, ...CONSENT });
+    const r = await req('POST', '/v1/arkadaslar/kabul', alice, { kod, ...ACCEPT });
     assert.equal(r.statusCode, 422);
     assert.equal(r.json().error, 'INVITE_SELF');
   });
@@ -152,20 +154,20 @@ describe('Arkadaşlarım: davet, kabul, yetki', () => {
     await selfProfile(bob, B_PROFILE);
     await selfProfile(carol, PROFILE('Deneme C', '11.11.1988', '09:00', 'Bursa, Türkiye', 40.19559, 29.06013));
     const kod = await invite(alice);
-    assert.equal((await req('POST', '/v1/arkadaslar/kabul', bob, { kod, ...CONSENT })).statusCode, 201);
-    const again = await req('POST', '/v1/arkadaslar/kabul', carol, { kod, ...CONSENT });
+    assert.equal((await req('POST', '/v1/arkadaslar/kabul', bob, { kod, ...ACCEPT })).statusCode, 201);
+    const again = await req('POST', '/v1/arkadaslar/kabul', carol, { kod, ...ACCEPT });
     assert.equal(again.statusCode, 404);
     assert.equal(again.json().error, 'INVITE_INVALID');
-    assert.equal((await req('POST', '/v1/arkadaslar/kabul', carol, { kod: 'ZZZZ-ZZZZ', ...CONSENT })).statusCode, 404);
+    assert.equal((await req('POST', '/v1/arkadaslar/kabul', carol, { kod: 'ZZZZ-ZZZZ', ...ACCEPT })).statusCode, 404);
     const kod2 = await invite(alice);
     now = new Date(START.getTime() + 48 * 3600_000 + 1000);
     // Oturum süresi 30 gün; 48 saat sonra hâlâ geçerli
-    const late = await req('POST', '/v1/arkadaslar/kabul', carol, { kod: kod2, ...CONSENT });
+    const late = await req('POST', '/v1/arkadaslar/kabul', carol, { kod: kod2, ...ACCEPT });
     assert.equal(late.statusCode, 404, 'süresi dolan kod');
     // Zaten arkadaş olunan kişinin yeni kodu 409
     now = START;
     const kod3 = await invite(alice);
-    assert.equal((await req('POST', '/v1/arkadaslar/kabul', bob, { kod: kod3, ...CONSENT })).json().error, 'ALREADY_FRIENDS');
+    assert.equal((await req('POST', '/v1/arkadaslar/kabul', bob, { kod: kod3, ...ACCEPT })).json().error, 'ALREADY_FRIENDS');
   });
 
   it('aynı anda en fazla 3 açık davet; iptal edilen davet sayılmaz ve kodu çalışmaz', async () => {
@@ -181,7 +183,7 @@ describe('Arkadaşlarım: davet, kabul, yetki', () => {
     assert.equal(JSON.stringify(list).includes(codes[0]!), false, 'kodun kendisi listede dönmez (saklanmaz)');
     assert.equal((await req('DELETE', `/v1/arkadaslar/davet/${list.davetler[0].id}`, bob)).statusCode, 404, 'başkasının davetini iptal edemez');
     assert.equal((await req('DELETE', `/v1/arkadaslar/davet/${list.davetler[0].id}`, alice)).statusCode, 204);
-    assert.equal((await req('POST', '/v1/arkadaslar/kabul', bob, { kod: codes[0], ...CONSENT })).statusCode, 404, 'iptal edilen kod');
+    assert.equal((await req('POST', '/v1/arkadaslar/kabul', bob, { kod: codes[0], ...ACCEPT })).statusCode, 404, 'iptal edilen kod');
     await invite(alice);
   });
 
@@ -196,7 +198,7 @@ describe('Arkadaşlarım: davet, kabul, yetki', () => {
     assert.equal(r.statusCode, 403);
     assert.equal(r.json().error, 'UNDERAGE');
     const kod = await invite(alice);
-    assert.equal((await req('POST', '/v1/arkadaslar/kabul', carol, { kod, ...CONSENT })).json().error, 'UNDERAGE');
+    assert.equal((await req('POST', '/v1/arkadaslar/kabul', carol, { kod, ...ACCEPT })).json().error, 'UNDERAGE');
   });
 
   it('arkadaş Büyük Üçlü görür; doğum tarihi/saati/yeri, profil adı ve koordinat dönmez; arkadaş olmayan 404 alır', async () => {
@@ -343,7 +345,7 @@ describe('Arkadaşlarım: davet, kabul, yetki', () => {
     // Yakına çevirme
     await selfProfile(bob, B_PROFILE);
     const kod = await invite(alice);
-    const fid2 = (await req('POST', '/v1/arkadaslar/kabul', bob, { kod, ...CONSENT })).json().id;
+    const fid2 = (await req('POST', '/v1/arkadaslar/kabul', bob, { kod, ...ACCEPT })).json().id;
     const aliceProfile = (await req('GET', '/v1/profiles', alice)).json().profiles[0].id;
     const toOther = await req('PUT', `/v1/profiles/${aliceProfile}`, alice, { ...A_PROFILE, subject: 'other', declarationVersion: 'v1' });
     assert.equal(toOther.statusCode, 200, toOther.body);

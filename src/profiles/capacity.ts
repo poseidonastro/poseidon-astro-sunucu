@@ -2,7 +2,8 @@ import type { FastifyReply } from 'fastify';
 
 import { isPremium } from '../billing/entitlements.ts';
 import type { Db } from '../db/types.ts';
-import { CONSENT_PENDING_MESSAGE } from './consent.ts';
+import { CONSENT_PENDING_MESSAGE, CONSENT_PENDING_MESSAGE_EN } from './consent.ts';
+import { L } from '../i18n/locale.ts';
 
 /**
  * Profil kapasitesi (profil yönetimi ve üyelik limitleri talimatı, 29.11.2026; K104).
@@ -55,14 +56,14 @@ export async function ensureActiveProfile(db: Db, userId: string, internalId: st
   // K121: yakın profili, profil sahibi açık rıza verene kadar hiçbir hesapta kullanılmaz (avukat görüşü 01.12.2026 m.3)
   const c = await db.query<{ consent_status: string }>('select consent_status from birth_profiles where id = $1', [internalId]);
   if (c.rows[0]?.consent_status === 'bekliyor') {
-    void reply.status(403).send({ error: 'PROFILE_CONSENT_PENDING', message: CONSENT_PENDING_MESSAGE });
+    void reply.status(403).send({ error: 'PROFILE_CONSENT_PENDING', message: L(CONSENT_PENDING_MESSAGE, CONSENT_PENDING_MESSAGE_EN) });
     return false;
   }
   const { active } = await loadCapacity(db, userId, now, limits);
   if (active.has(internalId)) return true;
   void reply.status(403).send({
     error: 'PROFILE_INACTIVE',
-    message: `Bu profil ücretsiz üyelikteki ${limits.free} aktif profilin dışında kaldığı için pasif. Profil sayfasından aktif profillerinizi değiştirebilir ya da Premium ile ${limits.premium} profile kadar kullanabilirsiniz.`,
+    message: L(`Bu profil ücretsiz üyelikteki ${limits.free} aktif profilin dışında kaldığı için pasif. Profil sayfasından aktif profillerinizi değiştirebilir ya da Premium ile ${limits.premium} profile kadar kullanabilirsiniz.`, `This profile is inactive because it is outside the ${limits.free} active profiles of the free membership. You can change your active profiles on the Profile page, or use up to ${limits.premium} profiles with Premium.`),
   });
   return false;
 }

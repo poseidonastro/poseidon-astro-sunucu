@@ -20,7 +20,7 @@ export const SUBSCRIPTION_TEXTS = {
   yasal:
     'Cayma, yasal fesih, kullanılmayan abonelik süresine ilişkin iade, ayıplı hizmet ve diğer tüketici haklarınız kapsamındaki başvurularınızı destek ekibimize iletebilirsiniz. Mağaza üzerinden yapılan iade başvuruları, yürürlükteki mevzuattan doğan tüketici haklarınızı ortadan kaldırmaz.',
   belgeKoprusu:
-    'Ön Bilgilendirme Formu 5.3 ve 7. maddelerde anılan fesih ve iade başvuruları bu bölümden yapılır. Başvurunuz için mağazanın iade talebini reddetmiş olması gerekmez.',
+    'Ön Bilgilendirme Formu 5.3 ve 7. maddelerde anılan fesih ve iade başvuruları bu bölümden yapılır. Bu başvuruların yapılabilmesi için ilgili uygulama mağazasına önceden başvurulmuş veya mağaza tarafından iade talebinin reddedilmiş olması gerekmez.',
 } as const;
 export const APPLE_REFUND_URL = 'https://reportaproblem.apple.com/';
 export const GOOGLE_REFUND_URL = 'https://support.google.com/googleplay/workflow/9813244';
@@ -71,7 +71,7 @@ export const FAQ_GROUPS: readonly FaqGroup[] = [
         'Bir yakınınızın doğum tarihi, saati ya da yeri değişirse o kişiden yeniden onay istenir; yalnız adın değişmesi onay gerektirmez.',
       ] },
       { id: 'kisi-sil', q: 'Kayıtlı kişilerimi nasıl silebilirim?', keys: 'profil sil kaldır', a: [
-        'Profil bölümünde kişiyi açın, **Profili sil** ve ardından **Kalıcı olarak sil** adımlarını seçin. Silinen profil geri getirilemez ve profil sınırınızdan düşer.',
+        "Profil bölümünde kişiyi açın, **Profili sil** ve ardından **Evet, profili sil** adımlarını seçin. Silinen profil geri getirilemez ve profil sınırınızdan düşer. Profil silindiğinde doğum bilgileri aktif sistemlerden kaldırılır. Yedekleme ve yasal saklama süreçleri Gizlilik Politikası'nda belirtilen esaslara göre yürütülür.",
       ] },
       { id: 'yakin-onay', q: 'Yakınım için eklediğim profil neden "onay bekliyor"?', keys: 'açık rıza onay bağlantısı yakın', a: [
         // profiles/consent.ts:8-20, Gizlilik §4

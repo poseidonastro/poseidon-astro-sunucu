@@ -13,23 +13,27 @@
  * - Gün sınırı: kitaptaki "gün doğumundan önce doğanlar" notu çeviride tutarsız; resmi doğum tarihi kullanılır.
  */
 
+import { L, localized } from '../i18n/locale.ts';
+
 export const VEDIC_METHOD = 'vedik-johari-1';
 
 export const dr = (n: number): number => {
-  if (!Number.isInteger(n) || n < 1) throw new RangeError('İndirgenecek sayı pozitif tam sayı olmalı.');
+  if (!Number.isInteger(n) || n < 1) throw new RangeError(L('İndirgenecek sayı pozitif tam sayı olmalı.', 'The number to reduce has to be a positive integer.'));
   return 1 + ((n - 1) % 9);
 };
 const digitSum = (n: number) => String(n).split('').reduce((a, c) => a + Number(c), 0);
 
 /** Sayı ↔ gezegen (Vedik): 4 Rahu, 7 Ketu. */
-export const VEDIC_PLANET = { 1: 'Güneş', 2: 'Ay', 3: 'Jüpiter', 4: 'Rahu', 5: 'Merkür', 6: 'Venüs', 7: 'Ketu', 8: 'Satürn', 9: 'Mars' } as const;
+const VEDIC_PLANET_TR = { 1: 'Güneş', 2: 'Ay', 3: 'Jüpiter', 4: 'Rahu', 5: 'Merkür', 6: 'Venüs', 7: 'Ketu', 8: 'Satürn', 9: 'Mars' } as const;
+export const VEDIC_PLANET: Readonly<Record<keyof typeof VEDIC_PLANET_TR, string>> = localized<Record<keyof typeof VEDIC_PLANET_TR, string>>(VEDIC_PLANET_TR,
+  { 1: 'Sun', 2: 'Moon', 3: 'Jupiter', 4: 'Rahu', 5: 'Mercury', 6: 'Venus', 7: 'Ketu', 8: 'Saturn', 9: 'Mars' });
 /** Haftanın günlerinin gezegen sayısı (getUTCDay sırası: Pazar = 0). */
 export const WEEKDAY_NUMBER = [1, 2, 9, 5, 3, 6, 8] as const;
 
 type CivilDate = { readonly day: number; readonly month: number; readonly year: number };
 const check = (d: CivilDate) => {
   if (!Number.isInteger(d.day) || d.day < 1 || d.day > 31 || !Number.isInteger(d.month) || d.month < 1 || d.month > 12 || !Number.isInteger(d.year) || d.year < 1000 || d.year > 9999) {
-    throw new RangeError('Geçersiz tarih.');
+    throw new RangeError(L('Geçersiz tarih.', 'Invalid date.'));
   }
 };
 
@@ -60,7 +64,7 @@ export type VedicYear = {
   readonly sayi: number;
   readonly gezegen: string;
 };
-const DAY_TR = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'] as const;
+const DAY_TR: readonly string[] = localized(['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'], ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']);
 const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 const birthdayIn = (b: CivilDate, y: number) => (b.month === 2 && b.day === 29 && !isLeap(y) ? { y, m: 2, d: 28 } : { y, m: b.month, d: b.day });
 const iso = (x: { y: number; m: number; d: number }) => `${x.y}-${String(x.m).padStart(2, '0')}-${String(x.d).padStart(2, '0')}`;
@@ -68,7 +72,7 @@ const iso = (x: { y: number; m: number; d: number }) => `${x.y}-${String(x.m).pa
 /** Yıl sayısı: `year` yılındaki doğum gününden başlayan bir yıl. */
 export function vedicYear(birth: CivilDate, year: number): VedicYear {
   check(birth);
-  if (!Number.isInteger(year) || year < birth.year || year > 9999) throw new RangeError('Geçersiz yıl.');
+  if (!Number.isInteger(year) || year < birth.year || year > 9999) throw new RangeError(L('Geçersiz yıl.', 'Invalid year.'));
   const bd = birthdayIn(birth, year);
   const weekday = new Date(Date.UTC(bd.y, bd.m - 1, bd.d)).getUTCDay();
   const gunSayisi = WEEKDAY_NUMBER[weekday]!;

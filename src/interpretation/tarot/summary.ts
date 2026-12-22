@@ -1,10 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { parseEn, readContent } from '../content/overlay.ts';
 
 import { z } from 'zod';
 
+import { isEn, L, localized } from '../../i18n/locale.ts';
 import { summaryWriter, wordCount, type GenelOzet } from '../astro/genel-ozet.ts';
 import type { Area, Card } from '../content/tarot.ts';
-import { ELEMENT_AD, RUTBE_AD, SAYI_AD, SUIT_ELEMENT, type Analysis } from './analysis.ts';
+import { ELEMENT_AD, ELEMENT_AD_EN, RUTBE_AD, RUTBE_AD_EN_PL, SAYI_AD, SAYI_AD_EN_PL, SUIT_ELEMENT, type Analysis } from './analysis.ts';
+import { listEnT, numWordEn, polishEn, up1En } from './en-text.ts';
 import { ETIKET_KONU, ETIKET_SORU } from './sections.ts';
 
 /**
@@ -22,8 +24,10 @@ const SummaryFile = z.object({ aciklama: z.string(), kaliplar: z.record(z.string
 export type TarotSummaryTemplates = Readonly<Record<string, readonly string[]>>;
 
 /** Tarot ve rune ortak kalıpları (content/tarot/genel-ozet.json). */
-export const loadTarotSummaryTemplates = (file = new URL('../../../content/tarot/genel-ozet.json', import.meta.url)): TarotSummaryTemplates =>
-  SummaryFile.parse(JSON.parse(readFileSync(file, 'utf8'))).kaliplar;
+export const loadTarotSummaryTemplates = (file = new URL('../../../content/tarot/genel-ozet.json', import.meta.url), en = false): TarotSummaryTemplates => {
+  const c = readContent(file, en);
+  return parseEn(file, en, () => SummaryFile.parse(c.json)).kaliplar;
+};
 
 /** §17: kart sayısına göre Genel Özet hedefleri (kelime ve paragraf). */
 export function summaryTarget(n: number): { min: number; max: number; pMin: number; pMax: number } {
@@ -35,20 +39,32 @@ export function summaryTarget(n: number): { min: number; max: number; pMin: numb
   return { min: 350, max: 450, pMin: 5, pMax: 6 };
 }
 
-const ALAN_SORU: Record<Area, string> = {
+const ALAN_SORU: Record<Area, string> = localized<Record<Area, string>>({
   genel: 'Sorunuz', ask: 'Aşk sorunuz', 'ayrilik-barisma': 'Ayrılık ve barışma sorunuz', 'evlilik-aile': 'Evlilik ve aile sorunuz',
   kariyer: 'Kariyer sorunuz', para: 'Para sorunuz', 'kisisel-gelisim': 'Kişisel gelişim sorunuz',
-};
-const ALAN_KONU: Record<Area, readonly [string, string]> = {
+}, {
+  genel: 'Your question', ask: 'Your question about love', 'ayrilik-barisma': 'Your question about separation and reconciliation', 'evlilik-aile': 'Your question about marriage and family',
+  kariyer: 'Your career question', para: 'Your question about money', 'kisisel-gelisim': 'Your question about personal growth',
+});
+const ALAN_KONU: Record<Area, readonly [string, string]> = localized<Record<Area, readonly [string, string]>>({
   genel: ['bu konuda', 'Bu konuda'], ask: ['aşk hayatınızda', 'Aşk hayatınızda'], 'ayrilik-barisma': ['ayrılık ve barışma konusunda', 'Ayrılık ve barışma konusunda'],
   'evlilik-aile': ['evlilik ve aile konusunda', 'Evlilik ve aile konusunda'], kariyer: ['kariyerinizde', 'Kariyerinizde'],
   para: ['maddi konularda', 'Maddi konularda'], 'kisisel-gelisim': ['kişisel gelişiminizde', 'Kişisel gelişiminizde'],
-};
+}, {
+  genel: ['in this matter', 'In this matter'], ask: ['in your love life', 'In your love life'], 'ayrilik-barisma': ['when it comes to separation and reconciliation', 'When it comes to separation and reconciliation'],
+  'evlilik-aile': ['in marriage and family matters', 'In marriage and family matters'], kariyer: ['in your career', 'In your career'],
+  para: ['in money matters', 'In money matters'], 'kisisel-gelisim': ['in your personal growth', 'In your personal growth'],
+});
 const YAZI = ['sıfır', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on', 'on bir', 'on iki'];
 /** Destekleyici potansiyel olarak anılabilecek (yapıcı) temalar: destek cümlesi yalnız bu temalı düz kartları anar. */
 const SUPPORT = new Set(['baslangic', 'inisiyatif', 'irade', 'sezgi', 'netlik', 'bereket', 'yaraticilik', 'sefkat', 'duzen', 'ogrenme', 'birlik', 'secim', 'karar',
   'ilerleme', 'ic-guc', 'dis-dunya', 'denge', 'sorumluluk', 'bakis-acisi', 'uyum', 'ozgurluk', 'umut', 'canlilik', 'uyanis', 'tamamlanma', 'kendini-ifade', 'ozgunluk', 'teslimiyet', 'otorite']);
-const AETT_AD: Readonly<Record<string, string>> = { freyr: 'Freyr aetti', hagal: 'Hagal aetti', tyr: 'Tyr aetti' };
+const AETT_AD: Readonly<Record<string, string>> = localized<Record<string, string>>(
+  { freyr: 'Freyr aetti', hagal: 'Hagal aetti', tyr: 'Tyr aetti' },
+  { freyr: 'Freyr’s aett', hagal: 'Hagal’s aett', tyr: 'Tyr’s aett' },
+);
+/** İngilizce liste birleştirme ("A and B", "A, B, and C"); Türkçe yol kendi " ve " birleştirmesini korur. */
+const joinEn = listEnT;
 
 export type SummaryCard = {
   readonly card: Card;
@@ -101,6 +117,7 @@ export type SummaryInput = {
 const UP: Readonly<Record<string, string>> = { i: 'İ', ı: 'I', ç: 'Ç', ğ: 'Ğ', ö: 'Ö', ş: 'Ş', ü: 'Ü' };
 /** Türkçe güvenli büyük harf (i → İ; toUpperCase kullanılmaz). */
 const capFirst = (s: string) => {
+  if (isEn()) return up1En(s);
   const c = s.charAt(0);
   const up = UP[c] ?? (c >= 'a' && c <= 'z' ? String.fromCharCode(c.charCodeAt(0) - 32) : c);
   return up + s.slice(1);
@@ -113,14 +130,14 @@ const firstW = (s: string) => {
   while (i < s.length && !isL(s[i])) i++;
   let j = i;
   while (j < s.length && isL(s[j])) j++;
-  return s.slice(i, j).toLocaleLowerCase('tr');
+  return isEn() ? s.slice(i, j).toLowerCase() : s.slice(i, j).toLocaleLowerCase('tr');
 };
 const lastW = (s: string) => {
   let j = s.length - 1;
   while (j >= 0 && !isL(s[j])) j--;
   let i = j;
   while (i >= 0 && isL(s[i])) i--;
-  return s.slice(i + 1, j + 1).toLocaleLowerCase('tr');
+  return isEn() ? s.slice(i + 1, j + 1).toLowerCase() : s.slice(i + 1, j + 1).toLocaleLowerCase('tr');
 };
 
 export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOzet {
@@ -129,7 +146,12 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
   const w = summaryWriter(['tarot-rune', ...o.seed]);
   const alan: Area = o.alan === 'genel' && o.konu2 ? o.konu2 : o.alan;
   const et = o.etiket && alan === 'kisisel-gelisim' ? o.etiket : null;
-  const base: Record<string, string> = {
+  const en = isEn();
+  const nEn = o.rune ? 'rune' : 'card', NEn = o.rune ? 'Rune' : 'Card', nsEn = o.rune ? 'runes' : 'cards';
+  const base: Record<string, string> = en ? {
+    nesne: nEn, NesneBuyuk: NEn, nesneyle: nEn, nesnelik: nEn, nesnelerin: nsEn, nesnelerden: nsEn, nesnenin: nEn, NesneninBuyuk: NEn,
+    alanSoru: et ? ETIKET_SORU[et] : ALAN_SORU[alan], alanKonu: (et ? ETIKET_KONU[et] : ALAN_KONU[alan])[0], alanKonuBas: (et ? ETIKET_KONU[et] : ALAN_KONU[alan])[1],
+  } : {
     nesne: o.rune ? 'rune' : 'kart', NesneBuyuk: o.rune ? 'Rune' : 'Kart', nesneyle: o.rune ? 'runeyle' : 'kartla', nesnelik: o.rune ? 'runelik' : 'kartlık',
     nesnelerin: o.rune ? 'runelerin' : 'kartların', nesnelerden: o.rune ? 'runelerden' : 'kartlardan', nesnenin: o.rune ? 'runenin' : 'kartın',
     NesneninBuyuk: o.rune ? 'Runenin' : 'Kartın',
@@ -143,13 +165,16 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
     if (!p || !s) return false;
     const a = p.split(/(?<=[.!?])\s+/).at(-1)!, b = s.split(/(?<=[.!?])\s+/)[0]!;
     const l = lastW(b);
-    return firstW(a) === firstW(b) || (l === lastW(a) && !/^(olabilir|edebilir|ediyor)$/.test(l ?? ''));
+    // Sık ve nötr cümle sonları (Türkçe fiil ekleri; İngilizcede işlev sözcükleri) komşuluk kuralından muaf
+    return firstW(a) === firstW(b) || (l === lastW(a) && !(en ? /^(now|here|you|it|this|too|well|time|way)$/ : /^(olabilir|edebilir|ediyor)$/).test(l ?? ''));
   };
   const clash = (s: string) => clashOf(prev, s);
   /** Her cümlenin öteki çeşitleri (son onarım geçişi için: cümle düşünce ya da eklenince yeni komşuluklar oluşur). */
   const alts = new Map<string, readonly string[]>();
   // Alan ifadesi ("kariyerinizde") özet başına en çok iki kez; sonrası nötr karşılıklarla (denetçi G-4)
-  const ALAN_ALT = alan === 'genel' ? [['bu süreçte', 'Bu süreçte'], ['şu dönemde', 'Şu dönemde']] : [['bu alanda', 'Bu alanda'], ['bu süreçte', 'Bu süreçte']];
+  const ALAN_ALT = en
+    ? (alan === 'genel' ? [['in this process', 'In this process'], ['right now', 'Right now']] : [['in this area', 'In this area'], ['in this process', 'In this process']])
+    : alan === 'genel' ? [['bu süreçte', 'Bu süreçte'], ['şu dönemde', 'Şu dönemde']] : [['bu alanda', 'Bu alanda'], ['bu süreçte', 'Bu süreçte']];
   const alanRe = new RegExp((et ? ETIKET_KONU[et] : ALAN_KONU[alan])[0], 'giu');
   let alanUses = 0;
   const say = (key: string, vars: Record<string, string>): string => {
@@ -191,22 +216,23 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
       const count = () => ps.flat().join(' ').split(/\s+/).length;
       while (count() > target.max) {
         const cands = ps.flatMap((p, pi) => p.map((t, si) => [pi, si, t] as const))
-          .filter(([pi, si, t]) => si > (pi === 0 ? 1 : 0) && ps[pi]!.length > 2 && !/eğilim|Geçmiş/u.test(t)
+          .filter(([pi, si, t]) => si > (pi === 0 ? 1 : 0) && ps[pi]!.length > 2 && !(en ? /tendency|\bPast\b/u : /eğilim|Geçmiş/u).test(t)
             && !clashOf(ps[pi]![si - 1], ps[pi]![si + 1]));
         const c = cands.filter(([pi]) => pi === 0).at(-1) ?? cands.at(-1);
         if (!c) break;
         ps[c[0]]!.splice(c[1], 1);
       }
     }
-    return { paragraflar: ps.map((p) => p.join(' ')) };
+    // İngilizce: küçük arkana adlarına "the" ve cümle başı büyük harf (polishEn tekrar uygulanırsa sonuç değişmez)
+    return { paragraflar: ps.map((p) => (en ? polishEn(p.join(' ')) : p.join(' '))) };
   };
 
   const K = o.kartlar;
   const ad = (i: number) => K[i]!.card.ad;
   const nit = (i: number, k = 0) => K[i]!.anahtar[k % K[i]!.anahtar.length]!;
   const themes = o.ranked.map((t) => t.ad);
-  const tema1 = themes[0] ?? K[0]!.tema ?? 'denge';
-  const temaX = o.ranked.find((t) => t.ad !== tema1 && !o.zorlayici.has(t.id))?.ad ?? themes.find((t) => t !== tema1) ?? K.find((c) => c.tema && c.tema !== tema1)?.tema ?? 'iç denge';
+  const tema1 = themes[0] ?? K[0]!.tema ?? L('denge', 'balance');
+  const temaX = o.ranked.find((t) => t.ad !== tema1 && !o.zorlayici.has(t.id))?.ad ?? themes.find((t) => t !== tema1) ?? K.find((c) => c.tema && c.tema !== tema1)?.tema ?? L('iç denge', 'inner balance');
   // Karttan ya da temadan bilgi taşımayan genel cümle özet başına en çok bir tane (denetçi G-3; §6 kalıplaşmış metin yok)
   const generic0 = w.pick(n === 1 ? ['cerceve', 'kapanis', 'yok', 'yok'] : ['cerceve', 'yapici', 'kapanis', 'yok', 'yok']);
   // Soru bağlantısı varken ayrıca "semboller sonuç bildirmez" türü çerçeve cümlesi yazılmaz (aynı işlevi görür)
@@ -268,18 +294,18 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
   const A = o.analiz;
   const st = A.sayiTekrar[0], rt = A.sarayTekrar[0];
   let tekrarS: string | null = null;
-  if (st) tekrarS = say('tekrar', { tekrar: `${YAZI[st.kartlar.length]} ${SAYI_AD[st.sayi]} kart`, anlam: o.sozluk.sayiAnlam[String(st.sayi)]! });
-  else if (rt) tekrarS = say('tekrar', { tekrar: `${YAZI[rt.kartlar.length]} ${RUTBE_AD[rt.rutbe]} kartı`, anlam: o.sozluk.rutbeAnlam[String(rt.rutbe)]! });
+  if (st) tekrarS = say('tekrar', { tekrar: en ? `${numWordEn(st.kartlar.length)} ${SAYI_AD_EN_PL[st.sayi]}` : `${YAZI[st.kartlar.length]} ${SAYI_AD[st.sayi]} kart`, anlam: o.sozluk.sayiAnlam[String(st.sayi)]! });
+  else if (rt) tekrarS = say('tekrar', { tekrar: en ? `${numWordEn(rt.kartlar.length)} ${RUTBE_AD_EN_PL[rt.rutbe]}` : `${YAZI[rt.kartlar.length]} ${RUTBE_AD[rt.rutbe]} kartı`, anlam: o.sozluk.rutbeAnlam[String(rt.rutbe)]! });
   if (tekrarS) p3.push(tekrarS);
   const dominant = (d: Readonly<Record<string, { readonly sayi: number }>> | null) => {
     if (!d) return null;
     const es = Object.entries(d).sort((x, y) => y[1].sayi - x[1].sayi);
     return es[0] && es[0][1].sayi >= 2 && es[0][1].sayi > (es[1]?.[1].sayi ?? 0) ? es[0][0] : null;
   };
-  const grup = (f: (c: SummaryCard) => boolean) => K.filter(f).slice(0, 2).map((c) => c.card.ad).join(' ve ');
+  const grup = (f: (c: SummaryCard) => boolean) => (en ? joinEn(K.filter(f).slice(0, 2).map((c) => c.card.ad)) : K.filter(f).slice(0, 2).map((c) => c.card.ad).join(' ve '));
   const el = dominant(A.element), ae = dominant(A.aett);
   let elS: string | null = null;
-  if (el) elS = say('element', { grupKartlar: grup((c) => SUIT_ELEMENT[c.card.takim ?? ''] === el), element: ELEMENT_AD[el as keyof typeof ELEMENT_AD], elementAlan: o.sozluk.elementAlan[el]! });
+  if (el) elS = say('element', { grupKartlar: grup((c) => SUIT_ELEMENT[c.card.takim ?? ''] === el), element: (en ? ELEMENT_AD_EN : ELEMENT_AD)[el as keyof typeof ELEMENT_AD], elementAlan: o.sozluk.elementAlan[el]! });
   if (ae) elS = say('aett', { grupKartlar: grup((c) => c.card.takim === ae), aett: AETT_AD[ae]!, aettAlan: o.sozluk.aettAlan[ae]! });
   if (elS) p3.push(elS);
   const supportive = byWeight.filter((i) => !K[i]!.ters && !!K[i]!.temaId && SUPPORT.has(K[i]!.temaId!));
@@ -295,7 +321,10 @@ export function tarotSummary(T: TarotSummaryTemplates, o: SummaryInput): GenelOz
   if (g) { p4.push(say('gerilim', { kartA: ad(g.a), kartB: ad(g.b), temaA: g.temaA, temaB: g.temaB })); p4.push(say('gerilim-yorum', { temaA: g.temaA, temaB: g.temaB })); }
   const yon = A.yon;
   let tersS: string | null = null;
-  if (yon && yon.ters.sayi >= 2 && yon.ters.yuzde >= 40) { tersS = say('ters-agirlik', { tersKartlar: K.map((c, i) => (c.ters ? ad(i) : null)).filter((x): x is string => !!x).reduce((acc, x, k, arr) => (k === 0 ? x : k === arr.length - 1 ? `${acc} ve ${x}` : `${acc}, ${x}`), '') }); p4.push(tersS); }
+  if (yon && yon.ters.sayi >= 2 && yon.ters.yuzde >= 40) {
+    const tk = K.map((c, i) => (c.ters ? ad(i) : null)).filter((x): x is string => !!x);
+    tersS = say('ters-agirlik', { tersKartlar: en ? joinEn(tk) : tk.reduce((acc, x, k, arr) => (k === 0 ? x : k === arr.length - 1 ? `${acc} ve ${x}` : `${acc}, ${x}`), '') }); p4.push(tersS);
+  }
   const seenHard = new Set<string>();
   const hard = K.map((c, i) => ({ i, c })).filter(({ i, c }) => !!c.temaId && o.zorlayici.has(c.temaId) && !!c.tema && (!g || (i !== g.a && i !== g.b)))
     .filter(({ c }) => !seenHard.has(c.temaId!) && !!seenHard.add(c.temaId!));

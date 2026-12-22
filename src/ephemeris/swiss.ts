@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url';
 
 import sweph from 'sweph';
 
+import { L } from '../i18n/locale.ts';
+
 /**
  * Swiss Ephemeris (sweph 2.10.3-8, SE 2.10.03) üzerine ince katman.
  * - Yalnızca Swiss Ephemeris veri dosyalarıyla çalışır; dosya bulunamazsa sessizce düşük doğruluklu
@@ -197,7 +199,7 @@ export function houses(utc: Date, latitude: number, longitude: number, system: H
     cusps: r.data.houses.slice(0, 12),
     ascendant: r.data.points[0],
     midheaven: r.data.points[1],
-    warning: fellBack ? 'Kutup dairesi içinde bu ev sistemi hesaplanamaz; Porphyry kullanıldı.' : null,
+    warning: fellBack ? L('Kutup dairesi içinde bu ev sistemi hesaplanamaz; Porphyry kullanıldı.', 'This house system cannot be calculated within the polar circles; Porphyry was used.') : null,
   };
 }
 
@@ -265,6 +267,6 @@ export function housesFromMidheaven(midheaven: number, latitude: number, eps: nu
     cusps: r.data.houses.slice(0, 12),
     ascendant: r.data.points[0],
     midheaven: r.data.points[1],
-    warning: fellBack ? 'Kutup dairesi içinde bu ev sistemi hesaplanamaz; Porphyry kullanıldı.' : null,
+    warning: fellBack ? L('Kutup dairesi içinde bu ev sistemi hesaplanamaz; Porphyry kullanıldı.', 'This house system cannot be calculated within the polar circles; Porphyry was used.') : null,
   };
 }

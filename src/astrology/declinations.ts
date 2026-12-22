@@ -32,3 +32,7 @@ export const DECLINATION_METHOD = {
   orb: DECLINATION_ORB,
   not: 'Paralel: aynı yarıkürede deklinasyon farkı ≤ 1°. Kontraparalel: karşı yarıkürelerde mutlak deklinasyonlar arasındaki fark ≤ 1°. Ekliptik boylam açılarından ayrı değerlendirilir.',
 } as const;
+export const DECLINATION_METHOD_EN: { readonly orb: number; readonly not: string } = {
+  orb: DECLINATION_ORB,
+  not: 'Parallel: declinations in the same hemisphere differ by ≤ 1°. Contraparallel: the absolute declinations in opposite hemispheres differ by ≤ 1°. These are assessed separately from aspects in ecliptic longitude.',
+};

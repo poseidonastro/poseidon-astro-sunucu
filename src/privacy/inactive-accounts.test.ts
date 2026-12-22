@@ -90,7 +90,7 @@ describe('hareketsiz hesaplar (gizlilik politikası §7: 2 yıl → bildirim →
     const m = sent[0]!.message;
     assert.equal(m.subject, 'Poseidon Astro · hesabınız kullanılmadığı için silinecek');
     assert.match(m.text, /2 yıldır hiçbir işlem yapılmadı/);
-    assert.match(m.text, new RegExp(`${at(INACTIVITY_DAYS + 1 + NOTICE_GRACE_DAYS).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\./g, '\\.')} tarihinden sonra kalıcı olarak silinecek`));
+    assert.match(m.text, new RegExp(`${at(INACTIVITY_DAYS + 1 + NOTICE_GRACE_DAYS).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\./g, '\\.')} tarihinden sonra silinecek\\. Silme işlemi gerçekleştirildiğinde ilgili bilgiler aktif sistemlerden kaldırılır`));
     assert.match(m.text, /uygulamaya giriş yapmanız yeterlidir/);
     assert.match(m.html, /^<!doctype html>/);
     failFor.clear();

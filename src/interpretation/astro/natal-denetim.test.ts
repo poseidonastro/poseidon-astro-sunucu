@@ -11,7 +11,8 @@ import { initEphemeris } from '../../ephemeris/swiss.ts';
 import { loadAstroLibrary, type AstroLibrary } from '../content/astro.ts';
 import { natalEmphasis } from './emphasis.ts';
 import { dispositorCycle, interpretNatal, toneClash } from './natal-reading.ts';
-import { areaWithLabel, capFirst } from './transit-reading.ts';
+import { capFirst, transitingEn } from './transit-reading.ts';
+import { runWithLocale } from '../../i18n/locale.ts';
 
 /**
  * Doğum haritası modül denetimi (06.12.2026) düzeltmelerinin testleri. Bütün doğum verileri kurgusal ve belirlenimci üretilir.
@@ -173,9 +174,12 @@ describe('Doğum haritası denetimi 06.12.2026: düzeltmeler', () => {
     assert.ok(closings.size >= 4, `kapanış çeşitliliği: ${closings.size}`);
   });
 
-  it('4 · Transit: alan etiketi çiftlenmez; yaşam alanı cümlesi Türkçe kurallı büyük harfle başlar', () => {
-    assert.equal(areaWithLabel('keyif, yaratıcılık ve romantizm', 5), 'keyif, yaratıcılık ve romantizm');
-    assert.equal(areaWithLabel('ortak kaynaklar ve derin bağ', 8), 'ortak kaynaklar ve derin bağ (paylaşılan kaynaklar)');
+  it('4 · Transit: yaşam alanı cümlesi Türkçe kurallı büyük harfle başlar; İngilizcede "the transiting Sun"', () => {
+    runWithLocale('en', () => {
+      assert.equal(transitingEn('sun', true), 'The transiting Sun');
+      assert.equal(transitingEn('moon'), 'the transiting Moon');
+      assert.equal(transitingEn('mars', true), 'Transiting Mars');
+    });
     assert.equal(capFirst('iletişim ve günlük çevre alanında'), 'İletişim ve günlük çevre alanında');
     assert.equal(capFirst('ışık'), 'Işık');
     assert.equal(capFirst('Transit Mars'), 'Transit Mars');

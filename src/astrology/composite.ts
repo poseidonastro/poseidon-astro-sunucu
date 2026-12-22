@@ -1,3 +1,4 @@
+import { L } from '../i18n/locale.ts';
 import { findAspects, type AspectPoint } from './aspects.ts';
 import type { NatalChart } from './natal.ts';
 import { houseOf, zodiacOf } from './zodiac.ts';
@@ -47,7 +48,7 @@ export function computeComposite(a: NatalChart, b: NatalChart): CompositeChart {
     cusps = out;
   }
   const warnings: string[] = [];
-  if (!timeKnown) warnings.push('Kişilerden birinin doğum saati bilinmediği için kompozit evler, Yükselen ve MC hesaplanmadı; Ay konumu yaklaşıktır.');
+  if (!timeKnown) warnings.push(L('Kişilerden birinin doğum saati bilinmediği için kompozit evler, Yükselen ve MC hesaplanmadı; Ay konumu yaklaşıktır.', 'Because the birth time of one of the two people is unknown, the composite houses, Ascendant, and MC were not calculated; the position of the Moon is approximate.'));
   const bodies = KEYS.flatMap((key) => {
     const x = a.bodies.find((p) => p.key === key), y = b.bodies.find((p) => p.key === key);
     if (!x || !y) return [];

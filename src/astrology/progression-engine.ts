@@ -1,4 +1,5 @@
 import { bodyPosition, housesFromMidheaven, obliquity, type Body, type HouseSystem } from '../ephemeris/swiss.ts';
+import { L, localized } from '../i18n/locale.ts';
 import { applyingOf, MAJOR_ASPECTS, MINOR_ASPECTS, separation, type AspectType } from './aspects.ts';
 import type { NatalChart, NodeType } from './natal.ts';
 import { progressMs, PROGRESSION_ORB, TROPICAL_YEAR_DAYS } from './returns.ts';
@@ -44,14 +45,21 @@ export type ProgressionOptions = {
   readonly includeMinor?: boolean;
 };
 
-export const METHOD_TEXT = {
+export const METHOD_TEXT = localized({
   zaman: 'İkincil progresyon, gün = yıl (1 gün efemeris = 1 tropikal yıl, 365,242189 gün)',
   solarArk: { gercek: 'Gerçek solar ark (ilerletilmiş Güneş − natal Güneş, boylamda)', naibod: 'Naibod solar ark (0,98564733°/yıl)' },
   eksen: {
     'gunes-ra-arki': 'İlerletilmiş eksenler: Güneş\'in sağ açıklıktaki arkı (RAMC + ilerletilmiş Güneş RA − natal Güneş RA)',
     'naibod-ra': 'İlerletilmiş eksenler: sağ açıklıkta Naibod (RAMC + 0,98564733° × yaş)',
   },
-} as const;
+}, {
+  zaman: 'Secondary progression, a day for a year (1 ephemeris day = 1 tropical year, 365.242189 days)',
+  solarArk: { gercek: 'True solar arc (progressed Sun − natal Sun, in longitude)', naibod: 'Naibod solar arc (0.98564733° per year)' },
+  eksen: {
+    'gunes-ra-arki': 'Progressed angles: solar arc in right ascension (RAMC + progressed Sun RA − natal Sun RA)',
+    'naibod-ra': 'Progressed angles: Naibod in right ascension (RAMC + 0.98564733° × age)',
+  },
+});
 
 /** Hesaba giren noktalar. İlerleyen (hızlı) taraf: Güneş–Mars ve eksenler; dış gezegenler ömür boyu neredeyse yerinde kalır. */
 const PLANETS = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'] as const;
@@ -171,7 +179,7 @@ const natalCusps = (n: NatalChart) => (n.houses ? n.houses.cusps.map((c) => c.lo
 /** Bir gerçek tarihteki ikincil progresyon: noktalar, natal ve ilerletilmiş evleri, eksenler. */
 export function progressedState(natal: NatalChart, at: Date, opts: ProgressionOptions): ProgressedState {
   const realMs = at.getTime();
-  if (!(realMs >= Date.parse(natal.utc))) throw new RangeError('Tarih doğumdan önce olamaz.');
+  if (!(realMs >= Date.parse(natal.utc))) throw new RangeError(L('Tarih doğumdan önce olamaz.', 'The date cannot be before birth.'));
   const progMs = toProgressed(natal, realMs);
   const axes = progressedAxes(natal, progMs, opts);
   const nc = natalCusps(natal);
@@ -185,8 +193,8 @@ export function progressedState(natal: NatalChart, at: Date, opts: ProgressionOp
     };
   });
   const uyarilar: string[] = [];
-  if (!natal.timeKnown) uyarilar.push('Doğum saati bilinmediği için ilerletilmiş Ay yaklaşıktır; eksenler ve evler hesaplanmadı.');
-  else if (!axes) uyarilar.push('Doğum yeri bilinmediği için ilerletilmiş eksenler ve evler hesaplanmadı.');
+  if (!natal.timeKnown) uyarilar.push(L('Doğum saati bilinmediği için ilerletilmiş Ay yaklaşıktır; eksenler ve evler hesaplanmadı.', 'Because the birth time is unknown, the progressed Moon is approximate; the angles and houses were not calculated.'));
+  else if (!axes) uyarilar.push(L('Doğum yeri bilinmediği için ilerletilmiş eksenler ve evler hesaplanmadı.', 'Because the birthplace is unknown, the progressed angles and houses were not calculated.'));
   if (axes?.uyari) uyarilar.push(axes.uyari);
   return {
     surum: PROGRESSION_ENGINE_VERSION,
@@ -222,7 +230,7 @@ function natalPoint(natal: NatalChart, key: string): number | null {
 /** Solar ark yönlendirmeleri (boylamda; bütün noktalara aynı ark). Yükselen/MC natal eksen varsa. */
 export function solarArcState(natal: NatalChart, at: Date, method: SolarArcMethod = 'gercek'): SolarArcState {
   const realMs = at.getTime();
-  if (!(realMs >= Date.parse(natal.utc))) throw new RangeError('Tarih doğumdan önce olamaz.');
+  if (!(realMs >= Date.parse(natal.utc))) throw new RangeError(L('Tarih doğumdan önce olamaz.', 'The date cannot be before birth.'));
   const ark = solarArcValue(natal, realMs, method);
   const nc = natalCusps(natal);
   const keys: PointKey[] = [...TABLE_POINTS, 'southNode', ...(natal.angles ? (['ascendant', 'midheaven'] as const) : [])];
@@ -521,7 +529,9 @@ export type Phase = (typeof PHASES)[number];
  */
 export const phaseOf = (elongation: number): Phase => PHASES[Math.floor(norm(elongation) / 45) % 8]!;
 /** Faz adlarının tek Türkçe sözlüğü (ilerletilmis-ay.json fazAd ile aynı; test korur). */
-export const PHASE_TR: Readonly<Record<Phase, string>> = { 'yeni-ay': 'Yeni Ay', hilal: 'Büyüyen Hilal', 'ilk-dordun': 'İlk Dördün', 'buyuyen-siskin': 'Büyüyen Şişkin Ay', dolunay: 'Dolunay', 'kuculen-siskin': 'Küçülen Şişkin Ay', 'son-dordun': 'Son Dördün', balzamik: 'Balzamik Ay' };
+export const PHASE_TR: Readonly<Record<Phase, string>> = localized<Record<Phase, string>>({ 'yeni-ay': 'Yeni Ay', hilal: 'Büyüyen Hilal', 'ilk-dordun': 'İlk Dördün', 'buyuyen-siskin': 'Büyüyen Şişkin Ay', dolunay: 'Dolunay', 'kuculen-siskin': 'Küçülen Şişkin Ay', 'son-dordun': 'Son Dördün', balzamik: 'Balzamik Ay' }, {
+  'yeni-ay': 'New Moon', hilal: 'Waxing Crescent', 'ilk-dordun': 'First Quarter', 'buyuyen-siskin': 'Waxing Gibbous', dolunay: 'Full Moon', 'kuculen-siskin': 'Waning Gibbous', 'son-dordun': 'Last Quarter', balzamik: 'Balsamic Moon',
+});
 
 export type ProgMoon = {
   readonly boylam: number; readonly sign: Sign; readonly degreeInSign: number;

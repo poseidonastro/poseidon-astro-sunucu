@@ -1,3 +1,5 @@
+import { listEn } from '../../i18n/en.ts';
+import { isEn } from '../../i18n/locale.ts';
 import type { QuestionAnalysis } from '../nlu/analyze.ts';
 import type { Odak } from '../nlu/lexicon.ts';
 import type { Area, Card, CardDepth, SpreadDef, TarotLibrary } from '../content/tarot.ts';
@@ -45,21 +47,24 @@ export type RuneInput = {
 };
 
 // ——— Türkçe yardımcılar (toUpperCase kullanılmaz: i → İ sorunu) ———
+// İngilizce sürüm: büyük/küçük harf dönüşümü Türkçe yerel ayarı olmadan yapılır (İngilizce çıktıda İ ve ı bulunmaz)
 const UP: Readonly<Record<string, string>> = { i: 'İ', ı: 'I', ç: 'Ç', ğ: 'Ğ', ö: 'Ö', ş: 'Ş', ü: 'Ü' };
 const LOW: Readonly<Record<string, string>> = { İ: 'i', I: 'ı', Ç: 'ç', Ğ: 'ğ', Ö: 'ö', Ş: 'ş', Ü: 'ü' };
-export const upperFirst = (t: string) => (UP[t.charAt(0)] ?? t.charAt(0).toLocaleUpperCase('tr')) + t.slice(1);
-export const lowerFirst = (t: string) => (LOW[t.charAt(0)] ?? t.charAt(0).toLocaleLowerCase('tr')) + t.slice(1);
-const joinTr = (xs: readonly string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ve ${xs.at(-1)}`);
+export const upperFirst = (t: string) => (isEn() ? t.charAt(0).toUpperCase() : UP[t.charAt(0)] ?? t.charAt(0).toLocaleUpperCase('tr')) + t.slice(1);
+export const lowerFirst = (t: string) => (isEn() ? t.charAt(0).toLowerCase() : LOW[t.charAt(0)] ?? t.charAt(0).toLocaleLowerCase('tr')) + t.slice(1);
+/** Dile göre küçük harf (İngilizcede "I" → "ı" dönüşümü olmasın). */
+const lc = (t: string) => (isEn() ? t.toLowerCase() : t.toLocaleLowerCase('tr'));
+const joinTr = (xs: readonly string[]) => (isEn() ? listEn(xs) : xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ve ${xs.at(-1)}`);
 /** Ad listesi (boyut adları): öğelerden birinde "ve" geçiyorsa son bağlaç "ile" olur ("yön ve amaç ile beceri ve yetenekler"; denetim R8). */
-const joinAd = (xs: readonly string[]) => (xs.length <= 1 ? xs.join('')
+const joinAd = (xs: readonly string[]) => (isEn() ? listEn(xs) : xs.length <= 1 ? xs.join('')
   : `${xs.slice(0, -1).join(', ')} ${xs.some((x) => / ve /u.test(x)) ? 'ile' : 've'} ${xs.at(-1)}`);
 export const wc = (t: string) => t.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
-/** "-mek/-mak" ile biten öbek → belirtme hâli ("tanımak" → "tanımayı"). */
+/** "-mek/-mak" ile biten öbek → belirtme hâli ("tanımak" → "tanımayı"). İngilizce öbekler (isim-fiil) bu eke uymaz, değişmez. */
 const acc = (p: string) => p.replace(/m([ae])k$/u, (_m, v: string) => `m${v}y${v === 'a' ? 'ı' : 'i'}`);
 /** "-mek/-mak" ile biten öbek → ad ("davranmak" → "davranma"); değilse olduğu gibi. */
 const noun = (p: string) => p.replace(/m([ae])k$/u, 'm$1');
 /** Cümle başındaki "ters X" büyük harfle. */
-const capTers = (t: string) => upperFirst(t).replace(/([.!?:]\s+)ters /gu, '$1Ters ');
+const capTers = (t: string) => (isEn() ? upperFirst(t).replace(/([.!?:]\s+)reversed /gu, '$1Reversed ') : upperFirst(t).replace(/([.!?:]\s+)ters /gu, '$1Ters '));
 const fillT = (tpl: string, v: Record<string, string>) => tpl.replace(/\{(\w+)\}/g, (_, k: string) => {
   const x = v[k];
   if (x === undefined) throw new Error(`Rune kalıbında eksik değişken: ${k}`);
@@ -178,6 +183,91 @@ const OPENERS: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
   [/^Aile ilişkilerinde ya da evlilik planlarında /u, ['Aile ilişkilerinde ya da evlilik planlarında', 'Aile yaşamınızda', 'Ev ve aile düzeninizde', 'Aile ilişkilerinizde']],
   [/^(Ayrılık ya da barışma|Barışma ya da ayrılık) (konusunda|sürecinde) /u, ['Ayrılık ya da barışma konusunda', 'Bu ayrılık sürecinde', 'Barışma ihtimalini düşünürken', 'İlişkinin bu aşamasında']],
 ];
+// ——— İngilizce sürüm kalıpları (aynı görevler; dizi uzunlukları Türkçeyle aynı tutulmaz, yalnız İngilizcede kullanılır) ———
+// Sözlük öbekleri İngilizcede: tema/temaAlt ad öbeği; guc, risk ve boyut önerisi isim-fiil (ya da ad) öbeği; emir küçük harfli
+// emir cümlesi; rol, "Fehu in the Past position" öznesinden sonra gelen yüklem (öneri rolleri "it may help to …" ile başlar).
+const EN_BUTUN_ON = ['Across the whole spread,', 'Seen together with the other runes,', 'Within this spread,'] as const;
+const EN_BUTUN: Readonly<Record<EtkilesimTur | 'kosullu', readonly string[]>> = {
+  destek: ['{on} {A} works in the same direction as {temaB} from {B}.', '{on} {A} and {B} amplify each other’s constructive side: {ifade}.'],
+  tamamlayici: ['{on} {A} and {B} show two complementary sides of the matter.', '{on} {A}, together with {B}, points to the idea of {ifade}.'],
+  dengeleyici: ['{on} {A} strikes a mutual balance with {B}: {ifade}.', '{on} there is a balancing link between {A} and {B}; {temaB} can soften the side of this rune that tends to go too far.', '{on} {A}, together with {B}, points to the idea of {ifade}.'],
+  karsit: ['{on} {A} and {B} carry two themes that pull in different directions; this tension is one of the key points of the reading.', '{on} {A} is looking for a sense of measure with {B}: {ifade}.'],
+  golge: ['{on} {A} and {B}, read together, point to an area where their shadow sides may feed each other.'],
+  donusum: ['{on} {A} and {B} can be read as two stages of the same process of transformation.', '{on} {A}, together with {B}, points to the idea of {ifade}.'],
+  belirsizlik: ['{on} {A} and {B} together point to an area that is still waiting to become clear.'],
+  kosullu: ['{on} the relationship between {A} and {B} is conditional; {ifade} may only get easier once the shadow side is noticed.', '{on} the relationship between {A} and {B} is conditional; how the two themes meet may set the tone of the reading.'],
+};
+const EN_BOYUT_CUMLE = [
+  '{ad} touches most on {boyut} in this reading.',
+  'When it comes to {boyut}, {ad} carries a meaning worth dwelling on.',
+  'For {ad}, {boyut} may stand out in this reading.',
+] as const;
+const EN_KONU_CUMLE = [
+  'When it comes to {konu}, {ad} gains the most meaning around {boyut}.',
+  'For {konu}, the place {ad} touches most may be {boyut}.',
+  'Thinking about {konu}, {ad} stays close to {boyut}.',
+] as const;
+const EN_TEMA_AC = ['{G}: this theme holds a clear place in the spread through {where}.', '{G}: this theme becomes visible in the spread through {where}.', '{G}: this theme enters the spread through {where}.'] as const;
+const EN_TEMA_BAG = ['It overlaps most with {b}.', 'It stays close to {b}.', 'This theme may be felt most around {b}.'] as const;
+const EN_BASKIN_SON = ['This makes {t} one of the thematic centers of the spread.', 'This places {t} among the spread’s most prominent themes.', 'For these reasons, {t} can be counted among the themes that carry the weight of the reading.', 'This gives {t} a special place in the reading.'] as const;
+const EN_TEKRAR = ['This is a symbolic repetition of a theme.', 'This is not a physical repetition but the same theme recurring in different runes.', 'In this way, the same theme appears in more than one rune.'] as const;
+const EN_ZEMIN = ['may create more sustainable ground', 'may give you a firmer footing', 'may help you build a clearer picture step by step', 'may support steadier progress'] as const;
+const EN_NOTR = 'bringing this awareness into your daily life through small, sustainable steps';
+const EN_NOTR_RE = /^bringing this awareness into your daily life/u;
+const EN_DENGE_YON = ['steer {z} in a more sustainable direction', 'draw {z} toward steadier ground', 'soften {z} and make it easier to carry'] as const;
+const EN_N_AD = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'] as const;
+const EN_SENTEZ_BAS = [
+  'Read together, the {N} runes bring forward one constructive step: {r0}; {A} and {B} point to this step from different directions. {R1} can also complement it.',
+  'Looking at the whole picture, {A} and {B} suggest that a step toward {r0} may be worthwhile. Adding {r1} may make this step more concrete.',
+  'The shared advice of the {N} runes can be summed up as {r0}; {A} and {B} are the runes that carry this advice most clearly. {R1} may be another way to bring it into daily life.',
+] as const;
+const EN_SENTEZ_BAS_ADSIZ = [
+  'Read together, the {N} runes suggest that one constructive step may be {r0}. {R1} can also complement this step.',
+  'Considering the whole picture, {r0} may be a constructive start. Adding {r1} may make this step more concrete.',
+] as const;
+const EN_SENTEZ_SON = [
+  '{R2} can accompany this process; trying out {temaA} in small choices first can make it easier to see the step that suits you.',
+  'At the same time, {r2} may be helpful; observing over time how {temaA} resonates with you can give these steps meaning.',
+  'You might also consider {r2}; noticing, without rushing, in which situations {temaA} does you good can be a good enough start.',
+] as const;
+const EN_ROL_ACIKLAMA: Readonly<Record<string, string>> = {
+  merkez: 'carries the core of the matter', merkezCok: 'carries one of the spread’s main topics',
+  oneri: 'shows the direction of a step you might take', sonuc: 'shows the possible direction things may take',
+  destek: 'carries one of the supportive forces in the spread', zorluk: 'shows the side that needs attention',
+  gecmis: 'explains the ground beneath today’s picture',
+};
+const EN_TABLO_SON = ['adds one more detail to the picture', 'brings a different angle to the picture', 'adds a complementary note to the picture', 'makes its own contribution to the picture'] as const;
+const EN_KISA = [
+  'Its supportive side lies in {guc}; its shadow side may be {risk}.',
+  'This rune offers a chance for {guc}, while reminding you to watch for {risk}.',
+] as const;
+const EN_DIKKAT_EK = [
+  'Noticing this can help you weigh your decisions more calmly.',
+  'This is not a warning; it is a point of awareness for observing yourself.',
+  'Noticing this tendency during a short pause can make it easier to keep your balance.',
+  'Recognizing this tendency can help you see your options more broadly.',
+  'Observing when it becomes more noticeable can help you approach it more consciously.',
+  'Even noticing it without judgment can soften your attitude.',
+  'Reviewing this side from time to time can help you keep a balanced perspective.',
+  'It may help to ask whether you are giving this tendency room in your everyday decisions.',
+] as const;
+const EN_CONN = ['This rune', 'The rune', 'The rune in question'] as const;
+const EN_SMOOTH_CONN = ['On the other hand,', 'Alongside this,', 'At the same time,'];
+/** İngilizce kart metinlerinin ortak açılışları (content/en/rune/kartlar: sabit açılışlar); okuma içinde çeşitlenir (§22). */
+const EN_OPENERS: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
+  [/^In your daily routines, /u, ['In your daily routines', 'In your day-to-day life', 'In the rhythm of your life', 'In your everyday life']],
+  [/^When it comes to life balance, /u, ['When it comes to life balance', 'For a balanced life', 'For your own balance', 'In terms of your life balance']],
+  [/^At work, /u, ['At work', 'In your career', 'In your working life', 'In your professional life']],
+  [/^In love, /u, ['In love', 'In your love life', 'In your relationship', 'In your emotional bonds']],
+  [/^In money matters, /u, ['In money matters', 'Financially', 'In financial terms', 'Where your resources are concerned']],
+  [/^In marriage or family matters, /u, ['In marriage or family matters', 'In your family life', 'At home and in your family', 'In your family relationships']],
+  [/^In family relationships or marriage plans, /u, ['In family relationships or marriage plans', 'In your family life', 'At home and in your family', 'In your family relationships']],
+  [/^When it comes to separation or reconciliation, /u, ['When it comes to separation or reconciliation', 'During this separation', 'As you think about reconciling', 'At this stage of the relationship']],
+];
+const EN_AETT_AD: Readonly<Record<string, string>> = { freyr: 'Freyr’s aett', hagal: 'Hagal’s aett', tyr: 'Tyr’s aett' };
+/** İngilizce sayı + "rune(s)". */
+const runesEn = (k: number) => `${k} rune${k === 1 ? '' : 's'}`;
+
 /** Bağlaç "de/da": son ünlüye göre (Algiz de, Jera da). */
 const de = (w: string) => (/[eiöü][^aeıioöuü]*$/u.test(w.toLocaleLowerCase('tr')) ? 'de' : 'da');
 
@@ -186,6 +276,7 @@ type Tur = EtkilesimTur | 'kosullu';
 
 export function buildRuneReading(o: RuneInput): RuneBuilt {
   const { K, cards, reversed, pick } = o;
+  const E = isEn();
   const n = cards.length;
   const single = n === 1;
   const sideOf = (i: number): RuneSide => {
@@ -196,11 +287,12 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   const R = cards.map((_, i) => role(i));
   const keepCase = new Set(K.roller.buyukHarfKalir);
   const posName = (i: number) => o.lib.positions[o.positions[i]!]!.ad;
-  const posMid = (i: number) => (keepCase.has(o.positions[i]!) ? posName(i) : lowerFirst(posName(i)));
-  const nm = (i: number) => (reversed[i] && !cards[i]!.tersOlmaz ? `ters ${cards[i]!.ad}` : cards[i]!.ad);
+  // İngilizcede pozisyon adı etiket olarak büyük harfle kalır ("in the Past position")
+  const posMid = (i: number) => (E || keepCase.has(o.positions[i]!) ? posName(i) : lowerFirst(posName(i)));
+  const nm = (i: number) => (reversed[i] && !cards[i]!.tersOlmaz ? `${E ? 'reversed' : 'ters'} ${cards[i]!.ad}` : cards[i]!.ad);
   const dims = K.soru.boyutlar;
   /** Gölge ifadesi ad öbeği olarak: "-mek" ile bitiyorsa "… -me eğilimi", değilse olduğu gibi ("… ihtiyacı"). */
-  const riskN = (i: number) => (/m[ae]k$/u.test(S[i]!.risk) ? `${noun(S[i]!.risk)} eğilimi` : S[i]!.risk);
+  const riskN = (i: number) => (!E && /m[ae]k$/u.test(S[i]!.risk) ? `${noun(S[i]!.risk)} eğilimi` : S[i]!.risk);
   const depth =(i: number): CardDepth | undefined => o.lib.depth?.get(cards[i]!.id);
   /** Ters gelen (yön değiştirebilen) rune: teması gölge temadır ("iletişimde tıkanma"). */
   const tersMi = (i: number) => !!reversed[i] && !cards[i]!.tersOlmaz;
@@ -227,14 +319,21 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   // alanındaki ikinci etiket (eğitim + arkadaşlık) de ikinci konu sayılır
   // Evlenme isteği aşk çerçevesiyle okunur ama evlilik isteği olarak anılır (tarot soru bağlantısındaki gibi)
   const evlilik = o.analysis.altKonu === 'evlilik-istegi';
-  const adOf = (a: Area) => (a === 'ask' && evlilik ? 'evlilik isteği ve aşk hayatı' : frameOf(a).ad);
+  const adOf = (a: Area) => (a === 'ask' && evlilik ? (E ? 'your wish to marry and your love life' : 'evlilik isteği ve aşk hayatı') : frameOf(a).ad);
   const ikinci = o.second && o.second !== 'genel' && o.second !== o.askedArea && o.askedArea !== 'genel' && !(evlilik && o.second === 'evlilik-aile') ? adOf(o.second)
     : o.askedArea === 'kisisel-gelisim' && (o.analysis.konuEtiketleri?.length ?? 0) > 1 ? K.soru.alanlar[o.analysis.konuEtiketleri![1]!]!.ad : null;
-  const alanAd = ikinci ? `${adOf(o.askedArea)} ile ${ikinci}` : adOf(o.askedArea !== 'genel' ? o.askedArea : (o.second ?? o.area));
+  const alanAd = ikinci ? `${adOf(o.askedArea)} ${E ? 'and' : 'ile'} ${ikinci}` : adOf(o.askedArea !== 'genel' ? o.askedArea : (o.second ?? o.area));
   const oge = o.analysis.anaOge?.np;
   // Adı "Açılımı" ile biten açılımda "Üç Zaman Açılımı açılımının" kurulmaz (rune denetimi 06.12.2026, bulgu C)
-  const acilimKok = o.def.ad.replace(/ Açılımı$/u, '');
-  const bas = sorusuz ? `${acilimKok} açılımının amacı` : odak
+  // İngilizcede ad hep "the … spread" içinde geçer: tırnak içinde verilir ("the “My Love Life” spread"); baştaki "The" ("the The") ve sondaki "?" (cümle içinde büyük harf tetikler) düşer
+  const acilimKok = E ? `“${o.def.ad.replace(/ Spread$/u, '').replace(/^The /u, '').replace(/\?$/u, '')}”` : o.def.ad.replace(/ Açılımı$/u, '');
+  const bas = E ? (sorusuz ? `The purpose of the ${acilimKok} spread` : odak
+    ? (o.askedArea !== 'genel' ? `Your question about ${odak.ad} in ${alanAd}` : odak.bas)
+    : oge ? (o.askedArea !== 'genel' ? `Your question about ${oge} in ${alanAd}` : `Your question about ${oge}`)
+    : ikinci ? `Your question about ${alanAd}`
+    : evlilik && o.askedArea === 'ask' ? 'Your question about your wish to marry and your love life'
+    : alanFrame.bas)
+    : sorusuz ? `${acilimKok} açılımının amacı` : odak
     ? (o.askedArea !== 'genel' ? `${upperFirst(alanAd)} alanındaki ${odak.ad} sorunuz` : odak.bas)
     // Y99-A: sorunun ana öğesi (sözlük kökünden kurulur, soru metni kopyalanmaz) çerçevenin başında anılır
     : oge ? (o.askedArea !== 'genel' ? `${upperFirst(alanAd)} alanında, ${oge} üzerine sorunuz` : `${upperFirst(oge)} üzerine sorunuz`)
@@ -243,7 +342,8 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     : alanFrame.bas;
   const basMid = lowerFirst(bas);
   /** Kart bölümündeki kısa çerçeve: tam çerçeve (ana öğe, ikinci konu) Genel Özet'te anılır; bölümde tekrarlanırsa özet sayfayı kopyalar. */
-  const basKisa = sorusuz ? bas : odak ? (o.askedArea !== 'genel' ? `${upperFirst(askedFrame.ad)} alanındaki ${odak.ad} sorunuz` : odak.bas) : alanFrame.bas;
+  const basKisa = E ? (sorusuz ? bas : odak ? (o.askedArea !== 'genel' ? `Your question about ${odak.ad} in ${askedFrame.ad}` : odak.bas) : alanFrame.bas)
+    : sorusuz ? bas : odak ? (o.askedArea !== 'genel' ? `${upperFirst(askedFrame.ad)} alanındaki ${odak.ad} sorunuz` : odak.bas) : alanFrame.bas;
   const mesajAd = odak?.mesajAd ?? alanFrame.mesajAd;
   const odakAd = odak?.ad ?? alanFrame.ad;
   /**
@@ -279,14 +379,14 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       ...boyutlar, ...alanFrame.boyutlar].filter((b) => !disla.has(b)).map((b) => dims[b]!.oneri))];
     const x = [...prefs, ...recPool].find((r) => !usedRec.has(r));
     if (x) { usedRec.add(x); return x; }
-    return NOTR;
+    return E ? EN_NOTR : NOTR;
   };
   /** Belirli bir runeye bağlanan öneri: yalnız o runenin boyutlarından (soruyla kesişen önce). */
   const takeFor = (i: number) => {
     const own = [...new Set([...shared(i), ...S[i]!.boyut].map((b) => dims[b]!.oneri))];
     // Runenin bütün önerileri kullanıldıysa başka runenin önerisine geçilmez ve tekrar da edilmez (kopya olur); nötr ifade
     const x = own.find((r) => !usedRec.has(r));
-    if (!x) return NOTR;
+    if (!x) return E ? EN_NOTR : NOTR;
     usedRec.add(x);
     return x;
   };
@@ -295,8 +395,8 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   const spreadArea = o.def.alan as Area | undefined;
   let cerceveEk: string | null = null;
   // Açılımda geçmiş pozisyonu yoksa ortak metodolojinin "geçmişten bugüne" amacı yerine açılımın kendi kısa tanımı (kalite §6)
-  const gecmisVar = o.positions.some((p) => /geçmiş/iu.test(o.lib.positions[p]!.ad));
-  const amac = !gecmisVar && /geçmişten (bugüne|günümüze|bu yana)/iu.test(o.amac) ? `${o.def.kisa}.` : o.amac;
+  const gecmisVar = o.positions.some((p) => (E ? /\bpast\b/iu : /geçmiş/iu).test(o.lib.positions[p]!.ad));
+  const amac = !gecmisVar && (E ? /\bfrom the past\b/iu : /geçmişten (bugüne|günümüze|bu yana)/iu).test(o.amac) ? `${o.def.kisa}.` : o.amac;
   if (sorusuz) cerceveEk = fillT(pick(K.soru.cerceve.sorusuz), { acilim: acilimKok, amac });
   else if (spreadArea && spreadArea !== 'genel' && (odak || (o.askedArea !== 'genel' && o.askedArea !== spreadArea))) {
     const soruAd = odak ? odak.ad : askedFrame.ad;
@@ -339,7 +439,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       if (pairs.some((p) => p.i === i && p.j === j)) continue;
       const b = boyutlar.find((x) => S[i]!.boyut.includes(x) && S[j]!.boyut.includes(x)) ?? S[i]!.boyut.find((x) => S[j]!.boyut.includes(x));
-      if (b) pairs.push({ i, j, tur: 'tamamlayici', ifade: `${dims[b]!.ad} konusunu farklı yönlerden ele almak`, score: 1, boyut: b });
+      if (b) pairs.push({ i, j, tur: 'tamamlayici', ifade: E ? `approaching ${dims[b]!.ad} from different angles` : `${dims[b]!.ad} konusunu farklı yönlerden ele almak`, score: 1, boyut: b });
     }
   }
   // Öneri pozisyonundaki runenin öteki runelerle bağlantısı (§9 son madde): hâlâ eksikse
@@ -348,7 +448,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const a = ai >= 0 ? ai : n - 1;
     for (let x = 0; x < n && pairs.length < 2; x++) {
       if (x === a || pairs.some((p) => (p.i === Math.min(a, x) && p.j === Math.max(a, x)))) continue;
-      pairs.push({ i: Math.min(a, x), j: Math.max(a, x), tur: 'tamamlayici', ifade: `${yapici(a)} anlayışını ${S[x]!.tema} temasına uygulamak`, score: 0.5, boyut: boyutlar.find((b) => S[x]!.boyut.includes(b)) ?? null });
+      pairs.push({ i: Math.min(a, x), j: Math.max(a, x), tur: 'tamamlayici', ifade: E ? `applying ${yapici(a)} to ${S[x]!.tema}` : `${yapici(a)} anlayışını ${S[x]!.tema} temasına uygulamak`, score: 0.5, boyut: boyutlar.find((b) => S[x]!.boyut.includes(b)) ?? null });
     }
   }
   pairs.sort((a, b) => b.score - a.score || a.i - b.i || a.j - b.j);
@@ -375,7 +475,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
         const others = [...cards.keys()].filter((x) => x !== u);
         const sharedDim = (x: number) => S[u]!.boyut.find((b) => S[x]!.boyut.includes(b));
         const x = others.find((k) => sharedDim(k) && (uses.get(k) ?? 0) < 2) ?? others.sort((a, b) => ROLE_P[R[b]!] - ROLE_P[R[a]!])[0]!;
-        p = { i: Math.min(u, x), j: Math.max(u, x), tur: 'tamamlayici', ifade: `${S[Math.min(u, x)]!.tema} ile ${S[Math.max(u, x)]!.tema} temalarını birlikte gözetmek`, score: 0.4, boyut: sharedDim(x) ?? null };
+        p = { i: Math.min(u, x), j: Math.max(u, x), tur: 'tamamlayici', ifade: E ? `keeping both ${S[Math.min(u, x)]!.tema} and ${S[Math.max(u, x)]!.tema} in view` : `${S[Math.min(u, x)]!.tema} ile ${S[Math.max(u, x)]!.tema} temalarını birlikte gözetmek`, score: 0.4, boyut: sharedDim(x) ?? null };
         pairs.push(p);
       }
       shown.push(p); extra++;
@@ -431,15 +531,16 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
 
   // ——— 1 · Rune yorumları (§7) ———
   const [LO, HI] = runeCardRange(n);
-  const CONN = ['Bu rune', 'Rune', 'Söz konusu rune'] as const;
+  const CONN = E ? EN_CONN : ['Bu rune', 'Rune', 'Söz konusu rune'] as const;
   let openerIx = 0;
   const links = new Set<string>();
   /** Soru konusunun adı (kalite §4): rune yorumlarının en az yarısı soruya bu adla bağlanır. */
-  const konuAd = sorusuz ? `${acilimKok} açılımının amacı` : upperFirst(odak && o.askedArea !== 'genel' ? `${askedFrame.ad} alanında ${odak.ad}` : odakAd);
+  const konuAd = E ? (sorusuz ? `the purpose of the ${acilimKok} spread` : odak && o.askedArea !== 'genel' ? `${odak.ad} in ${askedFrame.ad}` : odakAd)
+    : sorusuz ? `${acilimKok} açılımının amacı` : upperFirst(odak && o.askedArea !== 'genel' ? `${askedFrame.ad} alanında ${odak.ad}` : odakAd);
   // Yorumda soru konusu geçmiyorsa (ör. alan metni başka bir açılışla başlıyorsa) konuya bağlayan bir cümle eklenir
   // Kök: odak varsa odağın, yoksa sorunun konusunun adı; genel ve sık geçen sözcükler ("hayat", "genel") ayırt edici sayılmaz.
   // Soru genelse (odaksız) konu cümlesi zorlanmaz: her yorumda aynı genel ad tekrar ederdi.
-  const topicStems = sorusuz || (!odak && alanFrame === K.soru.alanlar.genel) ? [] : [...new Set(konuAd.toLocaleLowerCase('tr').split(/\s+/).filter((w) => w.length >= 5).map((w) => w.slice(0, 5)))].filter((x) => !['hayat', 'genel', 'konul', 'alanı'].includes(x));
+  const topicStems = sorusuz || (!odak && alanFrame === K.soru.alanlar.genel) ? [] : [...new Set(lc(konuAd).split(/\s+/).filter((w) => w.length >= 5).map((w) => w.slice(0, 5)))].filter((x) => !(E ? ['overa', 'cours', 'gener', 'about'] : ['hayat', 'genel', 'konul', 'alanı']).includes(x));
   let topicK = 0;
   const butunUse = new Map<Tur, number>();
   const kartMetinleri = cards.map((c, i) => {
@@ -448,16 +549,19 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const ters = tersMi(i);
     // Öneri rolünün bir kısmı öznesiz tavsiye cümlesidir ("… not etmek yararlı olabilir"): rune adı özne yapılmaz (denetçi bulgusu 4)
     const rol = s.rol[R[i]!]!;
-    const advice = /yararlı olabilir$/u.test(rol.split(/[;.]/u)[0]!.trim());
-    const head = ters ? `${posName(i)} konumunda ters gelen ${c.ad}` : `${posName(i)} konumundaki ${c.ad}`;
-    const intro = advice ? `${head} ile birlikte düşünüldüğünde, ${rol}` : `${head}, ${rol}`;
+    const advice = E ? /^it may help to /u.test(rol) : /yararlı olabilir$/u.test(rol.split(/[;.]/u)[0]!.trim());
+    const head = E ? (advice ? `${ters ? 'reversed ' : ''}${c.ad} in the ${posName(i)} position` : ters ? `${c.ad}, reversed in the ${posName(i)} position,` : `${c.ad} in the ${posName(i)} position`)
+      : ters ? `${posName(i)} konumunda ters gelen ${c.ad}` : `${posName(i)} konumundaki ${c.ad}`;
+    const intro = E ? (advice ? `With ${head} in mind, ${rol}` : `${head} ${rol}`) : advice ? `${head} ile birlikte düşünüldüğünde, ${rol}` : `${head}, ${rol}`;
     // Temel anlam: soru odağının metni (denge → sözlükteki denge metni), yoksa sorunun / açılımın alanı
     const side = o.lib.byId.get(c.id)!;
     const anlam = (ters ? side.anlam.ters : side.anlam.duz)!;
     const key = odak?.metin ?? null;
     let main = key === 'denge' ? s.denge : anlam[(key as Area | null) ?? o.area];
-    main = main.replace(new RegExp(`^(Ters )?${c.ad}(,| runesi,)? `, 'u'), () => `${pick(CONN)} `).replace(/^Ters (\p{Ll})/u, (_m, ch: string) => upperFirst(ch));
-    for (const [re, alts] of OPENERS) if (re.test(main)) { main = main.replace(re, `${alts[(openerIx++) % alts.length]} `); break; }
+    main = E ? main.replace(new RegExp(`^(Reversed )?${c.ad},? `, 'u'), () => `${pick(CONN)} `).replace(/^Reversed (\p{Ll})/u, (_m, ch: string) => upperFirst(ch))
+      : main.replace(new RegExp(`^(Ters )?${c.ad}(,| runesi,)? `, 'u'), () => `${pick(CONN)} `).replace(/^Ters (\p{Ll})/u, (_m, ch: string) => upperFirst(ch));
+    if (E) { for (const [re, alts] of EN_OPENERS) if (re.test(main)) { main = main.replace(re, `${alts[(openerIx++) % alts.length]}, `); break; } }
+    else for (const [re, alts] of OPENERS) if (re.test(main)) { main = main.replace(re, `${alts[(openerIx++) % alts.length]} `); break; }
     const dim = shared(i);
     const bl = dim.length ? dim.slice(0, 2).map((b) => dims[b]!.ad) : [dims[s.boyut[0]!]!.ad];
     // Runenin açılımın bütünündeki yeri (§3): gösterilen etkileşimlerinden henüz anlatılmamış olanı, yoksa soru boyutu
@@ -467,35 +571,36 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       links.add(`${bp.i}-${bp.j}`);
       const other = bp.i === i ? bp.j : bp.i;
       const tt = effTur(bp);
-      const vs = BUTUN[tt];
+      const vs = (E ? EN_BUTUN : BUTUN)[tt];
       const vi = butunUse.get(tt) ?? 0;
       butunUse.set(tt, vi + 1);
       // "{temaB} bu runenin aşırıya kaçan yanını yumuşatabilir": öteki rune tersse gölge teması dengeleyici sunulmaz
       const vx = tt === 'dengeleyici' && tersMi(other) && vi % vs.length === 1 ? 2 : vi % vs.length;
-      link = fillT(vs[vx]!, { on: BUTUN_ON[i % BUTUN_ON.length]!, A: nm(i), B: nm(other), temaB: S[other]!.tema, ifade: bp.ifade });
+      link = fillT(vs[vx]!, { on: (E ? EN_BUTUN_ON : BUTUN_ON)[i % BUTUN_ON.length]!, A: nm(i), B: nm(other), temaB: S[other]!.tema, ifade: bp.ifade });
     } else if (single) {
       // Tek runede soru bağı açıkça kurulur (soru konusunun adı yorumda geçer)
-      link = `${basKisa} için bu rune en çok ${joinAd(bl)} ${plural(bl.length).konusuna} değiyor.`;
+      link = E ? `For ${lowerFirst(basKisa)}, this rune touches most on ${joinAd(bl)}.` : `${basKisa} için bu rune en çok ${joinAd(bl)} ${plural(bl.length).konusuna} değiyor.`;
     } else {
-      link = fillT(BOYUT_CUMLE[i % BOYUT_CUMLE.length]!, { ad: c.ad, boyut: joinAd(bl), Boyut: upperFirst(joinAd(bl)), ...plural(bl.length) });
+      link = fillT((E ? EN_BOYUT_CUMLE : BOYUT_CUMLE)[i % BOYUT_CUMLE.length]!, { ad: c.ad, boyut: joinAd(bl), Boyut: upperFirst(joinAd(bl)), ...plural(bl.length) });
     }
     link = capTers(link);
-    const hasTopic = (t: string) => topicStems.some((x) => t.toLocaleLowerCase('tr').includes(x));
+    const hasTopic = (t: string) => topicStems.some((x) => lc(t).includes(x));
     const topicLink = !single && topicStems.length && !hasTopic(`${intro} ${main} ${link}`)
-      ? fillT(KONU_CUMLE[(topicK++) % KONU_CUMLE.length]!, { Konu: konuAd, ad: c.ad, boyut: joinAd(bl), ...plural(bl.length) })
+      ? fillT((E ? EN_KONU_CUMLE : KONU_CUMLE)[(topicK++) % KONU_CUMLE.length]!, { Konu: konuAd, konu: konuAd, ad: c.ad, boyut: joinAd(bl), ...plural(bl.length) })
       : null;
     const pot = d ? (ters ? d.ters?.potansiyel : d.duz.potansiyel) : null;
     const golge = d ? (ters ? d.ters?.dikkat : d.duz.golge) : null;
     const odakTxt = d ? (ters ? d.ters?.odak : d.duz.odak) : null;
     const oneri = odakTxt ? lastSentence(odakTxt) : null;
     const okuma = ters && d?.ters ? o.tersOkuma[d.ters.okuma[0]!] : null;
-    const strip = (t: string | null | undefined) => (t ? t.replace(/^Ters (\p{Lu})/u, '$1').replace(new RegExp(`^Ters ${c.ad}`, 'u'), c.ad) : null);
+    const TERS = E ? 'Reversed' : 'Ters';
+    const strip = (t: string | null | undefined) => (t ? t.replace(new RegExp(`^${TERS} (\\p{Lu})`, 'u'), '$1').replace(new RegExp(`^${TERS} ${c.ad}`, 'u'), c.ad) : null);
     const parts: string[] = [intro, main, link, ...(topicLink ? [topicLink] : [])];
     // Pozisyonun görevi sırayı belirler (§3): zorlayan pozisyonda önce gölge yan, sonra onu dengeleyen potansiyel
     const full = (R[i] === 'zorluk' ? [strip(golge), strip(pot), strip(oneri)] : [strip(pot), strip(golge), strip(oneri)]).filter((x): x is string => !!x);
     let body = [...parts, ...full];
-    if (wc(body.join(' ')) > HI) body = [...parts, fillT(pick(KISA), { guc: s.guc, risk: noun(s.risk) }), ...(oneri ? [strip(oneri)!] : [])];
-    if (wc(body.join(' ')) > HI) body = [intro, link, fillT(pick(KISA), { guc: s.guc, risk: noun(s.risk) }), ...(oneri ? [strip(oneri)!] : [])];
+    if (wc(body.join(' ')) > HI) body = [...parts, fillT(pick(E ? EN_KISA : KISA), { guc: s.guc, risk: noun(s.risk) }), ...(oneri ? [strip(oneri)!] : [])];
+    if (wc(body.join(' ')) > HI) body = [intro, link, fillT(pick(E ? EN_KISA : KISA), { guc: s.guc, risk: noun(s.risk) }), ...(oneri ? [strip(oneri)!] : [])];
     // Tek runede modern anlam cümlesi Genel Özet'te yer aldığından burada kullanılmaz (kopya yok)
     const extra = [okuma ? pick(okuma) : null, d ? d.arketip : null, single && odakTxt ? firstSentence(odakTxt) : null].filter((x): x is string => !!x);
     for (const e of extra) { if (wc(body.join(' ')) >= LO) break; if (wc(body.join(' ')) + wc(e) <= HI) body.splice(body.length - 1, 0, e); }
@@ -505,11 +610,26 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   const once: Array<{ tur: RuneSectionTur; metin: string }> = [];
   const sonra: Array<{ tur: RuneSectionTur; metin: string }> = [];
   const push = (arr: typeof once, tur: RuneSectionTur, t: string | null) => { if (t) arr.push({ tur, metin: capTers(t) }); };
-  const pct = (x: number) => `%${String(x).replace('.', ',')}`;
-  const AETT_AD: Record<string, string> = { freyr: 'Freyr aetti', hagal: 'Hagal aetti', tyr: 'Tyr aetti' };
+  const pct = (x: number) => (E ? `${x}%` : `%${String(x).replace('.', ',')}`);
+  const AETT_AD: Record<string, string> = E ? EN_AETT_AD : { freyr: 'Freyr aetti', hagal: 'Hagal aetti', tyr: 'Tyr aetti' };
 
   // ——— 2 · Sembol ve aett dağılımı, yön durumu (§4, §5): ayrı hesaplar ———
-  if (n >= 2 && aett) {
+  if (n >= 2 && aett && E) {
+    const parts: string[] = [];
+    const list = (['freyr', 'hagal', 'tyr'] as const).map((k) => `${runesEn(aett[k].sayi)} from ${AETT_AD[k]} (${pct(aett[k].yuzde)})`);
+    parts.push(`The aett distribution is calculated across all the runes: ${joinTr(list)}.`);
+    if (domAett) {
+      const inA = [...cards.keys()].filter((i) => cards[i]!.takim === domAett);
+      parts.push(`${AETT_AD[domAett]} stands out; in modern symbolic readings, this aett is associated with themes of ${o.aettAlan[domAett]}. In this spread, it is carried by ${joinTr(inA.map((i) => `${nm(i)} in the ${posMid(i)} position`))}.`);
+    } else parts.push('No single aett clearly stands out; the themes of all three aettir are evenly represented.');
+    const y = o.analiz.runeYon!;
+    parts.push(`Orientation is calculated independently of the aettir: ${y.duz.sayi} upright (${pct(y.duz.yuzde)}), ${y.ters.sayi} reversed (${pct(y.ters.yuzde)}) and ${y.bagimsiz.sayi} that read the same either way (${pct(y.bagimsiz.yuzde)}); 100% in total.`);
+    if (y.uygun && y.bagimsiz.sayi > 0) parts.push(`Looking only at the ${runesEn(y.uygun.taban)} that can change orientation, ${pct(y.uygun.duz.yuzde)} are upright and ${pct(y.uygun.ters.yuzde)} reversed; this second calculation leaves out the runes that read the same either way.`);
+    else if (!y.uygun) parts.push('Since none of the runes in this spread can change orientation, no upright/reversed ratio is calculated.');
+    if (y.bagimsiz.sayi > 0) parts.push('Runes whose shape stays the same when turned 180 degrees are not given a reversed meaning; if they carry a challenging meaning, it comes from their position.');
+    parts.push('The percentages are not a positive or negative outcome, a likelihood of something happening, or a success rate; reading runes reversed is a modern interpretive approach.');
+    push(once, 'dagilim', parts.join(' '));
+  } else if (n >= 2 && aett) {
     const parts: string[] = [];
     const list = (['freyr', 'hagal', 'tyr'] as const).map((k) => `${AETT_AD[k]} ${aett[k].sayi} rune (${pct(aett[k].yuzde)})`);
     parts.push(`Aett dağılımı bütün runeler üzerinden hesaplanır: ${joinTr(list)}.`);
@@ -558,7 +678,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       if (dengeRel && rel.tur === 'destekler' && tersMi(ia)) { rel = dengeRel; [ia, ib] = [ib, ia]; }
       else if (dengeRel && rel.tur === 'besler' && tersMi(ib)) rel = dengeRel;
       const konu = o.konuCiftleri.find((x) => (x.ia === c.ia && x.ib === c.ib) || (x.ia === c.ib && x.ib === c.ia))?.konu
-        ?? `${posName(c.ia)} ile ${posMid(c.ib)}`;
+        ?? (E ? `${posName(c.ia)} and ${posMid(c.ib)}` : `${posName(c.ia)} ile ${posMid(c.ib)}`);
       const body = fillT(pick(rel.metin), {
         A: nm(ia), B: nm(ib), posA: posMid(ia), posB: posMid(ib), PosA: posName(ia), PosB: posName(ib), temaA: slotTema(ia), temaB: slotTema(ib),
       });
@@ -586,7 +706,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     // Soru yoksa "sorunuzda …" cümlesi kurulmaz (denetim R4)
     const q = !sorusuz && p.boyut && !usedQ.has(p.boyut) && soruCumle < 2 ?` ${fillT(pick(K.etkilesim.metin.soru!), { boyut: dims[p.boyut]!.ad, Boyut: upperFirst(dims[p.boyut]!.ad) })}` : '';
     if (q) { usedQ.add(p.boyut!); soruCumle++; }
-    push(sonra, 'etkilesim', `${capTers(`${nm(p.i)} ve ${nm(p.j)}`)}: ${upperFirst(p.ifade)}. ${capTers(t)}${q}`);
+    push(sonra, 'etkilesim', `${capTers(`${nm(p.i)} ${E ? 'and' : 've'} ${nm(p.j)}`)}: ${upperFirst(p.ifade)}. ${capTers(t)}${q}`);
   }
 
   // ——— 5 · Baskın runeler ve sembolik temalar (§10): gerekçeli; tek rune zorunlu değil ———
@@ -597,27 +717,33 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const merkezSay = R.filter((x) => x === 'merkez').length;
     const reason = (i: number) => {
       const r = R[i]!;
-      const acik = r === 'merkez' && merkezSay > 1 ? ROL_ACIKLAMA.merkezCok! : ROL_ACIKLAMA[r]!;
-      return `${posName(i)} konumunda yer aldığı için ${acik}`;
+      const RA = E ? EN_ROL_ACIKLAMA : ROL_ACIKLAMA;
+      const acik = r === 'merkez' && merkezSay > 1 ? RA.merkezCok! : RA[r]!;
+      return E ? `sits in the ${posName(i)} position and so ${acik}` : `${posName(i)} konumunda yer aldığı için ${acik}`;
     };
     const top = order.filter((i, k) => k < 2 || (k === 2 && R[i] === 'destek' && n >= 5)).slice(0, 3);
     for (const i of top) {
-      const why = [i === physCenter && R[i] === 'merkez' && o.def.duzen ? 'açılımın merkezinde yer aldığı için konunun özünü taşıyor' : reason(i)];
+      const center0 = i === physCenter && R[i] === 'merkez' && o.def.duzen;
+      const why = [center0 ? (E ? 'sits at the center of the spread and so carries the core of the matter' : 'açılımın merkezinde yer aldığı için konunun özünü taşıyor') : reason(i)];
       const sh = shared(i);
-      if (sh.length) why.push(`${sorusuz ? "açılımın amacıyla" : "soruyla"} en güçlü bağını ${joinAd(sh.slice(0, 2).map((b) => dims[b]!.ad))} üzerinden kuruyor`);
+      if (sh.length) why.push(E ? `forms its strongest link with ${sorusuz ? 'the purpose of the spread' : 'your question'} through ${joinAd(sh.slice(0, 2).map((b) => dims[b]!.ad))}`
+        : `${sorusuz ? "açılımın amacıyla" : "soruyla"} en güçlü bağını ${joinAd(sh.slice(0, 2).map((b) => dims[b]!.ad))} üzerinden kuruyor`);
       // D5: gösterilen etkileşimler sayılır (bütün çiftlerin sayısı ayırt edici değil)
       const k = shown.filter((p) => p.i === i || p.j === i).length;
-      if (k >= 2) why.push(`gösterilen ${k} etkileşimde yer alıyor`);
-      if (mainGroup?.primary?.includes(i) && why.length < 3) why.push(`açılımın ana teması olan ${mainGroup.ad} başlığına katkı veriyor`);
-      push(sonra, 'baskin', `${capTers(nm(i))} (${posMid(i)}): ${upperFirst(joinTr(why))}. ${fillT(pick(BASKIN_SON), { T: upperFirst(S[i]!.tema), t: S[i]!.tema })}`);
+      if (k >= 2) why.push(E ? `takes part in ${k} of the interactions shown` : `gösterilen ${k} etkileşimde yer alıyor`);
+      if (mainGroup?.primary?.includes(i) && why.length < 3) why.push(E ? `contributes to the spread’s main theme, ${mainGroup.ad}` : `açılımın ana teması olan ${mainGroup.ad} başlığına katkı veriyor`);
+      push(sonra, 'baskin', E ? `${capTers(nm(i))} (${posMid(i)}): It ${joinTr(why)}. ${fillT(pick(EN_BASKIN_SON), { t: S[i]!.tema })}`
+        : `${capTers(nm(i))} (${posMid(i)}): ${upperFirst(joinTr(why))}. ${fillT(pick(BASKIN_SON), { T: upperFirst(S[i]!.tema), t: S[i]!.tema })}`);
     }
     if (domAett) {
       const inA = [...cards.keys()].filter((i) => cards[i]!.takim === domAett);
-      push(sonra, 'baskin', `${AETT_AD[domAett]} ${aett![domAett as 'freyr'].sayi} runeyle (${joinTr(inA.map(nm))}) öne çıkıyor. Modern sembolik yorumda bu aett ${o.aettAlan[domAett]} temalarıyla ilişkilendirilir; ${sorusuz ? 'açılımın amacı' : 'sorunuz'} için bu, ${joinTr(inA.slice(0, 3).map((i) => S[i]!.tema))} temalarının ağırlık kazandığını düşündürür. Bu ağırlık bir olay ya da sonuç bildirmez.`);
+      if (E) push(sonra, 'baskin', `${AETT_AD[domAett]} stands out with ${runesEn(aett![domAett as 'freyr'].sayi)} (${joinTr(inA.map(nm))}). In modern symbolic readings, this aett is associated with themes of ${o.aettAlan[domAett]}; for ${sorusuz ? 'the purpose of the spread' : 'your question'}, this suggests that ${joinTr(inA.slice(0, 3).map((i) => S[i]!.tema))} carry extra weight. This weight does not announce an event or an outcome.`);
+      else push(sonra, 'baskin', `${AETT_AD[domAett]} ${aett![domAett as 'freyr'].sayi} runeyle (${joinTr(inA.map(nm))}) öne çıkıyor. Modern sembolik yorumda bu aett ${o.aettAlan[domAett]} temalarıyla ilişkilendirilir; ${sorusuz ? 'açılımın amacı' : 'sorunuz'} için bu, ${joinTr(inA.slice(0, 3).map((i) => S[i]!.tema))} temalarının ağırlık kazandığını düşündürür. Bu ağırlık bir olay ya da sonuç bildirmez.`);
     }
     // Sembolik tema tekrarı ile fiziksel rune tekrarı ayrıdır (açılımda aynı rune iki kez çıkmaz)
     const g = groupScores().find((x) => x.runes.length >= 2);
-    if (g) push(sonra, 'baskin', `Açılımda aynı rune tekrarlanmıyor; ancak ${joinTr(g.runes.map(nm))} birlikte ${g.ad} temasını taşıyor. ${pick(TEKRAR)}`);
+    if (g && E) push(sonra, 'baskin', `No rune repeats in this spread; however, ${joinTr(g.runes.map(nm))} together point to ${g.ad}. ${pick(EN_TEKRAR)}`);
+    else if (g) push(sonra, 'baskin', `Açılımda aynı rune tekrarlanmıyor; ancak ${joinTr(g.runes.map(nm))} birlikte ${g.ad} temasını taşıyor. ${pick(TEKRAR)}`);
   }
 
   // ——— 6 · Açılımın baskın temaları (§11): kaynak rune, pozisyon, soru bağı, temalar arası ilişki ———
@@ -649,7 +775,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     pickG.forEach((g, k) => {
       const where = joinTr(g.runes.map((i) => `${nm(i)} (${posMid(i)})`));
       const b = boyutlar.find((x) => S[g.primary[0]!]!.boyut.includes(x)) ?? boyutlar.find((x) => g.runes.some((i) => S[i]!.boyut.includes(x)));
-      const link = b && !usedLink.has(b) ? fillT(TEMA_BAG[k % TEMA_BAG.length]!, { b: dims[b]!.ad, B: upperFirst(dims[b]!.ad) }) : '';
+      const link = b && !usedLink.has(b) ? fillT((E ? EN_TEMA_BAG : TEMA_BAG)[k % TEMA_BAG.length]!, { b: dims[b]!.ad, B: upperFirst(dims[b]!.ad) }) : '';
       if (b) usedLink.add(b);
       const links2 = pickG.filter((h) => h !== g).map((h) => {
         const ps = g.primary.flatMap((i) => h.primary.map((j) => (i !== j ? pairOf(i, j) : null))).filter((x): x is Pair => !!x);
@@ -660,9 +786,14 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
         const { h: other, p } = links2[0];
         usedRel.add([g.id, other.id].sort().join('|'));
         const VERB: Record<Tur, string> = { karsit: 'gerilim içinde duruyor', golge: 'gerilim içinde duruyor', dengeleyici: 'dengeleniyor', destek: 'birbirini besliyor', tamamlayici: 'tamamlanıyor', donusum: 'aynı dönüşüm sürecinde buluşuyor', belirsizlik: 'henüz netleşmemiş aynı alanda buluşuyor', kosullu: 'koşula bağlı bir ilişki içinde duruyor' };
+        if (E) {
+          const O = `the theme of ${lc(other.ad)}`;
+          const EN_VERB: Record<Tur, string> = { karsit: `Here, this theme pulls against ${O}.`, golge: `Here, this theme pulls against ${O}.`, dengeleyici: `Here, this theme and ${O} balance each other.`, destek: `Here, this theme and ${O} nourish each other.`, tamamlayici: `Here, this theme complements ${O}.`, donusum: `Here, this theme meets ${O} in the same process of transformation.`, belirsizlik: `Here, this theme meets ${O} in an area that is not yet clear.`, kosullu: `Here, this theme stands in a conditional relationship with ${O}.` };
+          return EN_VERB[effTur(p)];
+        }
         return `${upperFirst(g.ad)}, ${other.ad} temasıyla ${VERB[effTur(p)]}.`;
       })() : '';
-      push(sonra, 'temalar', [fillT(TEMA_AC[k % TEMA_AC.length]!, { G: upperFirst(g.ad), where }), link, rel].filter(Boolean).join(' '));
+      push(sonra, 'temalar', [fillT((E ? EN_TEMA_AC : TEMA_AC)[k % TEMA_AC.length]!, { G: upperFirst(g.ad), where }), link, rel].filter(Boolean).join(' '));
     });
   }
 
@@ -680,7 +811,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     for (const i of sel) {
       const b = [...shared(i), ...S[i]!.boyut].find((x) => !usedDim2.has(x)) ?? null;
       if (b) usedDim2.add(b);
-      push(sonra, 'dikkat', `${capTers(nm(i))} (${posMid(i)}): ${upperFirst(S[i]!.risk)}. ${b ? dims[b]!.dikkat : pick(DIKKAT_EK)}`);
+      push(sonra, 'dikkat', `${capTers(nm(i))} (${posMid(i)}): ${upperFirst(S[i]!.risk)}. ${b ? dims[b]!.dikkat : pick(E ? EN_DIKKAT_EK : DIKKAT_EK)}`);
     }
   }
 
@@ -693,7 +824,20 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   {
     const zi = challenge.find((i) => i !== adviceIx) ?? null;
     const ss: string[] = [];
-    if (single) {
+    if (E) {
+      if (single) {
+        ss.push(`For ${lowerFirst(basKisa)}, the message of ${cards[0]!.ad} can be summed up as an invitation to consider ${S[0]!.tema} in light of your own circumstances.`);
+        ss.push(`In this reading, the focus falls especially on ${dims[dimOf(0)]!.ad}; thinking about the message through this lens can make ${yapici(0)} more concrete.`);
+        ss.push(`${upperFirst(oner0)} may be a simple way to bring this message into your daily life.`);
+      } else {
+        ss.push(`For ${lowerFirst(basKisa)}, its main message can be summed up as linking ${yapici(center)} with ${yapici(adviceIx)}.`);
+        ss.push(zi !== null
+          ? `${capTers(nm(adviceIx))} brings forward an attitude of ${S[adviceIx]!.guc}, while ${nm(zi)} reminds you to stay careful about ${S[zi]!.risk}.`
+          : `${capTers(nm(adviceIx))} brings forward an attitude of ${S[adviceIx]!.guc}; ${nm(center)}, for its part, suggests that this attitude can be supported by ${S[center]!.guc}.`);
+        if (top2) ss.push(`The relationship between ${nm(top2.i)} and ${nm(top2.j)} also completes this message: ${top2.ifade}.`);
+        ss.push(`So ${oner0} and ${oner1} ${pick(EN_ZEMIN)} when it comes to ${odakAd}.`);
+      }
+    } else if (single) {
       ss.push(`${basKisa} için ${cards[0]!.ad} runesinin mesajı, ${S[0]!.tema} temasını kendi koşullarınız içinde değerlendirmek olarak özetlenebilir.`);
       // Genel Özet runenin potansiyelini ve gölgesini anlatır; ana mesaj soru boyutuna odaklanır (iki bölüm birbirini kopyalamaz)
       ss.push(`Bu okumada özellikle ${dims[dimOf(0)]!.ad} öne çıkıyor; mesajı bu başlık üzerinden düşünmek, ${yapici(0)} ${tersMi(0) ? 'yönünü' : 'temasını'} somutlaştırabilir.`);
@@ -726,7 +870,11 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
   if (qp && !single) {
     const t = effTur(qp);
     const [x, y] = t === 'kosullu' ? [zOf(qp), zOf(qp) === qp.i ? qp.j : qp.i] : [qp.i, qp.j];
-    addQ(['karsit', 'golge', 'dengeleyici', 'kosullu'].includes(t) || tersMi(x) || tersMi(y)
+    const tension = ['karsit', 'golge', 'dengeleyici', 'kosullu'].includes(t) || tersMi(x) || tersMi(y);
+    if (E) addQ(tension
+      ? `Between ${S[x]!.tema} (${nm(x)}) and ${S[y]!.tema} (${nm(y)}), do you notice which one you are giving more room to these days?`
+      : `Where in your daily life might ${S[x]!.tema} (${nm(x)}) and ${S[y]!.tema} (${nm(y)}) meet in one small step?`);
+    else addQ(tension
       ? `${upperFirst(S[x]!.tema)} (${nm(x)}) ile ${S[y]!.tema} (${nm(y)}) arasında, bu sıralar hangisine daha çok alan tanıdığınızı fark ediyor musunuz?`
       : `${upperFirst(S[x]!.tema)} (${nm(x)}) ile ${S[y]!.tema} (${nm(y)}) gündelik hayatınızda hangi küçük adımda buluşabilir?`);
   }
@@ -748,21 +896,30 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     const m = center, a = adviceIx;
     const emir = (i: number) => S[i]!.emir;
     // Soru yoksa "sorunuz" yerine açılımın amacı anılır (denetim R4)
-    const baglam = sorusuz ? 'açılımın amacı' : 'sorunuz';
-    const yonNot = (i: number) => (cards[i]!.tersOlmaz
+    const baglam = E ? (sorusuz ? 'the purpose of the spread' : 'your question') : sorusuz ? 'açılımın amacı' : 'sorunuz';
+    const yonNot = (i: number) => (E ? (cards[i]!.tersOlmaz
+      ? `${cards[i]!.ad} reads the same either way, so it takes its meaning not from its orientation but from its position and ${baglam}.`
+      : reversed[i] ? `Reading ${cards[i]!.ad} reversed may suggest that ${K.sozluk.get(cards[i]!.id)!.duz.tema} is being experienced in a more inward way for now; it may help to read this not as a warning but as an invitation to awareness.`
+        : `${cards[i]!.ad} appearing upright does not on its own mean a positive outcome; its meaning is shaped by its position and ${baglam}.`)
+      : cards[i]!.tersOlmaz
       ? `${cards[i]!.ad} yön bağımsız bir rune olduğundan anlamını yönden değil, konumdan ve ${sorusuz ? 'açılımın amacından' : 'sorunuzdan'} alıyor.`
       : reversed[i] ? `${cards[i]!.ad} runesinin ters okunması, ${K.sozluk.get(cards[i]!.id)!.duz.tema} temasının şimdilik daha içe dönük biçimde yaşandığını düşündürebilir; bunu bir uyarı değil, farkındalık daveti olarak okumak yararlı olabilir.`
         : `${cards[i]!.ad} runesinin düz okunması tek başına olumlu bir sonuç anlamına gelmez; anlamını konum ve ${baglam} belirler.`);
     let temel: string;
     if (single) {
       // Tek rune (kalite §12: 100–150 kelime): tema ve soruya yanıt, gölge yan, gündelik öneri; ardından temel mesaj
-      P.push({ req: [`${cards[0]!.ad}, ${basMid} için ${S[0]!.tema} temasını öne çıkarıyor.`, `Bu soruda rune, ${S[0]!.guc} yönünde bir yaklaşımın yol gösterici olabileceğini düşündürüyor.`], opt: [o.K.sozluk.get(cards[0]!.id)!.modern, yonNot(0)] });
-      P.push({ req: [`Gölge yönü ise ${riskN(0)} olabilir; bunu fark etmek, ${acc(takeFor(0))} kolaylaştırabilir.`], opt: [`${upperFirst(dims[dimOf(0)]!.ad)} konusu, ${cards[0]!.ad} için bu okumada üzerinde durmaya değer bir başlık.`] });
+      P.push({ req: E ? [`For ${basMid}, ${cards[0]!.ad} brings ${S[0]!.tema} into focus.`, `Here the rune suggests that ${S[0]!.guc} may help guide you.`]
+        : [`${cards[0]!.ad}, ${basMid} için ${S[0]!.tema} temasını öne çıkarıyor.`, `Bu soruda rune, ${S[0]!.guc} yönünde bir yaklaşımın yol gösterici olabileceğini düşündürüyor.`], opt: [o.K.sozluk.get(cards[0]!.id)!.modern, yonNot(0)] });
+      P.push(E ? { req: [`Its shadow side may be ${riskN(0)}; noticing this may make room for ${takeFor(0)}.`], opt: [`In this reading, ${cards[0]!.ad} suggests that ${dims[dimOf(0)]!.ad} may be worth dwelling on.`] }
+        : { req: [`Gölge yönü ise ${riskN(0)} olabilir; bunu fark etmek, ${acc(takeFor(0))} kolaylaştırabilir.`], opt: [`${upperFirst(dims[dimOf(0)]!.ad)} konusu, ${cards[0]!.ad} için bu okumada üzerinde durmaya değer bir başlık.`] });
       // Öneri runenin kendi boyutundan; önceki cümleye nedensel bağlanmaz (denetim R5: "Bu yüzden" gerekçesiz kalıyordu)
       // Öneri havuzu tükendiğinde dönen nötr öbek zaten "gündelik hayatınıza" der: "Gündelik hayatta" ile başlatılmaz (bulgu C)
       const r3 = takeFor(0);
-      P.push({ req: [`${NOTR_RE.test(r3) ? upperFirst(r3) : `Gündelik hayatta ${r3}`}, ${cards[0]!.ad} okumasının bu dönem için önerdiği yapıcı bir adım olabilir.`], opt: [`${upperFirst(posMid(0))} konumunda ${cards[0]!.ad}, ${yapici(0)} ${tersMi(0) ? 'yönünü' : 'temasını'} gündelik kararlarınıza taşımayı öneriyor.`, `${upperFirst(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${de(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${cards[0]!.ad} okumasında göz önünde tutulabilecek bir başlık.`] });
-      temel = `${upperFirst(emir(0))}; ${riskN(0)} karşısında uyanık kalmak bu adımı daha dengeli kılabilir.`;
+      const d2 = dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad;
+      if (E) P.push({ req: [`${EN_NOTR_RE.test(r3) ? upperFirst(r3) : `In daily life, ${r3}`} may be a constructive step that the ${cards[0]!.ad} reading suggests for this period.`],
+        opt: [`In the ${posMid(0)} position, ${cards[0]!.ad} suggests making ${yapici(0)} part of your everyday decisions.`, `${upperFirst(d2)} may also be worth keeping in mind in the ${cards[0]!.ad} reading.`] });
+      else P.push({ req: [`${NOTR_RE.test(r3) ? upperFirst(r3) : `Gündelik hayatta ${r3}`}, ${cards[0]!.ad} okumasının bu dönem için önerdiği yapıcı bir adım olabilir.`], opt: [`${upperFirst(posMid(0))} konumunda ${cards[0]!.ad}, ${yapici(0)} ${tersMi(0) ? 'yönünü' : 'temasını'} gündelik kararlarınıza taşımayı öneriyor.`, `${upperFirst(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${de(dims[S[0]!.boyut.find((b) => b !== dimOf(0)) ?? dimOf(0)]!.ad)} ${cards[0]!.ad} okumasında göz önünde tutulabilecek bir başlık.`] });
+      temel = E ? `${upperFirst(emir(0))}; watching out for ${riskN(0)} can make this step more balanced.` : `${upperFirst(emir(0))}; ${riskN(0)} karşısında uyanık kalmak bu adımı daha dengeli kılabilir.`;
     } else {
       // Sentez sırası (kalite §11, §13): atmosfer ve soruya yanıt → fırsatlar ve kaynaklar → dikkat edilecek konu →
       // dengeleyen rune ve ilişkiler → olası gelişim ya da öneri (pozisyon varsa) → bütün açılımın günlük hayata önerisi
@@ -782,7 +939,20 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       if (eslik !== null) mentioned.add(eslik);
 
       // P1: genel atmosfer, ana tema ve sorunun sembolik yanıtı
-      P.push({
+      if (E) P.push({
+        req: [
+          sorusuz ? `The overall atmosphere of the spread takes shape around ${S[m]!.tema}; this connects directly to the purpose of the ${acilimKok} spread.`
+            : `In response to ${basMid}, the overall atmosphere of the spread takes shape around ${S[m]!.tema}.`,
+          `${capTers(nm(m))} in the ${posMid(m)} position ${sorusuz ? 'guides this spread' : 'answers this question'} through ${S[m]!.guc}; ${sorusuz ? 'this direction' : 'this answer'} may become clearer especially when it comes to ${dims[dimOf(m)]!.ad}.`,
+        ],
+        opt: [yonNot(m), o.K.sozluk.get(cards[m]!.id)!.modern,
+          ...(domAett ? [`Since ${AETT_AD[domAett]} stands out, themes of ${o.aettAlan[domAett]} can also be read as part of this atmosphere.`] : []),
+          ...(eslik !== null
+          ? [tersMi(eslik)
+            ? `${capTers(nm(eslik))}, for its part, adds a side that needs attention to this picture from the ${posMid(eslik)} position through ${S[eslik]!.tema}.`
+            : `${capTers(nm(eslik))} also accompanies this main theme from the ${posMid(eslik)} position through ${S[eslik]!.tema}.`] : [])],
+      });
+      else P.push({
         req: [
           sorusuz ? `Açılımın genel atmosferi ${S[m]!.tema} etrafında şekilleniyor; bu, ${acilimKok} açılımının amacıyla doğrudan ilişkili.`
             : `Açılımın genel atmosferi, ${basMid} karşısında ${S[m]!.tema} etrafında şekilleniyor.`,
@@ -800,7 +970,17 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       for (const [k, i] of sup.slice(0, n > 6 ? 5 : 3).entries()) {
         mentioned.add(i);
         const b = dimOf(i);
-        const s = R[i] === 'gecmis'
+        const s = E ? (R[i] === 'gecmis'
+          ? (k % 2 === 0
+            ? `${capTers(nm(i))} in the ${posName(i)} position suggests that the experience of ${S[i]!.tema} you have carried into the present is shaping today’s picture.`
+            : `${capTers(nm(i))}, too, shows from the ${posMid(i)} position that ${S[i]!.tema} may be an influence reaching from earlier experiences into the present.`)
+          : k === 0 ? `${capTers(nm(i))} in the ${posMid(i)} position offers ${tersMi(i) ? S[i]!.guc : S[i]!.tema} as an opportunity; ${takeFor(i)} can make this opportunity concrete.`
+            : k === 1 ? `${capTers(nm(i))} in the ${posName(i)} position, for its part, reminds you of your strength in ${S[i]!.guc}; it may help to apply this to ${dims[b]!.ad}.`
+              : k === 2 ? (tersMi(i) ? `${capTers(nm(i))} also points to an opportunity for ${S[i]!.guc}.` : `${upperFirst(S[i]!.tema)}, which ${nm(i)} brings, is another resource you have at hand.`)
+                : k === 3 ? `${capTers(nm(i))} offers an opportunity for ${S[i]!.guc} in the ${posMid(i)} position.`
+                  : tersMi(i) ? `${capTers(nm(i))} also adds an opportunity for ${S[i]!.guc} to the picture.`
+                    : `${capTers(nm(i))} also enriches this picture with ${S[i]!.tema}.`)
+          : R[i] === 'gecmis'
           ? (k % 2 === 0
             ? `${posName(i)} konumundaki ${nm(i)}, bugüne taşıdığınız ${S[i]!.tema} deneyiminin bugünkü tabloyu biçimlendirdiğini düşündürüyor.`
             : `${capTers(nm(i))} ${de(cards[i]!.ad)} ${posMid(i)} konumundan, ${S[i]!.tema} temasının önceki deneyimlerden bugüne uzanan bir etki olabileceğini gösteriyor.`)
@@ -817,35 +997,47 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       // P3: dikkat edilmesi gereken temel konu
       if (z !== null) {
         mentioned.add(z);
-        const p3 = [
+        const p3 = E ? [
+          z === m
+            ? `The core issue the spread draws attention to lies in the shadow side of the same rune: ${riskN(m)}.`
+            : `The core issue the spread draws attention to is the shadow side of ${S[z]!.tema}, seen in ${nm(z)}: ${riskN(z)}.`,
+          `Noticing this side of ${S[z]!.tema} may make room for ${takeFor(z)}.`,
+        ] : [
           z === m
             ? `Açılımın dikkat çektiği temel konu, aynı runenin gölge yanında saklı: ${riskN(m)}.`
             : `Açılımın dikkat çektiği temel konu, ${nm(z)} runesinde görünen ${S[z]!.tema} temasının gölge yanı: ${riskN(z)}.`,
           `${upperFirst(S[z]!.tema)} temasının bu yanını fark ettiğinizde ${takeFor(z)} kolaylaşabilir.`,
         ];
-        const opt3 = ch[1] !== undefined ? [`${capTers(nm(ch[1]))} için de ${riskN(ch[1])} üzerinde durulmaya değer bir gölge yön olabilir.`] : [];
+        const opt3 = ch[1] !== undefined && E ? [`${nm(ch[1])}, too, may have a shadow side worth dwelling on: ${riskN(ch[1])}.`] : ch[1] !== undefined ? [`${capTers(nm(ch[1]))} için de ${riskN(ch[1])} üzerinde durulmaya değer bir gölge yön olabilir.`] : [];
         if (ch[1] !== undefined) mentioned.add(ch[1]);
-        if (ch[2] !== undefined) { opt3.push(`${capTers(nm(ch[2]))} tarafında da fark edilmesi yararlı bir gölge var: ${riskN(ch[2])}.`); mentioned.add(ch[2]); }
+        if (ch[2] !== undefined) { opt3.push(E ? `There is also a shadow worth noticing on the side of ${nm(ch[2])}: ${riskN(ch[2])}.` : `${capTers(nm(ch[2]))} tarafında da fark edilmesi yararlı bir gölge var: ${riskN(ch[2])}.`); mentioned.add(ch[2]); }
         // Gölge ifadesi sayfadaki dikkat bölümüyle kopya sayılıp düşerse paragraf kaybolmasın (R3 ile "geride bırakılacaklar"
         // pozisyonları da bu paragrafa girer): gölge öbeğini tekrar etmeyen yedek cümle
         // (tema ve pozisyon öbeği birlikte kullanılmaz: pozisyon bölümündeki cümlelerle sekiz sözcüklük kopya oluşturur)
-        const yedek3 = `Bu açılımda ${nm(z)} runesinin işaret ettiği zorlayıcı yan, ${posMid(z)} konumunda kendini gösteriyor; onu fark etmek, sürecin geri kalanını daha hafif taşımanıza yardım edebilir.`;
+        const yedek3 = E ? `In this spread, the challenging side that ${nm(z)} points to shows itself in the ${posMid(z)} position; noticing it may help you carry the rest of the process more lightly.` : `Bu açılımda ${nm(z)} runesinin işaret ettiği zorlayıcı yan, ${posMid(z)} konumunda kendini gösteriyor; onu fark etmek, sürecin geri kalanını daha hafif taşımanıza yardım edebilir.`;
         P.push({ req: p3, opt: opt3, yedek: yedek3 });
       } else {
-        P.push({ req: [`Açılımda zorlayan bir konum ya da ters rune bulunmuyor; yine de ${nm(m)} için ${riskN(m)} üzerinde durulmaya değer bir gölge yön olabilir.`], opt: [] });
+        P.push({ req: [E ? `There is no challenging position or reversed rune in this spread; even so, ${riskN(m)} may be a shadow side of ${nm(m)} worth dwelling on.` : `Açılımda zorlayan bir konum ya da ters rune bulunmuyor; yine de ${nm(m)} için ${riskN(m)} üzerinde durulmaya değer bir gölge yön olabilir.`], opt: [] });
       }
       // P4: destekleyici ve zorlayıcı temaların dengelenmesi, runeler arası ilişkiler
       const p4: string[] = [], opt4: string[] = [];
       if (z !== null && bal !== null) {
         mentioned.add(bal);
-        p4.push(`${capTers(nm(bal))} bu noktada bir denge unsuru olarak öne çıkıyor; ${S[bal]!.tema}, ${S[z]!.tema} temasını ${pick(DENGE_YON)}.`);
-        if (balP && effTur(balP) === 'kosullu') p4.push(`Bu denge, ${riskN(z)} fark edildiğinde daha kolay kurulabilir.`);
+        if (E) p4.push(`${capTers(nm(bal))} stands out here as an element of balance; ${S[bal]!.tema} can ${fillT(pick(EN_DENGE_YON), { z: S[z]!.tema })}.`);
+        else p4.push(`${capTers(nm(bal))} bu noktada bir denge unsuru olarak öne çıkıyor; ${S[bal]!.tema}, ${S[z]!.tema} temasını ${pick(DENGE_YON)}.`);
+        if (balP && effTur(balP) === 'kosullu') p4.push(E ? `This balance may be easier to strike once ${riskN(z)} is noticed.` : `Bu denge, ${riskN(z)} fark edildiğinde daha kolay kurulabilir.`);
       }
       // Aynı ifadeli iki ilişki özette bir kez anılır
       const rel = shown.filter((p, k) => p !== balP && shown.findIndex((q) => q.ifade === p.ifade) === k);
       for (const [k, p] of rel.slice(0, n > 6 ? 5 : 3).entries()) {
         const t = effTur(p);
-        const s = t === 'kosullu'
+        const s = E ? (t === 'kosullu'
+          ? `The conditional relationship between ${nm(p.i)} and ${nm(p.j)} brings up the idea of ${p.ifade}.`
+          : k === 0 ? `Looking at the relationships between the runes, ${nm(p.i)} and ${nm(p.j)} together bring forward the idea of ${p.ifade}.`
+            : k === 1 ? `${capTers(nm(p.i))} and ${nm(p.j)}, for their part, connect through ${p.ifade}.`
+              : k === 2 ? `The bond between ${nm(p.i)} and ${nm(p.j)} also supports the idea of ${p.ifade}.`
+                : `Another relationship forms between ${nm(p.i)} and ${nm(p.j)}, carrying the idea of ${p.ifade}.`)
+          : t === 'kosullu'
           ? `${capTers(nm(p.i))} ile ${nm(p.j)} arasındaki koşula bağlı ilişki, ${p.ifade} fikrini gündeme getiriyor.`
           : k === 0 ? `Runeler arasındaki ilişkilere bakıldığında ${nm(p.i)} ile ${nm(p.j)} birlikte, ${p.ifade} fikrini öne çıkarıyor.`
             : k === 1 ? `${capTers(nm(p.i))} ve ${nm(p.j)} ise ${p.ifade} yönünde birbirine bağlanıyor.`
@@ -856,8 +1048,8 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       }
       // Merkez ve öneri aynı runeyse ikinci pencere önem sırasındaki öteki rune (aynı rune iki kez anılmaz)
       const b2 = a !== m ? a : (order.find((i) => i !== m) ?? m);
-      const pencere = `${b2 !== m ? `${capTers(nm(m))} ve ${nm(b2)}` : capTers(nm(m))}, ${sorusuz ? 'açılımın amacına' : 'sorunuza'} farklı yönlerden bakan ${b2 !== m ? 'iki pencere' : 'bir pencere'} gibi okunabilir.`;
-      if (!p4.length) p4.push(`Aralarında doğrudan bir sembolik kural bulunmasa da ${lowerFirst(pencere)}`);
+      const pencere = E ? `${b2 !== m ? `${capTers(nm(m))} and ${nm(b2)}` : capTers(nm(m))} can be read as ${b2 !== m ? 'two windows' : 'a window'} looking at ${sorusuz ? 'the purpose of the spread' : 'your question'} from different directions.` : `${b2 !== m ? `${capTers(nm(m))} ve ${nm(b2)}` : capTers(nm(m))}, ${sorusuz ? 'açılımın amacına' : 'sorunuza'} farklı yönlerden bakan ${b2 !== m ? 'iki pencere' : 'bir pencere'} gibi okunabilir.`;
+      if (!p4.length) p4.push(E ? `Although there is no direct symbolic rule between them, ${pencere.replace(/^Reversed /u, 'reversed ')}` : `Aralarında doğrudan bir sembolik kural bulunmasa da ${lowerFirst(pencere)}`);
       // Kopya denetimi ilişki cümlelerini düşürürse paragraf kaybolmasın diye son yedek (sayfada geçmeyen cümle)
       const yedek4 = b2 !== m ? pencere : undefined;
       P.push({ req: p4, opt: opt4, yedek: yedek4 });
@@ -870,10 +1062,23 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
         if (s5b >= 0) mentioned.add(s5b);
         // Öneriler o runenin kendi boyutundan (R5); "denemeyi deneyebilirsiniz" yinelemesi olmasın diye fiil kalıbı kullanılmaz (R8)
         const t5 = tersMi(s5);
-        const yon5 = s5b >= 0 ? `${posName(s5b)} konumundaki ${nm(s5b)}, ${t5 ? `bu eğilimin ${S[s5b]!.guc} yoluyla dengelenebileceğini` : `bu yöne ${S[s5b]!.guc} yoluyla ulaşılabileceğini`} düşündürüyor.` : null;
+        const yon5 = s5b >= 0 && E ? `${capTers(nm(s5b))} in the ${posName(s5b)} position suggests that ${t5 ? `this tendency can be balanced through ${S[s5b]!.guc}` : `this direction can be reached through ${S[s5b]!.guc}`}.` : s5b >= 0 ? `${posName(s5b)} konumundaki ${nm(s5b)}, ${t5 ? `bu eğilimin ${S[s5b]!.guc} yoluyla dengelenebileceğini` : `bu yöne ${S[s5b]!.guc} yoluyla ulaşılabileceğini`} düşündürüyor.` : null;
         // Bulgu A ve B: ters runenin gölge teması "desteklenecek yön" ya da "yol" olarak sunulmaz; "olası gelişim yönü" yalnız
         // geleceğe dönük sonuç pozisyonlarında kullanılır
-        P.push(R[s5] === 'sonuc'
+        if (E) P.push(R[s5] === 'sonuc'
+          ? { req: [GELISIM_POZ.has(o.positions[s5]!)
+            ? (t5
+              ? `${capTers(nm(s5))}, for its part, suggests that ${S[s5]!.tema} may become more pronounced as the process develops; this is not a fixed outcome but a possibility that can change with your current attitudes.`
+              : `${capTers(nm(s5))}, for its part, represents the possible direction of the process. The process may move toward ${S[s5]!.tema}; this is not a fixed outcome but a possibility your current attitudes point to.`)
+            : (t5
+              ? `${capTers(nm(s5))} in the ${posName(s5)} position, for its part, shows that ${S[s5]!.tema} calls for attention across the whole picture; this is not a fixed outcome but a situation that can change as it is noticed.`
+              : `${capTers(nm(s5))} in the ${posName(s5)} position, for its part, brings ${S[s5]!.tema} forward across the whole picture; this is not a fixed outcome but a direction your current attitudes point to.`)], opt: [
+            ...(yon5 ? [yon5] : []),
+            t5 ? `${upperFirst(takeFor(s5))} may be one way to soften this tendency.` : `${upperFirst(takeFor(s5))} may be one way to support ${S[s5]!.tema}.`] }
+          : { req: [t5
+            ? `${capTers(nm(s5))} in the ${posName(s5)} position, for its part, shows that the way forward may lie in ${S[s5]!.guc}.`
+            : `${capTers(nm(s5))} in the ${posName(s5)} position, for its part, shows that the way forward may open through ${S[s5]!.tema}.`], opt: [`${upperFirst(takeFor(s5))} may be one way to bring the advice of ${nm(s5)} into daily life.`] });
+        else P.push(R[s5] === 'sonuc'
           ? { req: [GELISIM_POZ.has(o.positions[s5]!)
             ? (t5
               ? `${capTers(nm(s5))} ise sürecin olası gelişiminde ${S[s5]!.tema} eğiliminin belirginleşebileceğini düşündürüyor; bu belirlenmiş bir sonuç değil, bugünkü tutumlarınızla değişebilecek bir olasılık.`
@@ -888,7 +1093,7 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
             : `${posName(s5)} konumundaki ${nm(s5)} ise yolun ${S[s5]!.tema} üzerinden açılabileceğini gösteriyor.`], opt: [`${upperFirst(takeFor(s5))}, ${nm(s5)} runesinin önerisini gündelik hayata taşımanın bir yolu olabilir.`] });
       }
       // Anılmayan runeler bütünlük için seçmeli cümle olarak (kalite §5: hiçbir rune dışarıda kalmaz)
-      for (const i of cards.keys()) if (!mentioned.has(i)) P[p4Ix]!.opt.push(`${capTers(nm(i))} ${de(cards[i]!.ad)} ${posMid(i)} konumunda ${S[i]!.tema} yönüyle tabloya ${pick(TABLO_SON)}`);
+      for (const i of cards.keys()) if (!mentioned.has(i)) P[p4Ix]!.opt.push(E ? `${capTers(nm(i))} in the ${posMid(i)} position ${pick(EN_TABLO_SON)} through ${S[i]!.tema}.` : `${capTers(nm(i))} ${de(cards[i]!.ad)} ${posMid(i)} konumunda ${S[i]!.tema} yönüyle tabloya ${pick(TABLO_SON)}`);
       // P6: bütün açılımın sentezi ve gündelik öneriler
       // İlk öneri yalnız merkez ve öneri runelerinin kendi boyutlarından (R5: iki runeye bağlanan öneri onlardan gelir);
       // ötekiler runelerin boyutlarından. İskelet açılıma göre çeşitlenir (R7).
@@ -902,17 +1107,19 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       const r0own = ma.find((x) => !usedRec.has(x)) ?? null;
       if (r0own) usedRec.add(r0own);
       const recs = [r0own ?? take(...otherDims), take(...otherDims), take(...otherDims)];
-      const sv = { N: N_AD[n] ?? String(n), A: nm(m), B: nm(b2), r0: recs[0]!, r1: recs[1]!, R1: upperFirst(recs[1]!), da1: de(recs[1]!), r2: recs[2]!, R2: upperFirst(recs[2]!), da2: de(recs[2]!), temaA: yapici(a) };
+      const sv = { N: (E ? EN_N_AD : N_AD)[n] ?? String(n), A: nm(m), B: nm(b2), r0: recs[0]!, r1: recs[1]!, R1: upperFirst(recs[1]!), da1: de(recs[1]!), r2: recs[2]!, R2: upperFirst(recs[2]!), da2: de(recs[2]!), temaA: yapici(a) };
       // Öneri havuzu tükenince dönen nötr ifade sentezde tekrar edilmez: ikinci cümle ve kapanış cümlesi o durumda düşer
-      const notr = (x: string) => NOTR_RE.test(x);
-      const bas6 = capTers(fillT(pick(r0own ? SENTEZ_BAS : SENTEZ_BAS_ADSIZ), sv)).split(/(?<=[.!?])\s+/);
+      const notr = (x: string) => (E ? EN_NOTR_RE : NOTR_RE).test(x);
+      const bas6 = capTers(fillT(pick(E ? (r0own ? EN_SENTEZ_BAS : EN_SENTEZ_BAS_ADSIZ) : r0own ? SENTEZ_BAS : SENTEZ_BAS_ADSIZ), sv)).split(/(?<=[.!?])\s+/);
       P.push({
         // Şablon iki cümledir; cümleler ayrı öğe olarak verilir (smooth() art arda aynı yüklemi cümle düzeyinde düzeltir)
         req: notr(recs[1]!) ? bas6.slice(0, 1) : bas6,
         opt: [
-          ...(n >= 6 && mainGroup?.primary?.length ? [`${upperFirst(joinTr(mainGroup.primary.slice(0, 2).map(nm)))} ile belirginleşen ${mainGroup.ad} teması, ${lowerFirst(N_AD[n] ?? String(n))} runenin ortak çizgisi gibi okunabilir.`] : []),
-          ...(notr(recs[2]!) || notr(recs[1]!) ? [] : [fillT(pick(SENTEZ_SON), sv)]),
-          ...(n >= 4 && b2 !== m ? [`${upperFirst(yapici(m))} ile ${yapici(b2)} bu açılımın en belirgin iki yönü olduğundan, bu dönemde önceliği hangisine vereceğinizi seçmek yararlı olabilir.`] : []),
+          ...(n >= 6 && mainGroup?.primary?.length && E ? [`Brought out by ${joinTr(mainGroup.primary.slice(0, 2).map(nm))}, ${mainGroup.ad} can be read as the common thread of the ${EN_N_AD[n] ?? String(n)} runes.`] : []),
+          ...(n >= 6 && mainGroup?.primary?.length && !E ? [`${upperFirst(joinTr(mainGroup.primary.slice(0, 2).map(nm)))} ile belirginleşen ${mainGroup.ad} teması, ${lowerFirst(N_AD[n] ?? String(n))} runenin ortak çizgisi gibi okunabilir.`] : []),
+          ...(notr(recs[2]!) || notr(recs[1]!) ? [] : [fillT(pick(E ? EN_SENTEZ_SON : SENTEZ_SON), sv)]),
+          ...(n >= 4 && b2 !== m && E ? [`Since ${yapici(m)} and ${yapici(b2)} are the two most prominent directions in this spread, it may help to choose which one to prioritize in this period.`] : []),
+          ...(n >= 4 && b2 !== m && !E ? [`${upperFirst(yapici(m))} ile ${yapici(b2)} bu açılımın en belirgin iki yönü olduğundan, bu dönemde önceliği hangisine vereceğinizi seçmek yararlı olabilir.`] : []),
         ],
       });
       // Küçük açılımlarda (3 rune ve altı) olası gelişim cümlesi ilişkiler paragrafına katılır (paragraf dengesi)
@@ -920,10 +1127,18 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
       // Temel mesaj (kalite §14): bir–iki cümle; runelerin emir kipindeki önerilerinden, açılıma özgü
       const x = [bal, ...sup, ...order].find((i) => i !== null && i !== m && i !== a && i !== z) ?? null;
       const head = x !== null && x !== undefined ? `${upperFirst(emir(m))}, ${emir(x)}` : upperFirst(emir(m));
+      if (E) {
+        const items = [emir(m), ...(x !== null && x !== undefined ? [emir(x)] : [])];
+        temel = a === m ? `${upperFirst(listEn(items))}.`
+          : z !== null && z !== a && z !== m ? `${upperFirst(listEn(items))}; instead of ${S[z]!.risk}, ${emir(a)}.`
+            : `${upperFirst(listEn([...items, emir(a)]))}.`;
+        if (wc(temel) < 12) temel += ` ${mesajAd} may rest on firmer ground through these steps.`;
+      } else {
       temel = a === m ? `${head}.`
         : z !== null && z !== a && z !== m ? `${head} ve ${S[z]!.risk} yerine ${emir(a)}.`
           : `${head} ve ${emir(a)}.`;
       if (wc(temel) < 12) temel += ` ${mesajAd}, bu adımlarla daha sağlam bir zemine oturabilir.`;
+      }
     }
     // Uzunluk: önce zorunlu cümleler; hedefe kadar seçmeli cümleler sırayla eklenir, üst sınır aşılmaz (temel mesaj dahil)
     const grams = pageGrams();
@@ -959,8 +1174,8 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     // Yalnız emir kipindeki öneriler ve okuma içinde bir kez kullanılan öneri öbekleri maskelenir; tema, destek, gölge ve
     // etkileşim ifadeleri maskelenmez (rune adlarıyla birlikte sayfadaki cümleleri tekrar edebilirler)
     masks ??= [...new Set([...S.flatMap((s) => [s.emir]), ...Object.values(dims).map((d) => d.oneri)])]
-      .map((x) => x.toLocaleLowerCase('tr')).sort((a, b) => b.length - a.length);
-    let low = t.toLocaleLowerCase('tr');
+      .map((x) => lc(x)).sort((a, b) => b.length - a.length);
+    let low = lc(t);
     for (const m of masks) low = low.split(m).join(' ◆ ');
     return low.replace(/[’'"“”«».,;:!?…()\-–—]/g, ' ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
   }
@@ -975,8 +1190,8 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
    * ikinci cümleye bağlaç eklenir, yüklem eş anlamlısıyla değiştirilir.
    */
   function smooth(ps: string[][]) {
-    const first = (t: string) => (t.match(/\p{L}+/u)?.[0] ?? '').toLocaleLowerCase('tr');
-    const last = (t: string) => (t.match(/(\p{L}+)[^\p{L}]*$/u)?.[1] ?? '').toLocaleLowerCase('tr');
+    const first = (t: string) => lc(t.match(/\p{L}+/u)?.[0] ?? '');
+    const last = (t: string) => lc(t.match(/(\p{L}+)[^\p{L}]*$/u)?.[1] ?? '');
     const ALT: Record<string, string> = {
       düşündürüyor: 'akla getiriyor', 'çıkarıyor': 'belirginleştiriyor', gösteriyor: 'ortaya koyuyor', simgeliyor: 'yansıtıyor',
       çekiyor: 'işaret ediyor', taşıyor: 'barındırıyor', sunuyor: 'veriyor', kolaylaştırabilir: 'destekleyebilir', destekleyebilir: 'besleyebilir',
@@ -989,6 +1204,13 @@ export function buildRuneReading(o: RuneInput): RuneBuilt {
     let k = 0;
     for (const p of ps) for (let j = 0; j < p.length; j++) {
       let t = p[j]!;
+      // İngilizce: art arda aynı sözcükle başlayan cümlelere bağlaç eklenir (işlev sözcükleri hariç); yüklem eş anlamlısı yoktur
+      if (E) {
+        if (prev && first(t) === first(prev) && !/^(the|this|in|it|a|an|for|your|and|as|when)$/u.test(first(t))) t = `${EN_SMOOTH_CONN[k++ % EN_SMOOTH_CONN.length]} ${proper(t) ? t : t.startsWith('Reversed ') ? `reversed ${t.slice(9)}` : lowerFirst(t)}`;
+        p[j] = t;
+        prev = t;
+        continue;
+      }
       if (prev && first(t) === first(prev) && !/^(olabilir|edebilir)$/u.test(first(t))) t = `${CONN[k++ % CONN.length]} ${t.startsWith('Ters ') || proper(t) ? t : lowerFirst(t)}`.replace(/ Ters /u, ' ters ');
       const l = last(t);
       if (prev && l === last(prev) && ALT[l] && !/^(olabilir|edebilir|ediyor)$/u.test(l)) t = t.replace(new RegExp(`${l}([^\\p{L}]*)$`, 'u'), `${ALT[l]}$1`);

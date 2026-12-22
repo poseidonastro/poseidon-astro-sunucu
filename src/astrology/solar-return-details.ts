@@ -1,3 +1,4 @@
+import { L } from '../i18n/locale.ts';
 import { bodyPosition, ephemerisVersion } from '../ephemeris/swiss.ts';
 import { LUMINARY_ORB_BONUS, MAJOR_ASPECTS } from './aspects.ts';
 import { rulerOf, type Planet, type RulerSystem } from './dignities.ts';
@@ -95,15 +96,15 @@ export function solarReturnDetails(natal: NatalChart, sr: ChartAt, returnAt: str
 /** Hesap bilgileri (Rapor ve Hesap Bilgileri menüsü; ücretsiz planda da açık, ağır hesap yok). */
 export function srCalcInfo(natal: NatalChart, sr: ChartAt, system: RulerSystem) {
   return {
-    yontem: 'Solar Return: Güneş\'in doğumdaki tropikal, yermerkezli, görünür ekliptik boylamına yeniden ulaştığı an (ikiye bölme, ~1 saniye).',
+    yontem: L('Solar Return: Güneş\'in doğumdaki tropikal, yermerkezli, görünür ekliptik boylamına yeniden ulaştığı an (ikiye bölme, ~1 saniye).', 'Solar return: the moment when the Sun returns to the apparent geocentric ecliptic longitude it occupied at birth, measured in the tropical zodiac (bisection, ~1 second).'),
     efemeris: `Swiss Ephemeris ${ephemerisVersion()}`,
-    zodyak: 'Tropikal',
+    zodyak: L('Tropikal', 'Tropical'),
     evSistemi: sr.houses ? { istenen: sr.houses.requested, kullanilan: sr.houses.used } : null,
-    dugum: natal.engine.node === 'mean' ? 'Ortalama düğüm' : 'Gerçek düğüm',
-    lilith: 'Ortalama apoje (Kara Ay; Swiss Ephemeris ortalama ay apojesi)',
-    yonetici: system === 'traditional' ? 'Geleneksel yöneticiler' : 'Modern yöneticiler',
-    orb: `Ana açılar: ${Object.entries(MAJOR_ASPECTS).map(([k, v]) => `${k === 'conjunction' ? 'kavuşum' : k === 'opposition' ? 'karşıt' : k === 'trine' ? 'üçgen' : k === 'square' ? 'kare' : 'altmışlık'} ${v.orb}°`).join(', ')}; Güneş ya da Ay içeren açılara +${LUMINARY_ORB_BONUS}°. Natal–Solar açılarda da aynı tablo.`,
-    yuvarlama: 'Ekranda dereceler dakikaya yuvarlanır (ör. 28°46,6′ → 28°47′); hesaplar tam duyarlıkla yapılır.',
-    ayDonusu: 'Aylık dönemlendirme (K52-A): Ay\'ın doğum haritasındaki boylamına her dönüşü; aynı efemeris motoru.',
+    dugum: natal.engine.node === 'mean' ? L('Ortalama düğüm', 'Mean node') : L('Gerçek düğüm', 'True node'),
+    lilith: L('Ortalama apoje (Kara Ay; Swiss Ephemeris ortalama ay apojesi)', 'Mean apogee (Black Moon; Swiss Ephemeris mean lunar apogee)'),
+    yonetici: system === 'traditional' ? L('Geleneksel yöneticiler', 'Traditional rulers') : L('Modern yöneticiler', 'Modern rulers'),
+    orb: `${L('Ana açılar', 'Major aspects')}: ${Object.entries(MAJOR_ASPECTS).map(([k, v]) => `${L(k === 'conjunction' ? 'kavuşum' : k === 'opposition' ? 'karşıt' : k === 'trine' ? 'üçgen' : k === 'square' ? 'kare' : 'altmışlık', k)} ${v.orb}°`).join(', ')}${L(`; Güneş ya da Ay içeren açılara +${LUMINARY_ORB_BONUS}°. Natal–Solar açılarda da aynı tablo.`, `; +${LUMINARY_ORB_BONUS}° for aspects involving the Sun or the Moon. The same table applies to natal–solar return aspects.`)}`,
+    yuvarlama: L('Ekranda dereceler dakikaya yuvarlanır (ör. 28°46,6′ → 28°47′); hesaplar tam duyarlıkla yapılır.', 'Degrees are rounded to the minute on screen (e.g. 28°46.6′ → 28°47′); calculations use full precision.'),
+    ayDonusu: L('Aylık dönemlendirme (K52-A): Ay\'ın doğum haritasındaki boylamına her dönüşü; aynı efemeris motoru.', 'Monthly periods: each period begins when the Moon returns to its natal longitude, calculated with the same ephemeris engine.'),
   };
 }

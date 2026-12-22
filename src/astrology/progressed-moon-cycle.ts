@@ -1,3 +1,4 @@
+import { L as dil, localized } from '../i18n/locale.ts';
 import { bodyPosition } from '../ephemeris/swiss.ts';
 import type { NatalChart } from './natal.ts';
 import { ageYears, aspectOrbWindow, PHASES, phaseOf, progressionAspects, progressionTimeline, ROOT_TOL_MS, toProgressed, type Phase, type ProgAspect, type ProgressedState, type ProgressionOptions } from './progression-engine.ts';
@@ -133,10 +134,10 @@ export function moonCycle(natal: NatalChart, at: Date): MoonCycle {
   const now = progressedLights(natal, realMs);
   const ip = lightsOf(now.sun, now.moon);
   const start = previousNewMoon(natal, realMs);
-  if (start === null) throw new RangeError('İlerletilmiş Yeni Ay bulunamadı.');
+  if (start === null) throw new RangeError(dil('İlerletilmiş Yeni Ay bulunamadı.', 'The progressed New Moon could not be found.'));
   // Döngünün 8 sınırı (45°…360°): başlangıçtan ileri tarama; 360° = sonraki Yeni Ay
   const bounds = phaseBoundaries(natal, start + 60_000, start + 40 * YEAR).slice(0, 8);
-  if (bounds.length < 8) throw new RangeError('İlerletilmiş Ay döngüsü tamamlanamadı.');
+  if (bounds.length < 8) throw new RangeError(dil('İlerletilmiş Ay döngüsü tamamlanamadı.', 'The progressed Moon cycle could not be completed.'));
   const edges = [start, ...bounds.map((b) => b.t)];
   const iso = (t: number) => new Date(t).toISOString();
   const dongu: PhaseSpan[] = PHASES.map((faz, i) => {
@@ -275,13 +276,13 @@ export function moonEvents(natal: NatalChart, from: Date, to: Date, opts: Progre
  * yeri, o da yoksa Türkiye. Ofset o anın gerçek ofsetidir (tarihsel yaz saati dahil; IANA veritabanı).
  */
 export type LocalStamp = { readonly tarih: string; readonly saat: string; readonly ofset: string; readonly etiket: string };
-const TZ_NAMES: Record<string, string> = { 'Europe/Istanbul': 'Türkiye saati' };
+const TZ_NAMES = localized<Record<string, string>>({ 'Europe/Istanbul': 'Türkiye saati' }, { 'Europe/Istanbul': 'Türkiye time' });
 
 export function localStamp(iso: string, timeZone: string): LocalStamp {
   const d = new Date(iso);
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'shortOffset' }).formatToParts(d).map((p) => [p.type, p.value]));
   const raw = String(parts.timeZoneName ?? 'GMT');
   const ofset = raw === 'GMT' ? 'UTC+0' : raw.replace('GMT', 'UTC');
-  const ad = TZ_NAMES[timeZone] ?? `${timeZone.split('/').pop()!.replace(/_/g, ' ')} saati`;
+  const ad = TZ_NAMES[timeZone] ?? `${timeZone.split('/').pop()!.replace(/_/g, ' ')} ${dil('saati', 'time')}`;
   return { tarih: `${parts.year}-${parts.month}-${parts.day}`, saat: `${parts.hour}:${parts.minute}`, ofset, etiket: `${ad} (${ofset})` };
 }

@@ -1,10 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { bilingual, parseEn, readContent } from '../content/overlay.ts';
 
 import { z } from 'zod';
 
+import { capSentences } from '../../i18n/en.ts';
+import { isEn, L, localized } from '../../i18n/locale.ts';
 import type { Area, Card } from '../content/tarot.ts';
 import { ek } from '../text/suffix.ts';
-import { ELEMENT_AD, SAYI_AD, SERI_AD, SUIT_ELEMENT, RUTBE_AD, type Analysis } from './analysis.ts';
+import { ELEMENT_AD, ELEMENT_AD_EN, RUTBE_AD_EN_PL, SAYI_AD_EN_PL, SERI_AD_EN, seriAdEn, SAYI_AD, SERI_AD, SUIT_ELEMENT, RUTBE_AD, type Analysis, type ElementKey } from './analysis.ts';
+import { labelEn, listEnT, lowerL, numWordEn, ratioEn } from './en-text.ts';
 import type { Methodology } from './methodology.ts';
 
 /**
@@ -39,8 +42,9 @@ const File = z.object({
   sorular: z.record(z.string(), V),
 }).strict();
 export type SectionTemplates = z.infer<typeof File>;
+/** İki dilli: content/en/tarot/bolumler.json varsa isteğin diline göre okunur. */
 export const loadSectionTemplates = (file = new URL('../../../content/tarot/bolumler.json', import.meta.url)): SectionTemplates =>
-  File.parse(JSON.parse(readFileSync(file, 'utf8')));
+  bilingual([file], (en) => { const c = readContent(file, en); return parseEn(file, en, () => File.parse(c.json)); });
 
 /** Dikkat isteyen (zorlayıcı) temalar: destek/dikkat ayrımı ve Genel Özet. */
 export const CHALLENGE: ReadonlySet<string> = new Set(['belirsizlik', 'yanilsama', 'asirilik', 'bagimlilik', 'durgunluk', 'eksiklik', 'kararsizlik', 'duygu-bastirma', 'ayrilik', 'kontrol',
@@ -50,16 +54,26 @@ const STRONG = 0.7;
 export type SectionTur = 'dagilim' | 'pozisyon' | 'karsit-ev' | 'etkilesim' | 'baskin' | 'temalar' | 'destek' | 'dikkat' | 'ana-mesaj';
 export type BuiltSection = { readonly tur: SectionTur; readonly metin: string };
 
-export const ALAN_KONU: Record<Area, readonly [string, string]> = {
+/** Alan ifadesi (küçük, cümle başı). İngilizce istekte İngilizce tablo okunur (localized; anahtarlar aynı). */
+export const ALAN_KONU: Record<Area, readonly [string, string]> = localized<Record<Area, readonly [string, string]>>({
   genel: ['bu konuda', 'Bu konuda'], ask: ['aşk hayatınızda', 'Aşk hayatınızda'], 'ayrilik-barisma': ['ayrılık ve barışma konusunda', 'Ayrılık ve barışma konusunda'],
   'evlilik-aile': ['evlilik ve aile konusunda', 'Evlilik ve aile konusunda'], kariyer: ['kariyerinizde', 'Kariyerinizde'],
   para: ['maddi konularda', 'Maddi konularda'], 'kisisel-gelisim': ['kişisel gelişiminizde', 'Kişisel gelişiminizde'],
-};
+}, {
+  genel: ['in this matter', 'In this matter'], ask: ['in your love life', 'In your love life'], 'ayrilik-barisma': ['when it comes to separation and reconciliation', 'When it comes to separation and reconciliation'],
+  'evlilik-aile': ['in marriage and family matters', 'In marriage and family matters'], kariyer: ['in your career', 'In your career'],
+  para: ['in money matters', 'In money matters'], 'kisisel-gelisim': ['in your personal growth', 'In your personal growth'],
+});
 /** Kişisel gelişim alanında okunan alt konuların adı (denetçi bulgusu 2): "eğitim hayatınızda", "arkadaşlıklarınızda". */
-export const ETIKET_KONU: Record<'egitim' | 'arkadaslik', readonly [string, string]> = {
+export const ETIKET_KONU: Record<'egitim' | 'arkadaslik', readonly [string, string]> = localized<Record<'egitim' | 'arkadaslik', readonly [string, string]>>({
   egitim: ['eğitim hayatınızda', 'Eğitim hayatınızda'], arkadaslik: ['arkadaşlıklarınızda', 'Arkadaşlıklarınızda'],
-};
-export const ETIKET_SORU: Record<'egitim' | 'arkadaslik', string> = { egitim: 'Eğitim sorunuz', arkadaslik: 'Arkadaşlık sorunuz' };
+}, {
+  egitim: ['in your education', 'In your education'], arkadaslik: ['in your friendships', 'In your friendships'],
+});
+export const ETIKET_SORU: Record<'egitim' | 'arkadaslik', string> = localized<Record<'egitim' | 'arkadaslik', string>>(
+  { egitim: 'Eğitim sorunuz', arkadaslik: 'Arkadaşlık sorunuz' },
+  { egitim: 'Your question about education', arkadaslik: 'Your question about friendship' },
+);
 const SAYI_YAZI = ['', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on', 'on bir', 'on iki'];
 /** Sayının iyelik biçimi ("ikisi", "üçü", "dördü"): oranlar yüzde yerine sözle verilir. */
 const IYELIK = ['', 'biri', 'ikisi', 'üçü', 'dördü', 'beşi', 'altısı', 'yedisi', 'sekizi', 'dokuzu', 'onu', 'on biri', 'on ikisi'];
@@ -68,8 +82,13 @@ const yazi = (x: number, t: readonly string[]) => t[x] ?? String(x);
 /** "beş kartın üçü", "kartların tamamı" (yüzde yazılmaz; okuyan için doğal oran). */
 export const oranYazi = (k: number, toplam: number, tekil: string, cogul: string) =>
   (k >= toplam ? `${cogul} tamamı` : `${yazi(toplam, SAYI_YAZI)} ${tekil} ${yazi(k, IYELIK)}`);
-const joinTr = (xs: readonly string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ve ${xs.at(-1)}`);
-const lower = (s: string) => s.charAt(0).toLocaleLowerCase('tr-TR') + s.slice(1);
+const joinTr = (xs: readonly string[]) => (isEn() ? listEnT(xs) : xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ve ${xs.at(-1)}`);
+const lower = (s: string) => (isEn() ? lowerL(s) : s.charAt(0).toLocaleLowerCase('tr-TR') + s.slice(1));
+/** Karşılaştırma için küçük harf (Türkçede tr-TR; İngilizcede düz). */
+const lc = (s: string) => (isEn() ? s.toLowerCase() : s.toLocaleLowerCase('tr-TR'));
+/** İngilizce oran: "three of the five cards", "all of the runes". */
+const oranL = (k: number, toplam: number, tekil: string, cogul: string, enCogul: string) => (isEn() ? ratioEn(k, toplam, enCogul) : oranYazi(k, toplam, tekil, cogul));
+const elAd = (e: string) => (isEn() ? ELEMENT_AD_EN : ELEMENT_AD)[e as ElementKey];
 
 export type SectionInput = {
   readonly T: SectionTemplates;
@@ -113,13 +132,18 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
   const say = (group: Record<string, readonly string[]>, key: string, vars: Record<string, string | number> = {}) => fill(pick(group[key]!), { ...base, ...vars });
   const sArea = o.area === 'genel' && o.konu2 ? o.konu2 : o.area;
   const [alanKonu, alanKonuBas] = o.etiket && sArea === 'kisisel-gelisim' ? ETIKET_KONU[o.etiket] : ALAN_KONU[sArea];
-  const base: Record<string, string> = {
+  const en = isEn();
+  const nEn = o.rune ? 'rune' : 'card', nsEn = o.rune ? 'runes' : 'cards';
+  const base: Record<string, string> = en ? {
+    nesne: nEn, nesneler: nsEn, Nesneler: o.rune ? 'Runes' : 'Cards', nesnelerinde: nsEn, nesnesinde: nEn, nesnesinin: nEn, nesnenin: nEn,
+    alanKonu, alanKonuBas, nesnelerin: nsEn, Nesnelerin: o.rune ? 'Runes' : 'Cards',
+  } : {
     nesne: o.rune ? 'rune' : 'kart', nesneler: o.rune ? 'runeler' : 'kartlar', Nesneler: o.rune ? 'Runeler' : 'Kartlar',
     nesnelerinde: o.rune ? 'runelerinde' : 'kartlarında', nesnesinde: o.rune ? 'runesinde' : 'kartında',
     nesnesinin: o.rune ? 'runesinin' : 'kartının', nesnenin: o.rune ? 'runenin' : 'kartın', alanKonu, alanKonuBas,
     nesnelerin: o.rune ? 'runelerin' : 'kartların', Nesnelerin: o.rune ? 'Runelerin' : 'Kartların',
   };
-  const name = (i: number) => (o.reversed[i] && !cards[i]!.tersOlmaz ? `ters ${cards[i]!.ad}` : cards[i]!.ad);
+  const name = (i: number) => (en ? labelEn(cards[i]!.ad, !!o.reversed[i] && !cards[i]!.tersOlmaz) : o.reversed[i] && !cards[i]!.tersOlmaz ? `ters ${cards[i]!.ad}` : cards[i]!.ad);
   const names = (is: readonly number[]) => joinTr(is.map(name));
   const tema = (i: number) => o.topTheme[i]?.ad ?? null;
   // Temayla örtüşen nitelik atlanır ("içsel güç ve sabır temasıyla …; içsel güç ve sabır …" tekrarı olmasın)
@@ -127,8 +151,8 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
   const challengeWeight = (i: number) => Object.entries(o.themesOf[i] ?? {}).reduce((s, [id, w]) => s + (CHALLENGE.has(id) ? w : 0), 0);
   const nitelik = (i: number, k = 2, haric = '') => {
     const all = (o.reversed[i] && cards[i]!.anahtar.ters ? cards[i]!.anahtar.ters : cards[i]!.anahtar.duz).map(lower);
-    const h = haric.toLocaleLowerCase('tr-TR');
-    const keep = h ? all.filter((x) => !h.includes(x.toLocaleLowerCase('tr-TR')) && !x.toLocaleLowerCase('tr-TR').includes(h)) : all;
+    const h = lc(haric);
+    const keep = h ? all.filter((x) => !h.includes(lc(x)) && !lc(x).includes(h)) : all;
     return joinTr((keep.length ? keep : all).slice(0, k));
   };
   /** Temayı belirgin taşıyan kartlar (ağırlık >= 0,7). */
@@ -136,7 +160,8 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
   const once: BuiltSection[] = [];
   const sonra: BuiltSection[] = [];
   // Cümle başındaki "ters X" kart adı büyük harfle başlar ("Ters Kılıç Sekizlisi …")
-  const cap = (t: string) => t.replace(/(^|[.!?]\s+)ters /gu, '$1Ters ');
+  // İngilizcede cümle başındaki küçük harfli değer ({konu}, {eksen}, {element}) büyük harfle başlar
+  const cap = (t: string) => (en ? capSentences(t) : t.replace(/(^|[.!?]\s+)ters /gu, '$1Ters '));
   const push = (arr: BuiltSection[], tur: SectionTur, metin: string | null) => { if (metin) arr.push({ tur, metin: cap(metin) }); };
 
   // 1 · Sembol ve element dağılımı (§7)
@@ -145,7 +170,7 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     const parts: string[] = [];
     if (!o.rune && a.arkana) {
       const b = a.arkana.buyuk.yuzde, k = a.arkana.kucuk.yuzde;
-      const kartOran = (x: number) => oranYazi(x, n, 'kartın', 'kartların');
+      const kartOran = (x: number) => oranL(x, n, 'kartın', 'kartların', 'cards');
       parts.push(b >= 100 ? say(T.dagilim, 'arkana-buyuk-tam') : k >= 100 ? say(T.dagilim, 'arkana-kucuk-tam')
         : b >= 60 ? say(T.dagilim, 'arkana-buyuk', { buyuk: kartOran(a.arkana.buyuk.sayi) })
           : k >= 60 ? say(T.dagilim, 'arkana-kucuk', { kucuk: kartOran(a.arkana.kucuk.sayi) }) : say(T.dagilim, 'arkana-dengeli'));
@@ -154,15 +179,15 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
         else {
           const es = (Object.entries(a.element) as Array<[string, { sayi: number; yuzde: number }]>).sort((x, y) => y[1].sayi - x[1].sayi);
           const top = es[0]!;
-          const seriOf = (e: string) => SERI_AD[Object.entries(SUIT_ELEMENT).find(([, v]) => v === e)![0]]!;
+          const seriOf = (e: string) => (en ? SERI_AD_EN : SERI_AD)[Object.entries(SUIT_ELEMENT).find(([, v]) => v === e)![0]]!;
           const sec = es[1]!;
           const minorTop = es.reduce((t, [, p]) => t + p.sayi, 0);
           parts.push(top[1].sayi >= 2 && top[1].sayi > sec[1].sayi
-            ? say(T.dagilim, 'element-baskin', { element: ELEMENT_AD[top[0] as keyof typeof ELEMENT_AD], seri: `${seriOf(top[0])}; ${oranYazi(top[1].sayi, minorTop, 'Küçük Arkana kartının', 'Küçük Arkana kartlarının')}`, elementAlan: T.elementAlan[top[0]]! })
+            ? say(T.dagilim, 'element-baskin', { element: elAd(top[0]), seri: `${seriOf(top[0])}; ${oranL(top[1].sayi, minorTop, 'Küçük Arkana kartının', 'Küçük Arkana kartlarının', 'Minor Arcana cards')}`, elementAlan: T.elementAlan[top[0]]! })
             : top[1].sayi >= 2 && top[1].sayi === sec[1].sayi && (es[2]?.[1].sayi ?? 0) < sec[1].sayi
-              ? say(T.dagilim, 'element-iki', { e1: ELEMENT_AD[top[0] as keyof typeof ELEMENT_AD], e2: ELEMENT_AD[sec[0] as keyof typeof ELEMENT_AD], oran: `${yazi(top[1].sayi, DAGITMA)} kart`, alan1: T.elementAlan[top[0]]!, alan2: T.elementAlan[sec[0]]! })
+              ? say(T.dagilim, 'element-iki', { e1: elAd(top[0]), e2: elAd(sec[0]), oran: en ? `${numWordEn(top[1].sayi)} cards each` : `${yazi(top[1].sayi, DAGITMA)} kart`, alan1: T.elementAlan[top[0]]!, alan2: T.elementAlan[sec[0]]! })
               : say(T.dagilim, 'element-dengeli'));
-          const missing = es.filter(([, p]) => p.sayi === 0).map(([e]) => ELEMENT_AD[e as keyof typeof ELEMENT_AD]);
+          const missing = es.filter(([, p]) => p.sayi === 0).map(([e]) => elAd(e));
           if (missing.length && missing.length < 4) parts.push(say(T.dagilim, 'element-eksik', { eksikler: joinTr(missing) }));
         }
       }
@@ -170,10 +195,10 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     if (o.rune && a.aett) {
       const es = (Object.entries(a.aett) as Array<[string, { sayi: number; yuzde: number }]>).sort((x, y) => y[1].sayi - x[1].sayi);
       parts.push(es[0]![1].sayi > es[1]![1].sayi
-        ? say(T.dagilim, 'aett-baskin', { aett: SERI_AD[es[0]![0]]!, oran: oranYazi(es[0]![1].sayi, n, 'runenin', 'runelerin'), aettAlan: T.aettAlan[es[0]![0]]! })
+        ? say(T.dagilim, 'aett-baskin', { aett: (en ? SERI_AD_EN : SERI_AD)[es[0]![0]]!, oran: oranL(es[0]![1].sayi, n, 'runenin', 'runelerin', 'runes'), aettAlan: T.aettAlan[es[0]![0]]! })
         : say(T.dagilim, 'aett-dengeli'));
     }
-    if (n >= 4 && a.yon) parts.push(a.yon.ters.sayi > 0 ? say(T.dagilim, 'yon-ters', { ters: oranYazi(a.yon.ters.sayi, a.yon.ters.sayi + a.yon.duz.sayi, base.nesnenin!, base.nesnelerin!) }) : say(T.dagilim, 'yon-duz'));
+    if (n >= 4 && a.yon) parts.push(a.yon.ters.sayi > 0 ? say(T.dagilim, 'yon-ters', { ters: oranL(a.yon.ters.sayi, a.yon.ters.sayi + a.yon.duz.sayi, base.nesnenin!, base.nesnelerin!, nsEn) }) : say(T.dagilim, 'yon-duz'));
     if (n >= 4) parts.push(say(T.dagilim, o.rune ? 'yontem-rune' : 'yontem'));
     push(once, 'dagilim', parts.join(' '));
   }
@@ -198,7 +223,7 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     const r = relate(e.ia, e.ib);
     const evA = o.meth.evler![e.a]!, evB = o.meth.evler![e.b]!;
     const ters = [e.ia, e.ib].filter((i) => o.reversed[i]).map((i) => cards[i]!.ad);
-    const tersVars = { tersAd: joinTr(ters), tersIn: `${joinTr(ters)} ${ters.length > 1 ? (o.rune ? 'runelerinin' : 'kartlarının') : (o.rune ? 'runesinin' : 'kartının')}` };
+    const tersVars = en ? { tersAd: joinTr(ters), tersIn: joinTr(ters) } : { tersAd: joinTr(ters), tersIn: `${joinTr(ters)} ${ters.length > 1 ? (o.rune ? 'runelerinin' : 'kartlarının') : (o.rune ? 'runesinin' : 'kartının')}` };
     const parts = [
       say(T.karsitEv, 'giris', { eksen: e.konu, a: e.ia + 1, b: e.ib + 1, kartA: name(e.ia), kartB: name(e.ib) }),
       say(T.karsitEv, 'temalar', { kartA: cards[e.ia]!.ad, kartB: cards[e.ib]!.ad, alanA: evA.baslik, alanB: evB.baslik, temaA: tema(e.ia) ?? '-', temaB: tema(e.ib) ?? '-' }),
@@ -240,7 +265,7 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
         const pair = [...bySuit.entries()].find(([, is]) => is.length >= 2);
         if (pair) {
           const el = SUIT_ELEMENT[pair[0]]!;
-          items.push(say(T.etkilesim, 'element', { kartA: name(pair[1][0]!), kartB: name(pair[1][1]!), element: ELEMENT_AD[el], elementAlan: T.elementAlan[el]! }));
+          items.push(say(T.etkilesim, 'element', { kartA: name(pair[1][0]!), kartB: name(pair[1][1]!), element: elAd(el), elementAlan: T.elementAlan[el]! }));
         }
       }
     }
@@ -250,14 +275,14 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
   // 5 · Baskın kartlar ve tekrarlayan semboller (§9): beş ve üzeri kartta, anlamlı tekrar varsa
   if (n >= 5) {
     const a = o.analysis;
-    for (const t of a.sayiTekrar.slice(0, 2)) push(sonra, 'baskin', say(T.baskin, 'sayi', { adetYazi: yazi(t.kartlar.length, SAYI_YAZI), sayiAd: SAYI_AD[t.sayi]!, kartlar: names(t.kartlar), sayiAnlam: T.sayiAnlam[String(t.sayi)]! }));
-    for (const t of a.sarayTekrar.slice(0, 1)) push(sonra, 'baskin', say(T.baskin, 'rutbe', { rutbe: RUTBE_AD[t.rutbe]!, kartlar: names(t.kartlar), rutbeAnlam: T.rutbeAnlam[String(t.rutbe)]! }));
+    for (const t of a.sayiTekrar.slice(0, 2)) push(sonra, 'baskin', say(T.baskin, 'sayi', { adetYazi: en ? numWordEn(t.kartlar.length) : yazi(t.kartlar.length, SAYI_YAZI), sayiAd: (en ? SAYI_AD_EN_PL : SAYI_AD)[t.sayi]!, kartlar: names(t.kartlar), sayiAnlam: T.sayiAnlam[String(t.sayi)]! }));
+    for (const t of a.sarayTekrar.slice(0, 1)) push(sonra, 'baskin', say(T.baskin, 'rutbe', { rutbe: (en ? RUTBE_AD_EN_PL : RUTBE_AD)[t.rutbe]!, kartlar: names(t.kartlar), rutbeAnlam: T.rutbeAnlam[String(t.rutbe)]! }));
     if (!a.sarayTekrar.length && a.saray.length >= 2) push(sonra, 'baskin', say(T.baskin, 'saray', { adet: a.saray.length, kartlar: names(a.saray) }));
     const minorCount = o.rune ? n : n - a.buyukKartlar.length;
     if (a.seri && a.seri.kartlar.length >= Math.max(3, Math.ceil(minorCount / 2))) {
       const key = Object.entries(SERI_AD).find(([, v]) => v === a.seri!.ad)?.[0] ?? '';
       const alan = o.rune ? T.aettAlan[key] : T.elementAlan[SUIT_ELEMENT[key] ?? ''];
-      if (alan) push(sonra, 'baskin', say(T.baskin, 'seri', { seri: a.seri.ad, adet: a.seri.kartlar.length, seriAlan: alan }));
+      if (alan) push(sonra, 'baskin', say(T.baskin, 'seri', { seri: en ? seriAdEn(a.seri.ad) : a.seri.ad, adet: a.seri.kartlar.length, seriAlan: alan }));
     }
     if (a.buyukKartlar.length >= 3) {
       const common = o.ranked.find((t) => t.kartlar.filter((i) => a.buyukKartlar.includes(i)).length >= 2);
@@ -296,7 +321,7 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
       const vars = { kart: c.ad, poz: o.posNames[i]!, tema: t?.ad ?? '-', nitelikler: nitelik(i, 2, t?.ad ?? '') };
       if (rev) {
         if (ok && POSITIVE_READ.has(ok)) destek.push(say(T.destek, 'ters', { ...vars, okuma: T.tersOkumaAd[ok]! }));
-        else dikkat.push(say(T.dikkat, 'ters', { ...vars, okuma: ok ? T.tersOkumaAd[ok]! : 'içe dönük bir süreç' }));
+        else dikkat.push(say(T.dikkat, 'ters', { ...vars, okuma: ok ? T.tersOkumaAd[ok]! : L('içe dönük bir süreç', 'an inward process') }));
       } else if (t && (CHALLENGE.has(t.id) || challengeWeight(i) >= 0.8)) dikkat.push(say(T.dikkat, 'duz', vars));
       else if (t) destek.push(say(T.destek, 'kart', vars));
     });
@@ -311,7 +336,7 @@ export function buildSections(o: SectionInput): { readonly once: BuiltSection[];
     const temaAd = lead ? o.themeName(lead.id) : (tema(center) ?? '');
     const keys = o.reversed[center] && cards[center]!.anahtar.ters ? cards[center]!.anahtar.ters : cards[center]!.anahtar.duz;
     // Ana mesajda aynı sözcük iki kez geçmesin: temayla örtüşmeyen ilk anahtar nitelik
-    const low = (x: string) => x.toLocaleLowerCase('tr');
+    const low = (x: string) => (en ? x.toLowerCase() : x.toLocaleLowerCase('tr'));
     const nit = keys.find((k) => !low(temaAd).includes(low(k)) && !low(k).includes(low(temaAd))) ?? keys[0]!;
     push(sonra, 'ana-mesaj', n === 1
       ? say(T.anaMesaj, 'tek', { kart: cards[0]!.ad, nitelik: lower(nit) })

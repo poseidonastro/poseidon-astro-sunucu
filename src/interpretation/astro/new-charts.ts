@@ -1,10 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
 import { CITY_PLANETS, cityHits, type CityHit, type LineBase } from '../../astrology/city-map.ts';
 import type { DavisonChart } from '../../astrology/davison.ts';
 import type { ChartAt } from '../../astrology/natal.ts';
+import { capSentences } from '../../i18n/en.ts';
+import { isEn, L, localized } from '../../i18n/locale.ts';
 import { SIGNS } from '../../astrology/zodiac.ts';
 import { aspectValence } from '../consistency.ts';
 import type { Sade } from '../sade/sade.ts';
@@ -15,29 +17,38 @@ const T = z.string().min(5);
 const HOUSES = Array.from({ length: 12 }, (_, i) => String(i + 1));
 const keys = <V extends z.ZodType>(ks: readonly string[], v: V) => z.object(Object.fromEntries(ks.map((k) => [k, v]))).strict() as unknown as z.ZodRecord<z.ZodString, V>;
 const read = (f: string): unknown => JSON.parse(readFileSync(new URL(`../../../content/astro/${f}.json`, import.meta.url), 'utf8'));
+/**
+ * İngilizce sürüm (Ay dönüşü, şehir haritası, büyük şehirler, astrokartografi, relokasyon): content/en/astro altındaki aynı adlı dosyanın
+ * üst düzey anahtarları Türkçenin yerine geçer ve aynı şemayla doğrulanır; tablo okuma anındaki istek diline göre seçilir (localized).
+ */
+const readEn = (f: string): object => { const u = new URL(`../../../content/en/astro/${f}.json`, import.meta.url); return existsSync(u) ? (JSON.parse(readFileSync(u, 'utf8')) as object) : {}; };
+const both = <T extends object, R extends object = T>(s: z.ZodType<T>, f: string, pick: (t: T) => R = (t) => t as unknown as R): R => {
+  const raw = read(f) as object;
+  return localized(pick(s.parse(raw)), pick(s.parse({ ...raw, ...readEn(f) })));
+};
 const Ikili = z.object({ sonuc: T, ornek: T }).strict();
 const Dort = z.array(T).length(4);
 const notMoon = CITY_PLANETS.filter((p) => p !== 'moon');
 
-const AY = z.object({
+const AY = both(z.object({
   aciklama: z.string(), ev: keys(HOUSES, z.object({ konu: T, ornek: T }).strict()), sonuc: T, yukselen: keys(SIGNS, T), kose: keys(notMoon, T),
   aci: z.object({ konu: keys(notMoon, T), uyumlu: T, zorlayici: T, kavusum: T }).strict(),
-}).strict().parse(read('ay-donusu'));
-const DV = z.object({
+}).strict(), 'ay-donusu');
+const DV = both(z.object({
   aciklama: z.string(), gunes: keys(SIGNS, Ikili), ay: keys(SIGNS, T), yukselen: keys(SIGNS, T), ev: keys(HOUSES, T), evSonuc: T,
   aci: z.object({ konu: keys(CITY_PLANETS, T), uyumlu: Dort, zorlayici: Dort, kavusum: Dort, oneri: keys(['sun', 'moon', 'mercury', 'venus', 'mars'], z.object({ uyumlu: Dort, zorlayici: Dort }).strict()) }).strict(), saatYok: T,
-}).strict().parse(read('davison'));
-const SH = z.object({
+}).strict(), 'davison');
+const SH = both(z.object({
   aciklama: z.string(), gezegen: keys(CITY_PLANETS, z.object({ ad: T, sonuc: T, ornek: T }).strict()),
   kose: z.object({ asc: T, dsc: T, mc: T, ic: T }).strict(), bos: Ikili,
-}).strict().parse(read('sehir-haritasi'));
-const BS = z.object({ aciklama: z.string(), sehirler: z.array(z.object({ ad: z.string(), ulke: z.string(), enlem: z.number(), boylam: z.number() }).strict()).min(50) }).strict().parse(read('buyuk-sehirler')).sehirler;
+}).strict(), 'sehir-haritasi');
+const BS = both(z.object({ aciklama: z.string(), sehirler: z.array(z.object({ ad: z.string(), ulke: z.string(), enlem: z.number(), boylam: z.number() }).strict()).min(50) }).strict(), 'buyuk-sehirler', (x) => x.sehirler);
 const KOSELER = ['asc', 'dsc', 'mc', 'ic'] as const, ALANLAR = ['ask', 'kariyer', 'finans', 'aile', 'sosyal', 'gelisim'] as const;
-const AK = z.object({
+const AK = both(z.object({
   aciklama: z.string(), hat: keys(CITY_PLANETS, keys(KOSELER, z.object({ genel: T, destek: T, dikkat: T }).strict())),
   alan: keys(ALANLAR, z.object({ ad: T, gezegen: keys(CITY_PLANETS, T), yok: T }).strict()), denge: keys(['destek', 'emek', 'karisik', 'sakin'], T),
-}).strict().parse(read('astrokartografi'));
-const RL = z.object({ aciklama: z.string(), yukselen: keys(SIGNS, T), mc: keys(SIGNS, T), gezegen: keys(CITY_PLANETS, T), ev: keys(HOUSES, T), degisen: T, ayni: T }).strict().parse(read('relokasyon'));
+}).strict(), 'astrokartografi');
+const RL = both(z.object({ aciklama: z.string(), yukselen: keys(SIGNS, T), mc: keys(SIGNS, T), gezegen: keys(CITY_PLANETS, T), ev: keys(HOUSES, T), degisen: T, ayni: T }).strict(), 'relokasyon');
 export const NEW_CHART_CONTENT = { ay: AY, davison: DV, sehir: SH, astrokartografi: AK, relokasyon: RL };
 export const BIG_CITIES = BS;
 
@@ -66,16 +77,16 @@ export const davisonSade = (c: DavisonChart): Sade => DV.gunes[body(c, 'sun').si
 export function davisonFull(c: DavisonChart) {
   const bolumler = c.timeKnown
     ? [
-      { baslik: 'Birlikteyken duygularınız', metin: DV.ay[body(c, 'moon').sign]! },
-      { baslik: 'Dışarıdan nasıl görünürsünüz?', metin: DV.yukselen[c.angles!.ascendant.sign]! },
-      { baslik: 'Öne çıkan konu', metin: DV.evSonuc.replace('{konu}', DV.ev[String(body(c, 'sun').house)]!) },
+      { baslik: L('Birlikteyken duygularınız', 'Your feelings when you are together'), metin: DV.ay[body(c, 'moon').sign]! },
+      { baslik: L('Dışarıdan nasıl görünürsünüz?', 'How do you come across to others?'), metin: DV.yukselen[c.angles!.ascendant.sign]! },
+      { baslik: L('Öne çıkan konu', 'Main focus'), metin: DV.evSonuc.replace('{konu}', DV.ev[String(body(c, 'sun').house)]!) },
     ]
     : [];
   // En çok dört açı; her kutu ayrı kalıp ve ayrı öneri alır (aynı cümle iki kez yazılmaz). Öneri hızlı gezegenin konusundan.
   const acilar = near(c).slice(0, 4).map((x, i) => {
     const [a, b] = YAVAS.has(x.a) ? [x.b, x.a] : [x.a, x.b], s = aspectValence(x.type);
     const metin = DV.aci[s][i]!.replace('{a}', DV.aci.konu[a]!).replace('{b}', DV.aci.konu[b]!).replace('{oneri}', DV.aci.oneri[a]![s === 'zorlayici' ? s : 'uyumlu'][i]!);
-    return { a, b, aci: x.type, orb: x.orb, metin: metin.charAt(0).toLocaleUpperCase('tr') + metin.slice(1) };
+    return { a, b, aci: x.type, orb: x.orb, metin: isEn() ? capSentences(metin) : metin.charAt(0).toLocaleUpperCase('tr') + metin.slice(1) };
   });
   return { bolumler, acilar };
 }

@@ -3,7 +3,8 @@
 # Veritabanı yedeklenir. Yedek şifrelenmeden diske yazılmaz: pg_dump çıktısı doğrudan age ile açık anahtara şifrelenir.
 # Gerekli: sunucuda age (https://age-encryption.org) ve deploy/.env.production içinde YEDEK_ALICI (age açık anahtarı),
 # YEDEK_KLASORU (ör. /var/backups/poseidon). Gizli anahtar sunucuda TUTULMAZ (yalnızca geri yüklemede kullanılır).
-# Saklama: 14 gün. Sunucu dışına kopyalama (ör. rclone) bu betiğin sonuna eklenir.
+# Saklama: 14 gün (Gizlilik Politikası §7). find yaşı tam güne aşağı yuvarlar: -mtime +13, 14 tam günü dolmuş yedeği siler
+# (+14 olsaydı 15 tam gün beklerdi). Sunucu dışına kopyalama (ör. rclone) bu betiğin sonuna eklenir.
 # pipefail: pg_dump hata verirse yarım/boş yedek "başarılı" sayılmaz.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -27,5 +28,5 @@ docker compose -f compose.prod.yml --env-file .env.production exec -T db \
   pg_dump -U "$POSTGRES_USER" -d "${POSTGRES_DB:-poseidon_astro}" --no-owner \
   | gzip -9 | age -r "$YEDEK_ALICI" > "$dosya.tmp"
 mv "$dosya.tmp" "$dosya"
-find "$YEDEK_KLASORU" -name 'poseidon-*.age' -mtime +14 -delete
+find "$YEDEK_KLASORU" -name 'poseidon-*.age' -mtime +13 -delete
 echo "yedek tamam: $dosya"

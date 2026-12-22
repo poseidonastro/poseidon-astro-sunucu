@@ -1,3 +1,4 @@
+import { L } from '../i18n/locale.ts';
 import type { HouseSystem } from '../ephemeris/swiss.ts';
 import { midpoint } from './composite.ts';
 import { chartAt, type ChartAt, type NatalChart, type NodeType } from './natal.ts';
@@ -24,6 +25,6 @@ export function computeDavison(a: NatalChart, b: NatalChart, yerA: Yer, yerB: Ye
   return {
     ...chart, timeKnown, yontem: DAVISON_METHOD, utc: utc.toISOString(),
     aspects: timeKnown ? chart.aspects : chart.aspects.filter((x) => x.a !== 'moon' && x.b !== 'moon'),
-    warnings: timeKnown ? chart.warnings : [...chart.warnings, 'Kişilerden birinin doğum saati ya da yeri bilinmediği için Davison evleri, Yükselen ve Tepe Noktası hesaplanmadı; Ay konumu yaklaşıktır.'],
+    warnings: timeKnown ? chart.warnings : [...chart.warnings, L('Kişilerden birinin doğum saati ya da yeri bilinmediği için Davison evleri, Yükselen ve Tepe Noktası hesaplanmadı; Ay konumu yaklaşıktır.', 'Because the birth time or birthplace of one of the two people is unknown, the Davison houses, Ascendant, and Midheaven were not calculated; the position of the Moon is approximate.')],
   };
 }

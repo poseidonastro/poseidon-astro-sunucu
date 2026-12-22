@@ -1,3 +1,4 @@
+import { L } from '../i18n/locale.ts';
 /**
  * Gün, ay ve yılın ÜÇÜNÜ BİRDEN zorunlu tutan tarih ayrıştırıcısı.
  *
@@ -88,13 +89,13 @@ export function parseFullDate(input: string, bounds: FullDateBounds = {}): FullD
   const text = input.trim();
 
   if (text === '') {
-    return fail('EMPTY', `Tarih gerekli. Gün, ay ve yılı ${FULL_DATE_FORMAT_HINT} biçiminde girin.`);
+    return fail('EMPTY', L(`Tarih gerekli. Gün, ay ve yılı ${FULL_DATE_FORMAT_HINT} biçiminde girin.`, `A date is required. Enter the day, month, and year as DD.MM.YYYY.`));
   }
 
   if (MONTH_YEAR_ONLY.test(text) || YEAR_ONLY.test(text)) {
     return fail(
       'PARTIAL_DATE',
-      `Yalnızca ay ve yıl (veya yalnızca yıl) kabul edilmez. Lütfen günü de girin (${FULL_DATE_FORMAT_HINT}).`,
+      L(`Yalnızca ay ve yıl (veya yalnızca yıl) kabul edilmez. Lütfen günü de girin (${FULL_DATE_FORMAT_HINT}).`, `A month and year alone (or a year alone) can’t be accepted. Please enter the day as well (DD.MM.YYYY).`),
     );
   }
 
@@ -113,23 +114,23 @@ export function parseFullDate(input: string, bounds: FullDateBounds = {}): FullD
     month = Number(dmy[2]);
     year = Number(dmy[3]);
   } else {
-    return fail('INVALID_FORMAT', 'Geçersiz tarih biçimi. Örnek: 14.03.2015');
+    return fail('INVALID_FORMAT', L('Geçersiz tarih biçimi. Örnek: 14.03.2015', 'Invalid date format. Example: 14.03.2015'));
   }
 
   if (month < 1 || month > 12) {
-    return fail('INVALID_MONTH', 'Ay 1 ile 12 arasında olmalıdır.');
+    return fail('INVALID_MONTH', L('Ay 1 ile 12 arasında olmalıdır.', 'The month must be between 1 and 12.'));
   }
   if (!isRealDate(year, month, day)) {
-    return fail('INVALID_DAY', 'Bu ayda böyle bir gün bulunmuyor.');
+    return fail('INVALID_DAY', L('Bu ayda böyle bir gün bulunmuyor.', 'That day doesn’t exist in this month.'));
   }
 
   const date: CalendarDate = { year, month, day };
 
   if (bounds.notBefore && compareDates(date, bounds.notBefore) < 0) {
-    return fail('TOO_EARLY', `Tarih ${formatTurkish(bounds.notBefore)} tarihinden önce olamaz.`);
+    return fail('TOO_EARLY', L(`Tarih ${formatTurkish(bounds.notBefore)} tarihinden önce olamaz.`, `The date can’t be earlier than ${formatTurkish(bounds.notBefore)}.`));
   }
   if (bounds.notAfter && compareDates(date, bounds.notAfter) > 0) {
-    return fail('TOO_LATE', `Tarih ${formatTurkish(bounds.notAfter)} tarihinden sonra olamaz.`);
+    return fail('TOO_LATE', L(`Tarih ${formatTurkish(bounds.notAfter)} tarihinden sonra olamaz.`, `The date can’t be later than ${formatTurkish(bounds.notAfter)}.`));
   }
 
   return { ok: true, date, iso: toIsoDate(date) };

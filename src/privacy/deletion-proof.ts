@@ -36,8 +36,8 @@ export async function recordDeletionProof(
   const deletionId = rows[0]?.id;
   if (!deletionId) throw new Error('silme kaydı yazılamadı: kullanıcı bulunamadı');
   await tx.query(
-    `insert into consent_proofs (deletion_id, kind, document_version, granted, recorded_at, kanal)
-     select $1, kind, document_version, granted, created_at, kanal from consents where user_id = $2 order by id`,
+    `insert into consent_proofs (deletion_id, kind, document_version, granted, recorded_at, kanal, dil)
+     select $1, kind, document_version, granted, created_at, kanal, dil from consents where user_id = $2 order by id`,
     [deletionId, userId],
   );
 }

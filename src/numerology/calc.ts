@@ -29,6 +29,9 @@
  * Bkz. docs/numeroloji/metodoloji.md (yöntem, ekoller, erişilemeyen kaynaklar).
  */
 
+import { EN_MONTHS, ordinal } from '../i18n/en.ts';
+import { isEn, L } from '../i18n/locale.ts';
+
 export const METHOD_VERSION = 'pisagor-2';
 export const MASTER_NUMBERS = [11, 22, 33] as const;
 export const KARMIC_DEBTS = [13, 14, 16, 19] as const;
@@ -82,15 +85,20 @@ export type CivilDate = { readonly year: number; readonly month: number; readonl
 /** YYYY-MM-DD → tarih; geçersiz (ör. 30 Şubat, 29 Şubat artık olmayan yıl) tarihleri reddeder. */
 export function parseDate(iso: string): CivilDate {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!m) throw new NumerologyInputError('Tarih YYYY-MM-DD biçiminde olmalı.');
+  if (!m) throw new NumerologyInputError(L('Tarih YYYY-MM-DD biçiminde olmalı.', 'Please use the YYYY-MM-DD date format.'));
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
   const dim = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
-  if (year < 1800 || year > 2399 || !dim || day < 1 || day > dim) throw new NumerologyInputError('Geçersiz tarih.');
+  if (year < 1800 || year > 2399 || !dim || day < 1 || day > dim) throw new NumerologyInputError(L('Geçersiz tarih.', 'Invalid date.'));
   return { year, month, day };
 }
 const pad = (n: number) => String(n).padStart(2, '0');
-const fmt = (d: CivilDate) => `${pad(d.day)}.${pad(d.month)}.${d.year}`;
+const fmt = (d: CivilDate) => (isEn() ? `${d.day} ${EN_MONTHS[d.month - 1]} ${d.year}` : `${pad(d.day)}.${pad(d.month)}.${d.year}`);
+/** Adım etiketleri (ekranda görünür). */
+const DAY = () => L('Gün', 'Day');
+const MONTH = () => L('Ay', 'Month');
+const YEAR = () => L('Yıl', 'Year');
+const TOTAL = () => L('Toplam', 'Total');
 
 /** Bileşen indirgeme: "Gün: 1 + 5 = 6". */
 function component(label: string, n: number, keepMaster: boolean, width: number): { value: number; steps: Step[] } {
@@ -105,19 +113,19 @@ function component(label: string, n: number, keepMaster: boolean, width: number)
 
 /** Yaşam yolu: gün, ay, yıl ayrı indirgenir (usta korunur), toplanır, indirgenir. Karmik aşama. */
 export function lifePath(birth: CivilDate): NumResult {
-  const d = component('Gün', birth.day, true, 2);
-  const m = component('Ay', birth.month, true, 2);
-  const y = component('Yıl', birth.year, true, 4);
+  const d = component(DAY(), birth.day, true, 2);
+  const m = component(MONTH(), birth.month, true, 2);
+  const y = component(YEAR(), birth.year, true, 4);
   const sum = d.value + m.value + y.value;
   const chain = reduceChain(sum, true);
-  const steps = [...d.steps, ...m.steps, ...y.steps, { label: 'Toplam', expr: `${d.value} + ${m.value} + ${y.value} = ${sum}`, value: sum }, ...reductionSteps('Toplam', chain)];
+  const steps = [...d.steps, ...m.steps, ...y.steps, { label: TOTAL(), expr: `${d.value} + ${m.value} + ${y.value} = ${sum}`, value: sum }, ...reductionSteps(TOTAL(), chain)];
   return result(chain, steps, true);
 }
 
 /** Doğum günü sayısı: ayın günü (usta korunur). 13, 14, 16, 19 günleri karmik borç taşır. */
 export function birthdayNumber(birth: CivilDate): NumResult {
   const chain = reduceChain(birth.day, true);
-  return result(chain, [{ label: 'Gün', expr: String(birth.day), value: birth.day }, ...reductionSteps('Gün', chain)], true);
+  return result(chain, [{ label: DAY(), expr: String(birth.day), value: birth.day }, ...reductionSteps(DAY(), chain)], true);
 }
 
 // ---------- İsim ----------
@@ -139,25 +147,25 @@ export type ParsedName = { readonly original: string; readonly normalized: strin
  */
 export function parseName(name: string): ParsedName {
   const original = name.normalize('NFC').trim().replace(/\s+/g, ' ');
-  if (!original) throw new NumerologyInputError('İsim boş olamaz.');
-  if (original.length > NAME_MAX) throw new NumerologyInputError(`İsim en fazla ${NAME_MAX} karakter olabilir.`);
+  if (!original) throw new NumerologyInputError(L('İsim boş olamaz.', 'Please enter a name.'));
+  if (original.length > NAME_MAX) throw new NumerologyInputError(L(`İsim en fazla ${NAME_MAX} karakter olabilir.`, `A name can be up to ${NAME_MAX} characters long.`));
   const words: Array<{ original: string; letters: NameLetter[] }> = [];
   for (const w of original.split(' ')) {
     const letters: NameLetter[] = [];
     for (const ch of w) {
       if (!/\p{L}/u.test(ch)) {
-        if (/[\p{N}]/u.test(ch)) throw new NumerologyInputError('İsimde rakam olamaz.');
+        if (/[\p{N}]/u.test(ch)) throw new NumerologyInputError(L('İsimde rakam olamaz.', 'A name can’t contain digits.'));
         continue;
       }
       const up = ch.toLocaleUpperCase('tr-TR');
       const letter = FOLD[up] ?? up;
       const value = LETTER[letter];
-      if (value === undefined) throw new NumerologyInputError(`"${ch}" harfi tabloda yok.`);
+      if (value === undefined) throw new NumerologyInputError(L(`"${ch}" harfi tabloda yok.`, `The letter “${ch}” isn’t in the letter table.`));
       letters.push({ original: ch, letter, value, vowel: VOWELS.has(letter) });
     }
     if (letters.length) words.push({ original: w, letters });
   }
-  if (!words.length) throw new NumerologyInputError('İsimde en az bir harf olmalı.');
+  if (!words.length) throw new NumerologyInputError(L('İsimde en az bir harf olmalı.', 'The name needs at least one letter.'));
   return { original, normalized: words.map((w) => w.letters.map((l) => l.letter).join('')).join(' '), words };
 }
 
@@ -172,14 +180,15 @@ function nameNumber(p: ParsedName, pick: (l: NameLetter) => boolean, what: strin
     totals.push(t);
     steps.push({ label: w.letters.map((l) => l.letter).join(''), expr: `${ls.map((l) => `${l.letter}=${l.value}`).join(', ')} → ${t}`, value: t });
   }
-  if (!totals.length) throw new NumerologyInputError(`İsimde ${what} yok.`);
+  if (!totals.length) throw new NumerologyInputError(L(`İsimde ${what} yok.`, `The name has no ${WHAT_EN[what] ?? what}.`));
   const sum = totals.reduce((a, b) => a + b, 0);
-  if (totals.length > 1) steps.push({ label: 'Toplam', expr: `${totals.join(' + ')} = ${sum}`, value: sum });
+  if (totals.length > 1) steps.push({ label: TOTAL(), expr: `${totals.join(' + ')} = ${sum}`, value: sum });
   const chain = reduceChain(sum, true);
-  steps.push(...reductionSteps('Toplam', chain));
+  steps.push(...reductionSteps(TOTAL(), chain));
   return result(chain, steps, true);
 }
 
+const WHAT_EN: Readonly<Record<string, string>> = { harf: 'letters', 'sesli harf': 'vowels', 'sessiz harf': 'consonants' };
 /** İfade (kader) sayısı: bütün harfler. */
 export const expression = (p: ParsedName) => nameNumber(p, () => true, 'harf');
 /** Ruh arzusu: sesli harfler (A, E, I, O, U). */
@@ -198,21 +207,21 @@ export function letterTable(p: ParsedName) {
 
 /** Kişisel yıl: gün, ay ve analiz yılı tek basamağa indirgenip toplanır (usta sayı korunmaz). */
 export function personalYear(birth: CivilDate, year: number): NumResult {
-  const d = component('Gün', birth.day, false, 2);
-  const m = component('Ay', birth.month, false, 2);
-  const y = component(`Yıl (${year})`, year, false, 4);
+  const d = component(DAY(), birth.day, false, 2);
+  const m = component(MONTH(), birth.month, false, 2);
+  const y = component(`${YEAR()} (${year})`, year, false, 4);
   const sum = d.value + m.value + y.value;
   const chain = reduceChain(sum, false);
-  return result(chain, [...d.steps, ...m.steps, ...y.steps, { label: 'Toplam', expr: `${d.value} + ${m.value} + ${y.value} = ${sum}`, value: sum }, ...reductionSteps('Toplam', chain)], false);
+  return result(chain, [...d.steps, ...m.steps, ...y.steps, { label: TOTAL(), expr: `${d.value} + ${m.value} + ${y.value} = ${sum}`, value: sum }, ...reductionSteps(TOTAL(), chain)], false);
 }
 
 /** Kişisel ay: kişisel yıl + takvim ayı. */
 export function personalMonth(birth: CivilDate, year: number, month: number): NumResult {
-  if (!Number.isInteger(month) || month < 1 || month > 12) throw new NumerologyInputError('Ay 1–12 olmalı.');
+  if (!Number.isInteger(month) || month < 1 || month > 12) throw new NumerologyInputError(L('Ay 1–12 olmalı.', 'The month has to be between 1 and 12.'));
   const py = personalYear(birth, year).value;
   const sum = py + month;
   const chain = reduceChain(sum, false);
-  return result(chain, [{ label: 'Kişisel yıl + ay', expr: `${py} + ${month} = ${sum}`, value: sum }, ...reductionSteps('Toplam', chain)], false);
+  return result(chain, [{ label: L('Kişisel yıl + ay', 'Personal year + month'), expr: `${py} + ${month} = ${sum}`, value: sum }, ...reductionSteps(TOTAL(), chain)], false);
 }
 
 /** Kişisel gün: kişisel ay + ayın günü. */
@@ -220,7 +229,7 @@ export function personalDay(birth: CivilDate, date: CivilDate): NumResult {
   const pm = personalMonth(birth, date.year, date.month).value;
   const sum = pm + date.day;
   const chain = reduceChain(sum, false);
-  return result(chain, [{ label: 'Kişisel ay + gün', expr: `${pm} + ${date.day} = ${sum}`, value: sum }, ...reductionSteps('Toplam', chain)], false);
+  return result(chain, [{ label: L('Kişisel ay + gün', 'Personal month + day'), expr: `${pm} + ${date.day} = ${sum}`, value: sum }, ...reductionSteps(TOTAL(), chain)], false);
 }
 
 /** 9 yıllık döngü: başlangıç yılından itibaren dokuz kişisel yıl. */
@@ -233,7 +242,7 @@ export function universalDay(date: CivilDate): NumResult {
   const ds = `${pad(date.day)}${pad(date.month)}${date.year}`.split('').map(Number);
   const sum = ds.reduce((a, b) => a + b, 0);
   const chain = reduceChain(sum, false);
-  return result(chain, [{ label: fmt(date), expr: `${ds.join(' + ')} = ${sum}`, value: sum }, ...reductionSteps('Toplam', chain)], false);
+  return result(chain, [{ label: fmt(date), expr: `${ds.join(' + ')} = ${sum}`, value: sum }, ...reductionSteps(TOTAL(), chain)], false);
 }
 
 // ---------- Yaşam döngüleri ----------
@@ -262,14 +271,16 @@ export function lifeCycles(birth: CivilDate) {
     const v = Math.abs(a - b);
     return result([v], [{ label, expr: `|${an} − ${bn}| = |${a} − ${b}| = ${v}`, value: v }], false);
   };
-  const p1 = sumStep('1. zirve', m, d, 'Ay', 'Gün');
-  const p2 = sumStep('2. zirve', d, y, 'Gün', 'Yıl');
-  const p3 = sumStep('3. zirve', p1.value, p2.value, '1. zirve', '2. zirve');
-  const p4 = sumStep('4. zirve', m, y, 'Ay', 'Yıl');
-  const c1 = diffStep('1. zorluk', m, d, 'Ay', 'Gün');
-  const c2 = diffStep('2. zorluk', d, y, 'Gün', 'Yıl');
-  const c3 = diffStep('3. zorluk', c1.value, c2.value, '1. zorluk', '2. zorluk');
-  const c4 = diffStep('4. zorluk', m, y, 'Ay', 'Yıl');
+  const P = (i: number) => L(`${i}. zirve`, `${ordinal(i)} pinnacle`);
+  const C = (i: number) => L(`${i}. zorluk`, `${ordinal(i)} challenge`);
+  const p1 = sumStep(P(1), m, d, MONTH(), DAY());
+  const p2 = sumStep(P(2), d, y, DAY(), YEAR());
+  const p3 = sumStep(P(3), p1.value, p2.value, P(1), P(2));
+  const p4 = sumStep(P(4), m, y, MONTH(), YEAR());
+  const c1 = diffStep(C(1), m, d, MONTH(), DAY());
+  const c2 = diffStep(C(2), d, y, DAY(), YEAR());
+  const c3 = diffStep(C(3), c1.value, c2.value, C(1), C(2));
+  const c4 = diffStep(C(4), m, y, MONTH(), YEAR());
   const lp = reduce(lifePath(birth).value, false);
   const end1 = 36 - lp;
   const ages: Array<[number, number | null]> = [[0, end1], [end1 + 1, end1 + 9], [end1 + 10, end1 + 18], [end1 + 19, null]];
@@ -284,7 +295,7 @@ export function lifeCycles(birth: CivilDate) {
     fromYear: birth.year + from,
     toYear: to === null ? null : birth.year + to,
   }));
-  return { components: { day: d, month: m, year: y }, lifePathSingle: lp, rule: `Birinci zirve 36 − ${lp} = ${end1} yaşında biter; sonraki iki zirve dokuzar yıl sürer.`, periods };
+  return { components: { day: d, month: m, year: y }, lifePathSingle: lp, rule: L(`Birinci zirve 36 − ${lp} = ${end1} yaşında biter; sonraki iki zirve dokuzar yıl sürer.`, `The first pinnacle ends at age ${end1} (36 − ${lp} = ${end1}); the next two pinnacles last nine years each.`), periods };
 }
 
 // ---------- Rakam matrisi ----------
@@ -327,7 +338,7 @@ export function maturity(birth: CivilDate, name: ParsedName): NumResult {
   const ex = expression(name).value;
   const sum = lp + ex;
   const chain = reduceChain(sum, true);
-  return result(chain, [{ label: 'Yaşam yolu + ifade', expr: `${lp} + ${ex} = ${sum}`, value: sum }, ...reductionSteps('Toplam', chain)], false);
+  return result(chain, [{ label: L('Yaşam yolu + ifade', 'Life Path + Expression'), expr: `${lp} + ${ex} = ${sum}`, value: sum }, ...reductionSteps(TOTAL(), chain)], false);
 }
 
 /** Gizli tutku: isimde en sık geçen harf değer(ler)i ve sıklığı. */
@@ -348,7 +359,7 @@ export function balance(name: ParsedName): NumResult {
   const initials = name.words.map((w) => w.letters[0]!);
   const sum = initials.reduce((a, l) => a + l.value, 0);
   const chain = reduceChain(sum, false);
-  return result(chain, [{ label: 'Baş harfler', expr: `${initials.map((l) => `${l.letter}=${l.value}`).join(' + ')} = ${sum}`, value: sum }, ...reductionSteps('Toplam', chain)], false);
+  return result(chain, [{ label: L('Baş harfler', 'Initials'), expr: `${initials.map((l) => `${l.letter}=${l.value}`).join(' + ')} = ${sum}`, value: sum }, ...reductionSteps(TOTAL(), chain)], false);
 }
 
 // ---------- Evrensel döngüler (pisagor-2) ----------
@@ -358,16 +369,16 @@ export function universalYear(year: number): NumResult {
   const ds = String(year).split('').map(Number);
   const sum = ds.reduce((a, b) => a + b, 0);
   const chain = reduceChain(sum, false);
-  return result(chain, [{ label: `Yıl (${year})`, expr: `${ds.join(' + ')} = ${sum}`, value: sum }, ...reductionSteps('Toplam', chain)], false);
+  return result(chain, [{ label: `${YEAR()} (${year})`, expr: `${ds.join(' + ')} = ${sum}`, value: sum }, ...reductionSteps(TOTAL(), chain)], false);
 }
 
 /** Evrensel ay: evrensel yıl + takvim ayı, tek basamağa indirgenir. */
 export function universalMonth(year: number, month: number): NumResult {
-  if (!Number.isInteger(month) || month < 1 || month > 12) throw new NumerologyInputError('Ay 1–12 olmalı.');
+  if (!Number.isInteger(month) || month < 1 || month > 12) throw new NumerologyInputError(L('Ay 1–12 olmalı.', 'The month has to be between 1 and 12.'));
   const uy = universalYear(year).value;
   const sum = uy + month;
   const chain = reduceChain(sum, false);
-  return result(chain, [{ label: 'Evrensel yıl + ay', expr: `${uy} + ${month} = ${sum}`, value: sum }, ...reductionSteps('Toplam', chain)], false);
+  return result(chain, [{ label: L('Evrensel yıl + ay', 'Universal year + month'), expr: `${uy} + ${month} = ${sum}`, value: sum }, ...reductionSteps(TOTAL(), chain)], false);
 }
 
 // ---------- Özet ----------
@@ -375,14 +386,14 @@ export function universalMonth(year: number, month: number): NumResult {
 /** Bir profilin bütün çekirdek sayıları (usta/karmik ekranı ve hesaplama yöntemi için). */
 export function coreNumbers(birth: CivilDate, name: ParsedName | null) {
   const core: Array<{ key: string; label: string; result: NumResult }> = [
-    { key: 'yasam-yolu', label: 'Yaşam yolu', result: lifePath(birth) },
-    { key: 'dogum-gunu', label: 'Doğum günü', result: birthdayNumber(birth) },
+    { key: 'yasam-yolu', label: L('Yaşam yolu', 'Life Path'), result: lifePath(birth) },
+    { key: 'dogum-gunu', label: L('Doğum günü', 'Birthday'), result: birthdayNumber(birth) },
   ];
   if (name) {
-    core.push({ key: 'ifade', label: 'İfade (kader)', result: expression(name) });
+    core.push({ key: 'ifade', label: L('İfade (kader)', 'Expression'), result: expression(name) });
     // Sesli ya da sessiz harfi olmayan ad (ör. tek harf) bu sayıları üretmez.
-    try { core.push({ key: 'ruh-arzusu', label: 'Ruh arzusu', result: soulUrge(name) }); } catch { /* yok */ }
-    try { core.push({ key: 'kisilik', label: 'Kişilik', result: personality(name) }); } catch { /* yok */ }
+    try { core.push({ key: 'ruh-arzusu', label: L('Ruh arzusu', 'Soul Urge'), result: soulUrge(name) }); } catch { /* yok */ }
+    try { core.push({ key: 'kisilik', label: L('Kişilik', 'Personality'), result: personality(name) }); } catch { /* yok */ }
   }
   return core;
 }

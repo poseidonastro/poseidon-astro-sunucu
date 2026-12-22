@@ -1,6 +1,7 @@
 import { usageRecorder } from '../usage/usage.ts';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { L } from '../i18n/locale.ts';
 
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { isPremium } from '../billing/entitlements.ts';
@@ -81,9 +82,9 @@ function toProfile(r: ProfileRow, aktif = true) {
   };
 }
 
-const notFound = (reply: FastifyReply) => reply.status(404).send({ error: 'NOT_FOUND', message: 'Kayıt bulunamadı.' });
+const notFound = (reply: FastifyReply) => reply.status(404).send({ error: 'NOT_FOUND', message: L('Kayıt bulunamadı.', 'Not found.') });
 const invalid = (reply: FastifyReply, errors: FieldError[]) =>
-  reply.status(422).send({ error: 'VALIDATION_FAILED', message: 'Girilen bilgiler geçersiz.', errors });
+  reply.status(422).send({ error: 'VALIDATION_FAILED', message: L('Girilen bilgiler geçersiz.', 'Some of the details you entered are invalid.'), errors });
 
 /** Profil, oturumdaki kullanıcıya aitse iç kimliğini döner; değilse null (başkasının profili 404 görünür). */
 export async function ownedProfileId(db: Db, userId: string, publicId: string): Promise<string | null> {
@@ -189,11 +190,11 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
     });
     if (created === 'LIMIT_REACHED') {
       return reply.status(409).send(premium
-        ? { error: 'PROFILE_LIMIT_REACHED', plan: 'premium', limit: limits.premium, message: `Premium üyelikte en fazla ${limits.premium} doğum profili kaydedilebilir. Yeni profil için mevcut profillerinizden birini silebilir ya da güncelleştirebilirsiniz.` }
-        : { error: 'PROFILE_LIMIT_REACHED', plan: 'ucretsiz', limit: limits.free, message: `Ücretsiz üyeliğinizle en fazla ${limits.free} doğum profili oluşturabilirsiniz. Premium ile profil kapasitenizi ${limits.premium} profile çıkarabilirsiniz.` });
+        ? { error: 'PROFILE_LIMIT_REACHED', plan: 'premium', limit: limits.premium, message: L(`Premium üyelikte en fazla ${limits.premium} doğum profili kaydedilebilir. Yeni profil için mevcut profillerinizden birini silebilir ya da güncelleştirebilirsiniz.`, `With Premium you can save up to ${limits.premium} birth profiles. To add a new one, you can delete or update one of your existing profiles.`) }
+        : { error: 'PROFILE_LIMIT_REACHED', plan: 'ucretsiz', limit: limits.free, message: L(`Ücretsiz üyeliğinizle en fazla ${limits.free} doğum profili oluşturabilirsiniz. Premium ile profil kapasitenizi ${limits.premium} profile çıkarabilirsiniz.`, `With a free membership you can create up to ${limits.free} birth profiles. With Premium you can increase your limit to ${limits.premium} profiles.`) });
     }
     if (created === 'SELF_EXISTS') {
-      return reply.status(409).send({ error: 'SELF_PROFILE_EXISTS', message: 'Kendi profiliniz zaten var; yeni profil yakınınız için eklenebilir.' });
+      return reply.status(409).send({ error: 'SELF_PROFILE_EXISTS', message: L('Kendi profiliniz zaten var; yeni profil yakınınız için eklenebilir.', 'You already have your own profile; a new profile can be added for a loved one.') });
     }
     return reply.status(201).send(toProfile(created));
   });
@@ -271,7 +272,7 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
       return rows[0]!;
     });
     if (result === 'NOT_FOUND') return notFound(reply);
-    if (result === 'SELF_EXISTS') return reply.status(409).send({ error: 'SELF_PROFILE_EXISTS', message: 'Kendi profiliniz zaten var; bu profil "Kendim" olarak kaydedilemez.' });
+    if (result === 'SELF_EXISTS') return reply.status(409).send({ error: 'SELF_PROFILE_EXISTS', message: L('Kendi profiliniz zaten var; bu profil "Kendim" olarak kaydedilemez.', 'You already have your own profile, so this profile can’t be saved as “Me”.') });
     if ('ok' in result) return invalid(reply, result.errors);
     return toProfile(result);
   });
@@ -285,7 +286,7 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
     const user = await requireUser(deps, request, reply);
     if (!user) return reply;
     const b = SelectionBody.safeParse(request.body);
-    if (!b.success) return invalid(reply, [{ field: 'ids', code: 'INVALID', message: 'Profil listesi geçersiz.' }]);
+    if (!b.success) return invalid(reply, [{ field: 'ids', code: 'INVALID', message: L('Profil listesi geçersiz.', 'The profile list is invalid.') }]);
     const ids = [...new Set(b.data.ids.map((x) => x.toLowerCase()))];
     const out = await db.transaction(async (tx) => {
       await tx.query('select id from users where id = $1 for update', [user.userId]);
@@ -299,9 +300,9 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
       await tx.query('update birth_profiles set free_slot = (id::text = any($2::text[])) where user_id = $1', [user.userId, final.map((r) => r.id)]);
       return 'OK' as const;
     });
-    if (out === 'PREMIUM') return reply.status(409).send({ error: 'NOT_NEEDED', message: 'Premium üyelikte bütün profilleriniz aktiftir.' });
+    if (out === 'PREMIUM') return reply.status(409).send({ error: 'NOT_NEEDED', message: L('Premium üyelikte bütün profilleriniz aktiftir.', 'With Premium, all your profiles are active.') });
     if (out === 'NOT_FOUND') return notFound(reply);
-    if (out === 'TOO_MANY') return reply.status(422).send({ error: 'TOO_MANY', message: `Ücretsiz üyelikte kişisel profiliniz dahil en fazla ${limits.free} profil aktif olabilir.` });
+    if (out === 'TOO_MANY') return reply.status(422).send({ error: 'TOO_MANY', message: L(`Ücretsiz üyelikte kişisel profiliniz dahil en fazla ${limits.free} profil aktif olabilir.`, `With a free membership, up to ${limits.free} profiles can be active, including your own.`) });
     const { rows } = await db.query<ProfileRow & { iid: string }>(`select ${PROFILE_COLUMNS}, id::text as iid from birth_profiles where user_id = $1 order by created_at, id`, [user.userId]);
     const { capacity, active } = await loadCapacity(db, user.userId, deps.now(), limits);
     return { profiles: rows.map((r) => toProfile(r, active.has(r.iid))), kapasite: capacity };
@@ -317,7 +318,7 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
     const id = await ownedProfileId(db, user.userId, request.params.profileId);
     if (!id) return notFound(reply);
     const link = await createConsentLink(db, id, deps.now());
-    if (!link) return reply.status(409).send({ error: 'CONSENT_NOT_PENDING', message: 'Bu profil için onay gerekmiyor ya da onay zaten verildi.' });
+    if (!link) return reply.status(409).send({ error: 'CONSENT_NOT_PENDING', message: L('Bu profil için onay gerekmiyor ya da onay zaten verildi.', 'This profile doesn’t need consent, or consent has already been given.') });
     return { url: link.url, gecerlilikBitis: link.expiresAt, gecerlilikGun: CONSENT_LINK_DAYS };
   });
 

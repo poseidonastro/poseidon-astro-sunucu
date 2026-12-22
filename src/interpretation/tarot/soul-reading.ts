@@ -1,4 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { isEn } from '../../i18n/locale.ts';
+import { listEn } from '../../i18n/en.ts';
+
+import { bilingual, parseEn, readContent } from '../content/overlay.ts';
 
 import { z } from 'zod';
 
@@ -31,7 +35,7 @@ export type SoulTextsT = z.infer<typeof SoulTexts>;
 /** ruh-kisilik.json yoksa null (bölüm eklenmez; açılım yine çalışır). */
 export function loadSoulTexts(dir: URL = SOURCE_KB_DIR): SoulTextsT | null {
   const u = new URL('ruh-kisilik.json', dir);
-  return existsSync(u) ? SoulTexts.parse(JSON.parse(readFileSync(u, 'utf8'))) : null;
+  return existsSync(u) ? bilingual([u], (en) => { const c = readContent(u, en); return parseEn(u, en, () => SoulTexts.parse(c.json)); }) : null;
 }
 
 const major = (lib: TarotLibrary, n: number): Card => {
@@ -59,9 +63,15 @@ export function soulSection(texts: SoulTextsT | null, info: SoulInfo): readonly 
   const r = texts.ruh[String(info.ruh.kart)]!.metin;
   const k = texts.kisilik[String(info.kisilik.kart)]!.metin;
   const first = (t: string) => t.split(/(?<=[.!?])\s+/)[0]!;
-  const ruh = first(r).includes(info.ruh.card.ad) ? r : `Ruh kartınız ${info.ruh.card.ad}. ${r}`;
-  const kis = [first(k).includes(info.kisilik.card.ad) ? k : `Kişilik kartınız ${info.kisilik.card.ad}. ${k}`];
+  const en = isEn();
+  const ruh = first(r).includes(info.ruh.card.ad) ? r : en ? `Your soul card is ${info.ruh.card.ad}. ${r}` : `Ruh kartınız ${info.ruh.card.ad}. ${r}`;
+  const kis = [first(k).includes(info.kisilik.card.ad) ? k : en ? `Your personality card is ${info.kisilik.card.ad}. ${k}` : `Kişilik kartınız ${info.kisilik.card.ad}. ${k}`];
   const missing = info.kisilik.alt.filter((c) => !k.includes(c.ad));
+  if (en) {
+    if (missing.length) kis.push(`The themes of ${listEn(missing.map((c) => c.ad))} also accompany this personality card.`);
+    if (info.ruh.card.id === info.kisilik.card.id) kis.push('Having the same soul and personality card suggests that this theme stands out both on your inner path and in the personality you show the world.');
+    return [ruh, kis.join(' ')];
+  }
   if (missing.length) kis.push(`${missing.map((c) => c.ad).join(' ve ')} ${missing.length > 1 ? 'kartlarının' : 'kartının'} temaları da bu kişilik kartına eşlik eder.`);
   if (info.ruh.card.id === info.kisilik.card.id) kis.push('Ruh ve kişilik kartınızın aynı olması, bu temanın hem iç yolunuzda hem de dışarıya yansıyan kişiliğinizde belirgin olduğunu düşündürür.');
   return [ruh, kis.join(' ')];

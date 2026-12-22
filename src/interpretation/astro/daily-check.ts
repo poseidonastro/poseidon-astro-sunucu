@@ -1,7 +1,8 @@
 import type { DailyPacket } from '../../astrology/daily-engine.ts';
 import { passPosition } from '../../astrology/transit-analysis.ts';
 import { BANNED } from '../content/tarot.ts';
-import { ASPECT, fmtOrb, PLANET, POINT, SIGN, type DailyReading, type Item, type Summary } from './daily-reading.ts';
+import { isEn } from '../../i18n/locale.ts';
+import { ASPECT_L, fmtOrb, PLANET_L, POINT_L, SIGN, type DailyReading, type Item, type Summary } from './daily-reading.ts';
 
 /**
  * Günlük Astroloji yorum doğruluk denetimi (günlük astroloji geliştirme talimatı §23). Deterministiktir: metin içindeki
@@ -14,14 +15,23 @@ import { ASPECT, fmtOrb, PLANET, POINT, SIGN, type DailyReading, type Item, type
  */
 export type DailyIssue = { readonly kod: string; readonly yer: string; readonly mesaj: string; readonly kaynak?: string };
 
-const PNAMES = Object.entries(PLANET);
-const POINTS = Object.entries(POINT).sort((a, b) => b[1].length - a[1].length);
+// Adlar istek dilinden (denetim her istekte çağrılır; Türkçede tablolar öncekiyle aynı)
+const PLANET = PLANET_L, POINT = POINT_L, ASPECT = ASPECT_L;
 const ASPECT_WORDS: Record<string, string> = { kavuşum: 'conjunction', sekstil: 'sextile', altmışlık: 'sextile', kare: 'square', üçgen: 'trine', karşıt: 'opposition' };
+const EN_ASPECTS = 'conjunction|sextile|square|trine|opposition';
+const EN_PLANETS = 'Sun|Moon|Mercury|Venus|Mars|Jupiter|Saturn|Uranus|Neptune|Pluto';
+/** İngilizce kesinlik dili (sözlük §1.3); olumsuz cümlede ("does not …") serbest. */
+const BANNED_EN: ReadonlyArray<{ readonly re: RegExp; readonly why: string }> = [
+  { re: /\b(will|definitely|certainly|guaranteed|destined|fated|inevitabl\w*|bound to|sure to|must|always|never|going to|meant to be|promises)\b/iu, why: 'certainty language' },
+];
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** §19 kalıpları: bir bölümde 2'den çok geçmemeli. */
 const KALIP = [/temasını öne çıkarıyor/giu, /gündemde olduğunu düşündürür/giu, /bu gezegen şunu simgeler/giu, /dengeyi destekliyor/giu, /enerjinizi bilinçli kullanın/giu, /bu konuya alan açın/giu, /uyumlu bir görünüm olarak okunur/giu, /bu temayı gündeme getiriyor/giu];
 
 export function checkDaily(p: DailyPacket, r: DailyReading): DailyIssue[] {
+  const en = isEn();
+  const PNAMES = Object.entries(PLANET);
+  const POINTS = Object.entries(POINT).sort((a, b) => b[1].length - a[1].length);
   const out: DailyIssue[] = [];
   const add = (kod: string, yer: string, mesaj: string, kaynak?: string) => out.push({ kod, yer, mesaj, ...(kaynak ? { kaynak } : {}) });
   const tz = p.saatDilimi;
@@ -55,6 +65,11 @@ export function checkDaily(p: DailyPacket, r: DailyReading): DailyIssue[] {
   const checkText = (yer: string, text: string, kaynak: readonly string[]) => {
     for (const k of kaynak) if (!known(k)) add('kaynak-yok', yer, `Pakette olmayan kaynak: ${k}`, k);
     for (const b of BANNED) if (b.re.test(text) && !/değil|bildirmez|içermez/u.test(text)) add('dil', yer, `${b.why}: ${text.slice(0, 100)}`);
+    if (en) {
+      for (const b of BANNED_EN) for (const s of text.split(/(?<=[.!?;])\s+/u)) if (b.re.test(s) && !/\bnot\b|\bno\b/u.test(s)) { add('dil', yer, `${b.why}: ${s.slice(0, 100)}`); break; }
+      checkTextEn(yer, text);
+      return;
+    }
     for (const s of text.split(/(?<=[.!?;])\s+/u)) {
       // Gezegen + (doğum haritanızdaki) nokta + açı → hesaplanmış transit olmalı
       for (const [pk, pn] of PNAMES) {
@@ -82,6 +97,33 @@ export function checkDaily(p: DailyPacket, r: DailyReading): DailyIssue[] {
       for (const m of s.matchAll(/(?<!\d)([01]\d|2[0-3]):([0-5]\d)(?!\d)/gu)) if (!times.has(m[0])) add('saat-hatasi', yer, `Pakette karşılığı olmayan saat ${m[0]}: ${s.slice(0, 120)}`);
     }
   };
+  /** İngilizce metin: aynı iddialar İngilizce kalıplarla (daily-reading.ts İngilizce cümleleri bu biçimleri kullanır). */
+  const checkTextEn = (yer: string, text: string) => {
+    const pts = POINTS.map(([, v]) => esc(v)).join('|');
+    const pointKey = (v: string) => POINTS.find(([, x]) => x === v)![0];
+    const planetKey = (v: string) => PNAMES.find(([, x]) => x === v)![0];
+    for (const s of text.split(/(?<=[.!?;])\s+/u)) {
+      // "Mars’s square to your natal Venus", "Mars is forming a square with your natal Venus", "the square between Mars and your natal Venus"
+      const claims: Array<[string, string, string]> = [];
+      for (const m of s.matchAll(new RegExp(`(?<![\\p{L}–-])(${EN_PLANETS})(?:’s)?(?: \\(R\\))?\\s+(?:(?:is\\s+)?(?:forming|forms)\\s+an?\\s+)?(${EN_ASPECTS})\\s+(?:to|with)\\s+your\\s+natal\\s+(${pts})`, 'gu'))) claims.push([m[1]!, m[3]!, m[2]!]);
+      for (const m of s.matchAll(new RegExp(`(${EN_ASPECTS}) between (?:the )?(${EN_PLANETS}) and your natal (${pts})`, 'gu'))) claims.push([m[2]!, m[3]!, m[1]!]);
+      for (const [pl, pt, a] of claims) if (!transitExists(planetKey(pl), pointKey(pt), a)) add('hesaplanmamis-transit', yer, `${pl} ${pt} ${a} pakette yok: ${s.slice(0, 120)}`);
+      // Transit gezegenin evi ("Mars is moving through the 7th house of your birth chart", "the Moon is currently moving through your 4th house")
+      for (const m of s.matchAll(new RegExp(`(?<!natal )\\b(${EN_PLANETS})(?: \\(R\\))? is (?:currently )?(?:moving through|in) (?:the|your) (\\d+)(?:st|nd|rd|th) house`, 'gu'))) {
+        const key = planetKey(m[1]!);
+        const e = p.evler.find((x) => x.body === key);
+        const ok = e && (String(e.house) === m[2] || p.evGecisleri.some((g) => g.body === key && (String(g.toHouse) === m[2] || String(g.fromHouse) === m[2])) || p.ay.evAraliklari.some((x) => key === 'moon' && String(x.house) === m[2]));
+        if (!ok) add('ev-hatasi', yer, `${m[1]} ${m[2]}. ev pakette yok: ${s.slice(0, 120)}`);
+      }
+      // Natal noktanın evi ("your natal Venus is in the 5th house", "natal Venus, the point being aspected, is in your 5th house")
+      for (const m of s.matchAll(new RegExp(`natal (${EN_PLANETS})(?:, [^,.;]{1,40},)? (?:is|sits) in (?:the|your) (\\d+)(?:st|nd|rd|th) house`, 'gu'))) {
+        const key = planetKey(m[1]!);
+        const n = p.natal.yerlesim.find((x) => x.key === key);
+        if (!n || String(n.house) !== m[2]) add('natal-ev-hatasi', yer, `natal ${m[1]} ${m[2]}. evde değil: ${s.slice(0, 120)}`);
+      }
+      for (const m of s.matchAll(/(?<!\d)([01]\d|2[0-3]):([0-5]\d)(?!\d)/gu)) if (!times.has(m[0])) add('saat-hatasi', yer, `Pakette karşılığı olmayan saat ${m[0]}: ${s.slice(0, 120)}`);
+    }
+  };
   const checkItem = (yer: string, x: Item) => {
     checkText(yer, x.metin, x.kaynak);
     const t = p.transitler.find((u) => u.id === x.kaynak[0]);
@@ -89,20 +131,20 @@ export function checkDaily(p: DailyPacket, r: DailyReading): DailyIssue[] {
       const head = `${PLANET[t.transiting]}`;
       if (!x.baslik.startsWith(head) || !x.baslik.includes(ASPECT[t.type]!.ad)) add('baslik', yer, `Başlık kaynakla uyuşmuyor: ${x.baslik}`, t.id);
       // Etiketsiz orb öğle 12:00 değeridir; "en dar orb" gün içindeki en küçük değerdir (burç denetimi B2)
-      const orbShown = /(?<!dar )orb (\d+°\d{2}′)/u.exec(x.metin)?.[1];
+      const orbShown = (en ? /(?<!tightest )\borb (\d+°\d{2}′)/u : /(?<!dar )orb (\d+°\d{2}′)/u).exec(x.metin)?.[1];
       if (orbShown && orbShown !== fmtOrb(t.orbOgle)) add('orb-hatasi', yer, `Orb ${orbShown}, pakette öğle orbu ${fmtOrb(t.orbOgle)}`, t.id);
-      const darShown = /en dar orb (\d+°\d{2}′)/u.exec(x.metin)?.[1];
+      const darShown = (en ? /tightest orb of the day (?:is )?(\d+°\d{2}′)/u : /en dar orb (\d+°\d{2}′)/u).exec(x.metin)?.[1];
       if (darShown && darShown !== fmtOrb(t.orbEnKucuk)) add('orb-hatasi', yer, `En dar orb ${darShown}, pakette ${fmtOrb(t.orbEnKucuk)}`, t.id);
       // Evre tek kaynaktan (burç denetimi B3): "yaklaşıyor" ile "kesinleşme sonrası / geride bırakıyor" aynı maddede olmaz;
       // "yaklaşıyor" yalnız orb daralırken ve (yavaş gezegende) bu geçişte ileride bir kesinleşme varken söylenir.
-      const yaklas = /kesinleşmeye yaklaş/u.test(x.metin);
-      if (yaklas && /kesinleşme sonrası|geride bırakıyor/u.test(x.metin)) add('faz-celiski', yer, `Aynı maddede yaklaşan ve geçmiş evre: ${x.metin.slice(0, 120)}`, t.id);
+      const yaklas = (en ? /approaching exactness/u : /kesinleşmeye yaklaş/u).test(x.metin);
+      if (yaklas && (en ? /past (?:its|the) exact point/u : /kesinleşme sonrası|geride bırakıyor/u).test(x.metin)) add('faz-celiski', yer, `Aynı maddede yaklaşan ve geçmiş evre: ${x.metin.slice(0, 120)}`, t.id);
       const noon = Date.parse(p.gun.ogle);
       // İleride kesinleşme öğleyi içeren orb içi dönemde olmalı (burç denetimi 2): arada orb dışına çıkılan sonraki dönem sayılmaz
       if (yaklas && (t.durum !== 'yaklasan' || (t.gecis && !passPosition(t.gecis, noon).ileride.length))) add('faz-hatasi', yer, `Orb daralmıyor ya da bu orb döneminde ileride kesinleşme yok: ${x.metin.slice(0, 120)}`, t.id);
       // Denetim G2 (§4): doğum saati bilinmiyorsa doğum Ay'ına kesinleşme saati verilmez
       if (t.yaklasik && /(?<!\d)([01]\d|2[0-3]):[0-5]\d(?!\d)/u.test(x.metin)) add('saatsiz-ay', yer, `Yaklaşık hedefe saat verilmiş: ${x.metin.slice(0, 100)}`, t.id);
-      if (t.vade === 'uzun' && /yeni başlayan bir geçiş|bugün başlıyor/u.test(x.metin) && !p.evGecisleri.some((g) => g.body === t.transiting)) add('vade', yer, 'Uzun vadeli transit günlük olay gibi sunulmuş', t.id);
+      if (t.vade === 'uzun' && (en ? /a newly starting transit|\bstarts today\b/u : /yeni başlayan bir geçiş|bugün başlıyor/u).test(x.metin) && !p.evGecisleri.some((g) => g.body === t.transiting)) add('vade', yer, 'Uzun vadeli transit günlük olay gibi sunulmuş', t.id);
     }
   };
   const checkSummary = (yer: string, s: Summary, pageSentences: Set<string>) => {
@@ -125,11 +167,13 @@ export function checkDaily(p: DailyPacket, r: DailyReading): DailyIssue[] {
   for (const b of r.zamanAkisi.bloklar) checkText(`zamanAkisi.${b.id}`, [b.metin, ...b.olaylar.map((o) => `${o.saat} ${o.metin}`)].join(' '), b.olaylar.map((o) => o.kaynak));
   // §19 kalıp tekrarı (bütün yanıt)
   const all = [r.ozet, ...groups.flatMap(([, xs]) => xs.map((x) => x.metin)), ...Object.values(r.genelOzet).flatMap((s) => s?.paragraflar ?? [])].join('\n');
-  for (const re of KALIP) { const c = all.match(re)?.length ?? 0; if (c > 2) add('kalip', 'tum', `${re.source} ${c} kez`); }
+  for (const re of en ? [] : KALIP) { const c = all.match(re)?.length ?? 0; if (c > 2) add('kalip', 'tum', `${re.source} ${c} kez`); }
   // Denetim G2: yaklaşık hedefli transit kesinleşme saati ya da A/B/C önceliği almaz
   for (const t of p.transitler) if (t.yaklasik && (t.kesinlesmeler.length || t.kategori !== 'D')) add('saatsiz-ay', 'paket', `${t.id}: yaklaşık hedefe kesinleşme ya da öncelik`, t.id);
   // Doğum saati bilinmiyorsa ev / aks / yönetici iddiası yok (§4)
-  if (!p.saatBiliniyor && /\d+\. ev|Yükselen|Tepe Noktası|Alçalan|Dip Noktası/u.test(all.replace(/ev ve ev yöneticisi göstergeleri kullanılmaz|evlerinize düştüğü aks hesaplanmaz/gu, ''))) add('saat-bilinmiyor', 'tum', 'Doğum saati bilinmediği hâlde ev ya da aks iddiası var');
+  if (!p.saatBiliniyor && (en
+    ? /\d+(?:st|nd|rd|th) house|house axis|Ascendant|Midheaven|Descendant|\bIC\b/u.test(all.replace(/house and house-ruler indicators are not used|which axis of your houses the event falls on is not calculated/gu, ''))
+    : /\d+\. ev|Yükselen|Tepe Noktası|Alçalan|Dip Noktası/u.test(all.replace(/ev ve ev yöneticisi göstergeleri kullanılmaz|evlerinize düştüğü aks hesaplanmaz/gu, '')))) add('saat-bilinmiyor', 'tum', 'Doğum saati bilinmediği hâlde ev ya da aks iddiası var');
   return out;
 }
 
@@ -143,6 +187,7 @@ export function sanitizeDaily(p: DailyPacket, r: DailyReading, issues: readonly 
   const fix = (yer: string, xs: readonly Item[]) => xs.map((x, i) => {
     if (!bad.has(`${yer}[${i}]`)) return x;
     const t = p.transitler.find((u) => u.id === x.kaynak[0]);
+    if (t && isEn()) return { ...x, metin: `${/^[aeiou]/i.test(ASPECT[t.type]!.ad) ? 'An' : 'A'} ${ASPECT[t.type]!.ad.toLowerCase()} between ${t.transiting === 'sun' || t.transiting === 'moon' ? 'the ' : ''}${PLANET[t.transiting]} and your natal ${POINT[t.natal]} has been calculated (tightest orb of the day ${fmtOrb(t.orbEnKucuk)}).`, kaynak: [t.id] };
     return t ? { ...x, metin: `${PLANET[t.transiting]} ile doğum haritanızdaki ${POINT[t.natal]} arasında ${ASPECT[t.type]!.ad.toLocaleLowerCase('tr')} açısı hesaplandı (gün içinde en dar orb ${fmtOrb(t.orbEnKucuk)}).`, kaynak: [t.id] } : { ...x, metin: x.teknik ?? x.baslik, kaynak: [] };
   });
   const so = Object.fromEntries(Object.entries(r.genelOzet).map(([k, s]) => [k, bad.has(`genelOzet.${k}`) ? null : s])) as DailyReading['genelOzet'];

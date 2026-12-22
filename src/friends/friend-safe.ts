@@ -1,4 +1,5 @@
 import type { SynastryModel } from '../astrology/synastry-model.ts';
+import { isEn, L } from '../i18n/locale.ts';
 
 /**
  * Arkadaş yanıtlarında veri azaltma (denetim A1, 09.12.2026; artık bulgu @290599c). Yalnız arkadaş uçlarında kullanılır;
@@ -19,11 +20,13 @@ export const orbClass = (orb: number): OrbClass => (orb <= ORB_SIKI ? 'siki' : o
 /** Yorum üretiminde sınıfın temsil değeri (yorumun kendi "tama çok yakın / orta / uzak" eşiklerine denk gelir: ≤1, ≤3, >3). */
 const REPRESENTATIVE: Record<OrbClass, number> = { siki: 1, orta: 3, genis: 6 };
 const CLASS_WORD: Record<OrbClass, string> = { siki: 'sıkı açı', orta: 'orta açı', genis: 'geniş açı' };
+const CLASS_WORD_EN: Record<OrbClass, string> = { siki: 'tight aspect', orta: 'moderate aspect', genis: 'wide aspect' };
 
 /** Arkadaşın (kişi b) bu noktalarına yapılan açılar arkadaş yanıtında yoktur. Alçalan/IC, Yükselen/Tepe Noktası karşıtlığıdır. */
 export const FRIEND_HIDDEN_POINTS: ReadonlySet<string> = new Set(['ascendant', 'midheaven', 'descendant', 'ic']);
 
 export const FRIEND_ORB_NOTE = 'Arkadaş sinastrisinde açıların yakınlığı derece yerine sıkı, orta ve geniş olarak gösterilir; arkadaşınızın Yükselen ve Tepe Noktası açıları gösterilmez.';
+const FRIEND_ORB_NOTE_EN = 'In synastry readings for friends, each orb is described as tight, moderate, or wide instead of in degrees. Aspects to your friend’s Ascendant and Midheaven are not shown.';
 
 /** Yorum üretilmeden önce modeli azaltır: arkadaşın eksen açıları çıkar, orb temsil değerine iner, olası Ay açıları çıkar. */
 export function friendModel(m: SynastryModel): SynastryModel {
@@ -40,6 +43,13 @@ const DROP_KEYS = new Set(['longitude', 'latitude', 'degreeInSign', 'derece', 'd
 
 /** Metinlerden derece sayılarını kaldırır: "orb 1°00′" → "sıkı açı"; Ay'ın günlük hızı → aralık; kalan her derece → "birkaç derece". */
 export function coarseText(s: string): string {
+  // İngilizce metinde de aynı gizlilik: önce İngilizce kalıplar, en sonda kalan her derece (dil bağımsız düzenli ifade)
+  if (isEn()) {
+    return s
+      .replace(/orb (\d+)°(\d{1,2})′/g, (_m, d: string, mi: string) => CLASS_WORD_EN[orbClass(Number(d) + Number(mi) / 60)])
+      .replace(/about \d+(?:[.,]\d+)?° in a day/g, 'about 12–15 degrees in a day')
+      .replace(/\d+(?:[.,]\d+)?°(?:\d{1,2}′)?/g, 'a few degrees');
+  }
   return s
     .replace(/orb (\d+)°(\d{1,2})′/g, (_m, d: string, mi: string) => CLASS_WORD[orbClass(Number(d) + Number(mi) / 60)])
     .replace(/yaklaşık \d+(?:,\d+)?° ilerler/g, 'yaklaşık 12–15 derece ilerler')
@@ -66,6 +76,6 @@ export function friendSafeSynastry<T extends Record<string, unknown>>(res: T): R
   const { haritalar: _h, aspects: _a, aInBHouses: _ai, bInAHouses: _bi, kisiler, model, ...rest } = res as Record<string, unknown>;
   void _h; void _a; void _ai; void _bi;
   const m = (model ?? null) as Record<string, unknown> | null;
-  const safeModel = m ? walk({ ...m, eksenler: { a: null, b: null }, olasiAyAcilari: [], orbPolitikasi: { aciklama: FRIEND_ORB_NOTE } }) : null;
+  const safeModel = m ? walk({ ...m, eksenler: { a: null, b: null }, olasiAyAcilari: [], orbPolitikasi: { aciklama: L(FRIEND_ORB_NOTE, FRIEND_ORB_NOTE_EN) } }) : null;
   return { ...(walk(rest) as Record<string, unknown>), kisiler, model: safeModel, aspects: [], aInBHouses: null, bInAHouses: null };
 }

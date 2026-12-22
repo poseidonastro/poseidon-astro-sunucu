@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
+import { localized } from '../../i18n/locale.ts';
 import { BANNED } from './tarot.ts';
 
 /**
@@ -396,12 +397,24 @@ export function astroProblems(lib: AstroLibrary): string[] {
   return problems;
 }
 
+export const ASTRO_EN_DIR = new URL('../../../content/en/astro/', import.meta.url);
+
+/** İki dilli kütüphane: metinler isteğin dilinden gelir. Sürüm Türkçe içerikten: kalıp seçimi iki dilde aynı kalır. */
 export function loadAstroLibrary(dir: URL = ASTRO_DIR): AstroLibrary {
+  const tr = loadAstroFiles(dir);
+  if (dir.href !== ASTRO_DIR.href) return tr;
+  return localized(tr, { ...loadAstroFiles(dir, ASTRO_EN_DIR), version: tr.version });
+}
+
+/** `overlay`: aynı adlı İngilizce dosyanın üst düzey anahtarları Türkçenin yerine geçer (eksikler dil testiyle bulunur). */
+function loadAstroFiles(dir: URL, overlay?: URL): AstroLibrary {
   const hash = createHash('sha256');
   const read = <T>(file: string, schema: z.ZodType<T>): T => {
     const raw = readFileSync(new URL(file, dir), 'utf8');
     hash.update(raw);
-    return schema.parse(JSON.parse(raw));
+    const base = JSON.parse(raw) as object;
+    const over = overlay && existsSync(new URL(file, overlay)) ? (JSON.parse(readFileSync(new URL(file, overlay), 'utf8')) as object) : null;
+    return schema.parse(over ? { ...base, ...over } : base);
   };
   const planetSign = read('gezegen-burc.json', PlanetSignFile).metinler;
   const planetHouse = read('gezegen-ev.json', PlanetHouseFile).metinler;

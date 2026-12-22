@@ -1,3 +1,4 @@
+import { L } from '../i18n/locale.ts';
 import { requestUsers, type UsageRecorder } from '../usage/usage.ts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -5,6 +6,7 @@ import { z } from 'zod';
 import { currentPlan } from '../billing/entitlements.ts';
 import type { Db } from '../db/types.ts';
 import { acceptedTermsVersion, TERMS_VERSION } from '../privacy/terms.ts';
+import { consentVersionFor } from '../privacy/consents.ts';
 import { consumeNonce, issueNonce, nonceMatches, storeAppleToken } from './apple-account.ts';
 import type { AppleSiwa } from './apple-siwa.ts';
 import { EmailLoginLockedError, RateLimitedError, requestEmailCode, verifyEmailCode } from './email-codes.ts';
@@ -69,10 +71,10 @@ function bearerToken(request: FastifyRequest): string | null {
 }
 
 const invalidBody = (reply: FastifyReply) =>
-  reply.status(400).send({ error: 'INVALID_BODY', message: 'İstek gövdesi geçersiz.' });
+  reply.status(400).send({ error: 'INVALID_BODY', message: L('İstek gövdesi geçersiz.', 'The request is invalid.') });
 
 const unauthorized = (reply: FastifyReply) =>
-  reply.status(401).send({ error: 'UNAUTHORIZED', message: 'Oturum geçersiz veya süresi dolmuş.' });
+  reply.status(401).send({ error: 'UNAUTHORIZED', message: L('Oturum geçersiz veya süresi dolmuş.', 'Your session is invalid or has expired.') });
 
 /** Adres e-posta koduyla girişe geçici olarak kapalı (denetim 29.11.2026, bulgu 1). Yalnız e-posta kodu girişini etkiler. */
 const emailLocked = (reply: FastifyReply, err: EmailLoginLockedError) =>
@@ -157,7 +159,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
       // E-posta sağlayıcısı hatası/zaman aşımı: genel 500 yerine açıklayıcı ve yeniden denenebilir yanıt.
       // Ayrıntı yalnızca loga (anahtar ve kod içermez; EmailSendError mesajı).
       request.log.error({ reason: err instanceof Error ? err.message : 'bilinmiyor' }, 'giriş kodu e-postası gönderilemedi');
-      return reply.status(503).send({ error: 'EMAIL_UNAVAILABLE', message: 'Kod e-postası şu an gönderilemedi. Lütfen biraz sonra yeniden deneyin.' });
+      return reply.status(503).send({ error: 'EMAIL_UNAVAILABLE', message: L('Kod e-postası şu an gönderilemedi. Lütfen biraz sonra yeniden deneyin.', 'The code email could not be sent right now. Please try again in a little while.') });
     }
     return reply.status(202).send({ sent: true });
   });
@@ -177,7 +179,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     }
     if (review && !ok && review.locked()) request.log.warn('inceleme girişi çok fazla yanlış deneme nedeniyle kapandı');
     if (!ok) {
-      await reply.status(401).send({ error: 'INVALID_CODE', message: 'Kod hatalı veya süresi dolmuş.' });
+      await reply.status(401).send({ error: 'INVALID_CODE', message: L('Kod hatalı veya süresi dolmuş.', 'The code is incorrect or has expired.') });
       return false;
     }
     return true;
@@ -222,7 +224,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     return reply.status(200).send(sessionResponse(token, match));
   });
 
-  const invalidToken = (reply: FastifyReply) => reply.status(401).send({ error: 'INVALID_TOKEN', message: 'Giriş doğrulanamadı.' });
+  const invalidToken = (reply: FastifyReply) => reply.status(401).send({ error: 'INVALID_TOKEN', message: L('Giriş doğrulanamadı.', 'Sign-in could not be verified.') });
 
   async function verifyIdToken(provider: 'google' | 'apple', idToken: string, request: FastifyRequest) {
     try {
@@ -310,6 +312,6 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     const [plan, termsVersion] = await Promise.all([currentPlan(deps.db, user.userId, deps.now()), acceptedTermsVersion(deps.db, user.userId)]);
     // yonetici: yalnız ADMIN_EMAILS'teki hesapta true; uygulama Hesap ekranında "Yönetim paneli" düğmesini gösterir (yetki sunucuda denetlenir).
     const yonetici = !!user.email && (deps.adminEmails ?? []).includes(user.email.toLowerCase());
-    return { id: user.publicId, email: user.email, ...plan, termsVersion, currentTermsVersion: TERMS_VERSION, ...(yonetici ? { yonetici: true } : {}) };
+    return { id: user.publicId, email: user.email, ...plan, termsVersion, currentTermsVersion: consentVersionFor(TERMS_VERSION), ...(yonetici ? { yonetici: true } : {}) };
   });
 }

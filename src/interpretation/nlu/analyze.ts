@@ -1,4 +1,7 @@
 import { editDistance, lowerTr, normalizeQuestion } from '../text/normalize.ts';
+import { isEn } from '../../i18n/locale.ts';
+import { analyzeQuestionEn } from './analyze-en.ts';
+import { anaOgeEnById } from './ana-oge-en.ts';
 import { anaOgeOf, isOgeWord, type AnaOge } from './ana-oge.ts';
 import { krizSinyali } from './kriz.ts';
 import {
@@ -119,7 +122,25 @@ const base = (status: QuestionStatus, extra: Partial<QuestionAnalysis> = {}): Qu
   status, topics: [], type: 'genel', subject: 'kendisi', time: 'belirsiz', negated: false, reframe: null, blocked: null, altKonu: null, clarify: null, confidence: 0, ...extra,
 });
 
+/**
+ * Soru analizi: isteğin dili İngilizceyse İngilizce sözlük (analyze-en.ts). İngilizce analiz konu bulamazsa ve soru Türkçe
+ * yazılmışsa Türkçe analiz kullanılır (Türkçe öğe öbeği İngilizce kimlik karşılığına çevrilir).
+ */
 export function analyzeQuestion(raw: string): QuestionAnalysis {
+  if (!isEn()) return analyzeQuestionTr(raw);
+  const e = analyzeQuestionEn(raw);
+  const looksTr = /[çğıöşüÇĞİÖŞÜ]/u.test(raw) || /(?<!\p{L})(mi|mı|mu|mü|miyim|mıyım|muyum|nasil|neden|niye|icin|için|ve|ile|bir|benim|bana)(?!\p{L})/iu.test(raw);
+  const weak = e.status === 'aciklama' ? e.clarify === 'konu-yok' || e.clarify === 'kisa' : e.status === 'tamam' && e.topics[0]?.topic === 'genel' && looksTr;
+  if (!weak) return e;
+  const t = analyzeQuestionTr(raw);
+  if (t.status === 'aciklama' || (e.status === 'tamam' && t.status === 'tamam' && t.topics[0]?.topic === 'genel')) return e;
+  if (!t.anaOge) return t;
+  const { anaOge, ...rest } = t;
+  const o = anaOgeEnById(anaOge);
+  return o ? { ...rest, anaOge: o } : rest;
+}
+
+export function analyzeQuestionTr(raw: string): QuestionAnalysis {
   // Uzun metinde de kriz ifadesi önce aranır (yazım düzeltmesi yapılmadan; metin en fazla 5.000 karakter taranır).
   // Uzun soru reddedilmez (tarot soru düzeltmesi): ilk 500 karakteri yorumlanır.
   if (raw.length > MAX_LENGTH) {

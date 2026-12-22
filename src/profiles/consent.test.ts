@@ -93,12 +93,13 @@ describe('K121 · yakın profili için profil sahibinin açık rızası (avukat 
     assert.equal((await link(p.id)).statusCode, 409);
   });
 
-  it('ret: profil hemen kalıcı olarak silinir', async () => {
+  it('ret: profil aktif sistemlerden hemen kaldırılır (avukat cevabı m.4 metni)', async () => {
     const p = await create();
     const path = pathOf((await link(p.id)).json().url);
     const r = await form(path, 'karar=ret');
     assert.equal(r.statusCode, 200);
-    assert.match(r.body, /kalıcı olarak silindi/);
+    assert.match(r.body, /Sizin için girilen doğum bilgileri aktif sistemlerden kaldırıldı. Yedekleme sistemlerinde bulunabilecek kopyalar, Gizlilik Politikası'nda belirtilen saklama ve imha süreleri içerisinde silinir./);
+    assert.doesNotMatch(r.body, /kalıcı olarak/);
     assert.equal((await app.inject({ method: 'GET', url: `/v1/profiles/${p.id}`, headers: h })).statusCode, 404);
   });
 

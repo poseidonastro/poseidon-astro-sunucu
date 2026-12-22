@@ -14,3 +14,13 @@ describe('kart anlam sadakati', () => {
   it('kitabın düz anahtar kavramı yalnız ters metinlerde geçmez', () => assert.deepEqual(of('yon'), []));
   it('her karta uyabilecek genel öğüt kalıbı kullanılmaz', () => assert.deepEqual(of('kalip'), []));
 });
+
+/** İngilizce sürüm: aynı denetim İngilizce kart metinlerinde (content/en). Metin sayısı Türkçeyle aynıdır; bulgular çeviri
+ * sahiplerine raporlanır (sayılar tanı çıktısında). */
+describe('kart anlam sadakati (İngilizce)', () => {
+  const { metin, bulgular } = anlamDenetimi(0.5, 'en');
+  it('bütün İngilizce anlam metinleri denetlenir (1365)', (t) => {
+    assert.equal(metin, 1365);
+    for (const tur of ['anahtar', 'benzerlik', 'yon', 'kalip'] as const) t.diagnostic(`${tur}: ${bulgular.filter((b) => b.tur === tur).length}`);
+  });
+});

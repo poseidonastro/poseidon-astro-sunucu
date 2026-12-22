@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { z } from 'zod';
+
+import { localized } from '../i18n/locale.ts';
 
 /**
  * Numeroloji içerik kütüphanesi (backend/content/numeroloji/). Sunucu açılırken zod ile doğrulanır; içerik sürümü
@@ -9,6 +11,28 @@ import { z } from 'zod';
  */
 
 export const NUMEROLOGY_CONTENT_DIR = new URL('../../content/numeroloji/', import.meta.url);
+
+/**
+ * İngilizce sürüm (21.12.2026): content/en/numeroloji/<aynı yol> Türkçe dosyanın üzerine anahtar anahtar bindirilir (iç içe nesneler
+ * birleştirilir, dizi ve metinler İngilizcesiyle değişir; aciklama/kaynak/dayanak gibi iç alanlar İngilizcede olmayabilir).
+ * Yalnız gerçek içerik klasöründeki dosyalar için aranır (testlerin geçici klasörleri Türkçe kalır). İngilizce dosya yoksa
+ * sessizce Türkçe kullanılır; varsa aynı zod şemasıyla doğrulanır, uymazsa yükleme Türkçe dosyadaki gibi hata verir.
+ * İçerik sürümü (özet) yalnız Türkçe dosyadan: tohumlu seçimler iki dilde aynı kalır.
+ */
+export const enContentUrl = (u: URL): URL | null => (u.href.includes('/content/numeroloji/') ? new URL(u.href.replace('/content/numeroloji/', '/content/en/numeroloji/')) : null);
+const isPlain = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+export function overlay(tr: unknown, en: unknown): unknown {
+  if (!isPlain(tr) || !isPlain(en)) return en === undefined ? tr : en;
+  const out: Record<string, unknown> = { ...tr };
+  for (const [k, v] of Object.entries(en)) out[k] = Object.hasOwn(tr, k) ? overlay(tr[k], v) : v;
+  return out;
+}
+/** Türkçe JSON'un İngilizce bindirmesi (dosya yoksa null). */
+export function readEnOverlay(trFile: URL, trObj: unknown): unknown {
+  const u = enContentUrl(trFile);
+  if (!u || !existsSync(u)) return null;
+  return overlay(trObj, JSON.parse(readFileSync(u, 'utf8')) as unknown);
+}
 
 const Text = z.string().min(20).max(400);
 const NumberEntry = z
@@ -65,15 +89,20 @@ export type NumerologyLibrary = {
 
 export function loadNumerologyLibrary(dir: URL = NUMEROLOGY_CONTENT_DIR): NumerologyLibrary {
   const hash = createHash('sha256');
-  const read = (f: string) => {
-    const raw = readFileSync(new URL(f, dir), 'utf8');
+  const read = <S extends z.ZodType>(f: string, schema: S): { tr: z.infer<S>; en: z.infer<S> } => {
+    const file = new URL(f, dir);
+    const raw = readFileSync(file, 'utf8');
     hash.update(raw);
-    return JSON.parse(raw) as unknown;
+    const obj = JSON.parse(raw) as unknown;
+    const tr = schema.parse(obj);
+    const en = readEnOverlay(file, obj);
+    return { tr, en: en === null ? tr : schema.parse(en) };
   };
-  const n = NumbersFile.parse(read('sayilar.json'));
-  const g = GuideFile.parse(read('rehber.json'));
+  const n = read('sayilar.json', NumbersFile);
+  const g = read('rehber.json', GuideFile);
   return {
-    numbers: n.sayilar, challenges: n.zorluk, karmic: n.karmik, relationTypes: n.iliskiTurleri as Record<RelationType, { ad: string; metin: string }>, guide: g.bolumler,
+    numbers: localized(n.tr.sayilar, n.en.sayilar), challenges: localized(n.tr.zorluk, n.en.zorluk), karmic: localized(n.tr.karmik, n.en.karmik),
+    relationTypes: localized(n.tr.iliskiTurleri, n.en.iliskiTurleri) as Record<RelationType, { ad: string; metin: string }>, guide: localized(g.tr.bolumler, g.en.bolumler),
     version: hash.digest('hex').slice(0, 12),
   };
 }

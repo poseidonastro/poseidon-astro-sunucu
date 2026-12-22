@@ -66,6 +66,7 @@ const hardening = {
   trustProxyHops: config.TRUST_PROXY_HOPS,
   corsOrigins: splitList(config.CORS_ORIGINS),
   legalContact,
+  legalEnPublished: config.LEGAL_EN_PUBLISHED,
 };
 app = buildApp(auth ? { config, auth, stores, ...hardening, appUpdate: { minAndroid: config.MIN_APP_BUILD_ANDROID, minIos: config.MIN_APP_BUILD_IOS, iosStoreUrl: config.IOS_APP_STORE_URL,
   latestAndroid: { build: config.LATEST_APP_BUILD_ANDROID, note: config.LATEST_APP_NOTE_ANDROID },

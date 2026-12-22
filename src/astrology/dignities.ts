@@ -148,3 +148,14 @@ export const STRENGTH_METHOD = {
   disGezegenler: 'Uranüs, Neptün ve Plüton geleneksel puan almaz; modern yöneticilikleri ayrıca gösterilir.',
   not: 'Puan, gezegenin burçtaki geleneksel rahatlığıdır; genel etkinliği değildir. Puanı 0 ya da eksi olan gezegen güçsüz sayılmaz. Açısallık, hareket (retro/durağan), ev ve açılar ayrı göstergelerdir.',
 } as const;
+
+/** STRENGTH_METHOD'un İngilizcesi (aynı alanlar). */
+export const STRENGTH_METHOD_EN = {
+  sistem: 'Traditional essential dignity (William Lilly scoring)',
+  puanlar: LILLY_POINTS,
+  uclu: 'Lilly’s day/night triplicity rulers (Water: Mars, by day and by night)',
+  term: 'Egyptian terms',
+  yuz: 'Chaldean decans (faces)',
+  disGezegenler: 'Uranus, Neptune, and Pluto receive no traditional points; their modern rulerships are shown separately.',
+  not: 'The score reflects how comfortable a planet traditionally is in its sign, not its overall effectiveness. A planet with a score of 0 or below is not considered weak. Angularity, motion (retrograde/stationary), house, and aspects are separate indicators.',
+} as const;

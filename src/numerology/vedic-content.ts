@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
+import { localized } from '../i18n/locale.ts';
+import { readEnOverlay } from './content.ts';
 import { FORBIDDEN } from './transformation-content.ts';
 
 /**
@@ -144,10 +146,16 @@ export function checkVedicTexts(obj: unknown): string[] {
 export type VedicLibrary = { readonly sayilar: z.infer<typeof VedicNumbersFile>['sayilar']; readonly bilesik: z.infer<typeof VedicCompoundFile>['bilesik']; readonly version: string };
 
 export function loadVedicLibrary(dir: URL = VEDIC_CONTENT_DIR): VedicLibrary {
-  const a = readFileSync(new URL('sayilar.json', dir), 'utf8');
-  const b = readFileSync(new URL('bilesik.json', dir), 'utf8');
-  const sayilar = VedicNumbersFile.parse(JSON.parse(a)).sayilar;
-  const bilesik = VedicCompoundFile.parse(JSON.parse(b)).bilesik;
+  const fa = new URL('sayilar.json', dir), fb = new URL('bilesik.json', dir);
+  const a = readFileSync(fa, 'utf8');
+  const b = readFileSync(fb, 'utf8');
+  const oa = JSON.parse(a) as unknown, ob = JSON.parse(b) as unknown;
+  const sayilarTr = VedicNumbersFile.parse(oa).sayilar;
+  const bilesikTr = VedicCompoundFile.parse(ob).bilesik;
+  // İngilizce bindirme (content/en/numeroloji/vedik/); yoksa Türkçe. Sürüm yalnız Türkçeden.
+  const ea = readEnOverlay(fa, oa), eb = readEnOverlay(fb, ob);
+  const sayilar = localized(sayilarTr, ea === null ? sayilarTr : VedicNumbersFile.parse(ea).sayilar);
+  const bilesik = localized(bilesikTr, eb === null ? bilesikTr : VedicCompoundFile.parse(eb).bilesik);
   return { sayilar, bilesik, version: createHash('sha256').update(a).update(b).digest('hex').slice(0, 12) };
 }
 /**

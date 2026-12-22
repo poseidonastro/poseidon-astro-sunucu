@@ -4,13 +4,15 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 
 import type { NatalChart } from '../../astrology/natal.ts';
+import { fillEn } from '../../i18n/en.ts';
+import { isEn, L, localized } from '../../i18n/locale.ts';
 import { moonCalendar } from '../../astrology/moon-calendar.ts';
 import { weekOf } from '../../astrology/sign-weekly.ts';
 import { splitApproximateHits, transitsAt, transitTimeline } from '../../astrology/transits.ts';
 import { aspectValence } from '../consistency.ts';
 import type { AstroLibrary } from '../content/astro.ts';
 import { SADE_CONTENT, type Sade, type SadeMenu } from '../sade/sade.ts';
-import { ASPECT, PLANET } from './daily-reading.ts';
+import { ASPECT, PLANET, PLANET_L } from './daily-reading.ts';
 import { transitShort } from './transit-reading.ts';
 
 /**
@@ -47,7 +49,10 @@ const File = z.object({
   /** İkinci cümle: ayın ikinci Yeni Ay'ı ya da Dolunay'ı. */
   lunasyon: z.object({ new: Two, full: Two }).strict(),
 }).strict();
-const C = File.parse(JSON.parse(readFileSync(new URL('../../../content/astro/donem.json', import.meta.url), 'utf8')));
+const readJson = (path: string): object => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')) as object;
+const TR = File.parse(readJson('../../../content/astro/donem.json'));
+/** İngilizce sürüm: content/en/astro/donem.json aynı şemayla doğrulanır; tablo okuma anındaki istek diline göre seçilir. */
+const C = localized(TR, File.parse({ ...TR, ...readJson('../../../content/en/astro/donem.json') }));
 export const PERIOD_CONTENT = C;
 
 export type Hit = { readonly transiting: string; readonly natal: string; readonly type: string; readonly tarih: string };
@@ -82,12 +87,15 @@ export const MENU_OF: Readonly<Record<SadeMenu, { readonly natal: ReadonlySet<st
 };
 
 export const hash = (s: string) => createHash('sha256').update(`donem|${s}`).digest()[0]!;
-export const cap = (s: string) => s.charAt(0).toLocaleUpperCase('tr') + s.slice(1);
-export const fill = (tpl: string, v: Readonly<Record<string, string>>) => cap(tpl.replace(/\{(\w+)\}/g, (_, k: string) => {
-  const x = v[k];
-  if (x === undefined) throw new Error(`Dönem kalıbında eksik değişken: ${k}`);
-  return x;
-}));
+export const cap = (s: string) => s.charAt(0).toLocaleUpperCase(isEn() ? 'en' : 'tr') + s.slice(1);
+export const fill = (tpl: string, v: Readonly<Record<string, string>>) => {
+  const get = (k: string) => {
+    const x = v[k];
+    if (x === undefined) throw new Error(`Dönem kalıbında eksik değişken: ${k}`);
+    return x;
+  };
+  return isEn() ? fillEn(tpl, get) : cap(tpl.replace(/\{(\w+)\}/g, (_, k: string) => get(k)));
+};
 export const konu = (h: Hit) => SADE_CONTENT.nokta[h.natal]!.konu;
 
 export function periodRange(tur: PeriodKind, date: string): { start: string; end: string } {
@@ -147,7 +155,8 @@ export function satirKalibi(kaliplar: Readonly<Record<'uyumlu' | 'zorlayici' | '
   const n = aspectValence(h.type), onceki = once.findLast((x) => x.natal === h.natal);
   const ters = !!onceki && n !== 'kavusum' && aspectValence(onceki.type) !== n && aspectValence(onceki.type) !== 'kavusum';
   const kalip = kaliplar[n][once.filter((x) => aspectValence(x.type) === n).length % 3]!;
-  return ters ? kalip.replace('konusunda ', 'konusunda bu kez ') : kalip;
+  if (!ters) return kalip;
+  return isEn() ? `This time, ${kalip.charAt(0).toLowerCase()}${kalip.slice(1)}` : kalip.replace('konusunda ', 'konusunda bu kez ');
 }
 
 /**
@@ -156,16 +165,22 @@ export function satirKalibi(kaliplar: Readonly<Record<'uyumlu' | 'zorlayici' | '
 export function ikiYari(ad: string, secim: readonly [Hit | null, Hit | null], cumle: (zaman: string, h: Hit, i: number) => string | null): string[] {
   const [a, b] = secim;
   const ayni = !!a && !!b && a.natal === b.natal;
-  if (ayni && aspectValence(a.type) === aspectValence(b.type)) return [cumle(`${ad} boyunca`, a, 0)].filter((x): x is string => !!x);
-  const ikinci = b ? cumle(`${ad === 'Hafta' ? 'Haftanın' : ad === 'Ay' ? 'Ayın' : 'Yılın'} ikinci yarısında${ayni ? ' bu kez' : ''}`, b, 1) : null;
-  return [a ? cumle(`${ad === 'Hafta' ? 'Haftanın' : ad === 'Ay' ? 'Ayın' : 'Yılın'} ilk yarısında`, a, 0) : null, ikinci].filter((x): x is string => !!x);
+  // İngilizce kalıp "{zaman}, …" biçimindedir: zaman virgülsüz verilir
+  const en = isEn() ? (ad === 'Hafta' ? 'week' : ad === 'Ay' ? 'month' : 'year') : null;
+  if (ayni && aspectValence(a.type) === aspectValence(b.type)) return [cumle(en ? `Throughout the ${en}` : `${ad} boyunca`, a, 0)].filter((x): x is string => !!x);
+  const ikinci = b ? cumle(en ? `In the second half of the ${en}${ayni ? ', by contrast' : ''}` : `${ad === 'Hafta' ? 'Haftanın' : ad === 'Ay' ? 'Ayın' : 'Yılın'} ikinci yarısında${ayni ? ' bu kez' : ''}`, b, 1) : null;
+  return [a ? cumle(en ? `In the first half of the ${en}` : `${ad === 'Hafta' ? 'Haftanın' : ad === 'Ay' ? 'Ayın' : 'Yılın'} ilk yarısında`, a, 0) : null, ikinci].filter((x): x is string => !!x);
 }
 /** Önerisi tükenen konu: kalıbın öneri gelmeden önceki yarısı ("… konusunda sabır gerekebilir."). */
 export const onerisiz = (kalip: string, h: Hit) => `${fill(kalip.split(';')[0]!, { konu: konu(h) })}.`;
 
+/** İngilizce başlıkta açının kısa biçimi (sözlük §1.14): "Transiting Mars square natal Venus". */
+const ASPECT_SHORT_EN: Readonly<Record<string, string>> = { conjunction: 'conjunct', opposition: 'opposite', square: 'square', trine: 'trine', sextile: 'sextile' };
 export const ayrintiSatiri = (lib: AstroLibrary, h: Hit) => ({
   tarih: h.tarih,
-  baslik: `Transit ${PLANET[h.transiting]} ile natal ${h.natal === 'ascendant' ? 'Yükselen' : h.natal === 'midheaven' ? 'Tepe Noktası' : PLANET[h.natal]} · ${ASPECT[h.type]!.ad}`,
+  baslik: isEn()
+    ? `Transiting ${PLANET_L[h.transiting]} ${ASPECT_SHORT_EN[h.type] ?? h.type} natal ${h.natal === 'ascendant' ? 'Ascendant' : h.natal === 'midheaven' ? 'Midheaven' : PLANET_L[h.natal]}`
+    : `Transit ${PLANET[h.transiting]} ile natal ${h.natal === 'ascendant' ? 'Yükselen' : h.natal === 'midheaven' ? 'Tepe Noktası' : PLANET[h.natal]} · ${ASPECT[h.type]!.ad}`,
   metin: transitShort(lib, h),
 });
 
@@ -221,7 +236,7 @@ export function periodReading(lib: AstroLibrary, natal: NatalChart, tur: PeriodK
     if (!a) return C.sakin.menu;
     const ca = aspectValence(a.type), b = xs.find((h) => h.transiting !== a.transiting && aspectValence(h.type) !== ca) ?? xs.find((h) => h.transiting !== a.transiting);
     const text = (h: Hit) => f[h.transiting]![aspectValence(h.type)];
-    const gecis = b && aspectValence(b.type) === 'zorlayici' && ca !== 'zorlayici' ? 'Yine de ' : b && ca === 'zorlayici' && aspectValence(b.type) !== 'zorlayici' ? 'Öte yandan ' : '';
+    const gecis = b && aspectValence(b.type) === 'zorlayici' && ca !== 'zorlayici' ? L('Yine de ', 'Still, ') : b && ca === 'zorlayici' && aspectValence(b.type) !== 'zorlayici' ? L('Öte yandan ', 'On the other hand, ') : '';
     return `${cap(text(a))}.${b ? ` ${gecis ? gecis + text(b) : cap(text(b))}.` : ''}`;
   };
 

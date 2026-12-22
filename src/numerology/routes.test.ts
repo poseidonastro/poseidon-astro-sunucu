@@ -107,6 +107,12 @@ describe('Numeroloji Merkezi uç noktaları', () => {
       assert.ok(g.sayilar['33']);
       assert.equal(u.json().tarih, '2026-11-22');
       assert.equal(u.json().sonuc.deger, 7);
+      // İngilizce sürüm: cihazın saat dilimi verilirse "bugün" onun günü (NOW = 22.11 09:00 UTC → Pago Pago 21.11)
+      const uPp = (await get('/v1/numerology/universal-day?timeZone=Pacific/Pago_Pago')).json();
+      assert.deepEqual([uPp.tarih, uPp.bugun], ['2026-11-21', true]);
+      assert.equal((await get(`/v1/profiles/${deniz}/numerology/day?timeZone=Pacific/Pago_Pago`)).json().tarih, '2026-11-21');
+      assert.equal((await get(`/v1/profiles/${deniz}/numerology/day`)).json().tarih, '2026-11-22');
+      assert.equal((await get('/v1/numerology/universal-day?timeZone=Mars/Olympus')).statusCode, 400);
       const n = (await post(`/v1/profiles/${deniz}/numerology/name`, { dogumAdi: 'Deniz Yılmaz', guncelAd: 'Deniz Kaya' })).json();
       assert.equal(n.dogumAdi.ad, 'Deniz Yılmaz');
       assert.equal(n.dogumAdi.hesaplananAd, 'DENIZ YILMAZ');

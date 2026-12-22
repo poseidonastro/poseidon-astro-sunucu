@@ -58,6 +58,23 @@ export const SERI_AD: Readonly<Record<string, string>> = { asalar: 'Asalar', kup
 export const SAYI_AD: Readonly<Record<number, string>> = { 1: 'As', 2: 'İkili', 3: 'Üçlü', 4: 'Dörtlü', 5: 'Beşli', 6: 'Altılı', 7: 'Yedili', 8: 'Sekizli', 9: 'Dokuzlu', 10: 'Onlu' };
 export const RUTBE_AD: Readonly<Record<number, string>> = { 11: 'Prens', 12: 'Şövalye', 13: 'Kraliçe', 14: 'Kral' };
 
+/*
+ * İngilizce görünen adlar (İngilizce sürüm, 22.12.2026). Yukarıdaki Türkçe tablolar makine değeri ve arama anahtarı olarak
+ * kalır (Analysis.seri.ad Türkçe kalır; bölüm kalıplarındaki arama bu adla yapılır); metne yalnız İngilizce istekte bunlar girer.
+ */
+/** Element adları küçük harfle (cümle içinde: "fire", "water"). */
+export const ELEMENT_AD_EN: Readonly<Record<ElementKey, string>> = { ates: 'fire', su: 'water', hava: 'air', toprak: 'earth' };
+export const SERI_AD_EN: Readonly<Record<string, string>> = { asalar: 'Wands', kupalar: 'Cups', kiliclar: 'Swords', tilsimlar: 'Pentacles', freyr: 'Freyr’s aett', hagal: 'Hagal’s aett', tyr: 'Tyr’s aett' };
+/** Çoğul sayı adları ("three Twos", "the repetition of Aces"). */
+export const SAYI_AD_EN_PL: Readonly<Record<number, string>> = { 1: 'Aces', 2: 'Twos', 3: 'Threes', 4: 'Fours', 5: 'Fives', 6: 'Sixes', 7: 'Sevens', 8: 'Eights', 9: 'Nines', 10: 'Tens' };
+/** Çoğul saray rütbeleri (Prens = Page). */
+export const RUTBE_AD_EN_PL: Readonly<Record<number, string>> = { 11: 'Pages', 12: 'Knights', 13: 'Queens', 14: 'Kings' };
+/** Türkçe seri adından (Analysis.seri.ad) İngilizce görünen ada. */
+export const seriAdEn = (trAd: string): string => {
+  const key = Object.entries(SERI_AD).find(([, v]) => v === trAd)?.[0];
+  return (key && SERI_AD_EN[key]) ?? trAd;
+};
+
 /** Yüzdeler (iki ondalık), toplamı tam 100.00: en büyük kalan yöntemi (yüzde birlik birimlerle). Toplam 0 ise hepsi 0. */
 export function percentages(counts: readonly number[]): number[] {
   const total = counts.reduce((a, b) => a + b, 0);

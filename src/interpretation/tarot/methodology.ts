@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { bilingual, parseEn, readContent } from '../content/overlay.ts';
 
 import { z } from 'zod';
 
@@ -46,8 +46,9 @@ export type Methodology = {
   readonly eksenler: ReadonlyArray<{ readonly a: string; readonly b: string; readonly konu: string; readonly ia: number; readonly ib: number }> | null;
 };
 
+/** İki dilli: content/en/tarot/metodoloji.json varsa isteğin diline göre okunur (makine değerleri Türkçeden). */
 export function loadMethodology(file = new URL('../../../content/tarot/metodoloji.json', import.meta.url)): MethodologyFile {
-  return File.parse(JSON.parse(readFileSync(file, 'utf8')));
+  return bilingual([file], (en) => { const c = readContent(file, en); return parseEn(file, en, () => File.parse(c.json)); });
 }
 
 /** Kütüphanedeki her açılımın metodolojisi tanımlı mı ve anılan pozisyonlar açılımda var mı (yükleme denetimi). */

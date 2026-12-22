@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 
 import { z } from 'zod';
+
+import { localized } from '../../i18n/locale.ts';
+import { enUrlOf, parseEn, readContent } from './overlay.ts';
 
 import { loadSourceReadings, type SourceReadingLib } from '../tarot/source-reading.ts';
 
@@ -257,32 +260,43 @@ export const loadRuneLibrary = (dir: URL = RUNE_DIR) => loadTarotLibrary(dir, ne
 
 /** Kütüphane yükleyici (tarot ve rune). Tema sözlüğü verilmezse dizindeki temalar.json okunur. */
 export function loadTarotLibrary(dir: URL = CONTENT_DIR, themesFile: URL = new URL('temalar.json', dir), freeSpreads: readonly string[] = FREE_SPREADS): TarotLibrary {
+  // İngilizce sürüm: content/en/<aynı yol> katmanı isteğin diline göre okunur; sürüm Türkçe dosyalardan (iki dilde aynı tohum)
+  const files = [themesFile, ...['kaliplar.json', 'ciftler.json', 'derinlik.json', 'acilimlar.json'].map((f) => new URL(f, dir)),
+    ...(existsSync(new URL('kartlar/', dir)) ? readdirSync(new URL('kartlar/', dir)).map((f) => new URL(`kartlar/${f}`, dir)) : [])];
+  const tr = buildLibrary(dir, themesFile, freeSpreads, false);
+  if (!files.some((u) => enUrlOf(u))) return tr;
+  return localized(tr, { ...buildLibrary(dir, themesFile, freeSpreads, true), version: tr.version });
+}
+
+function buildLibrary(dir: URL, themesFile: URL, freeSpreads: readonly string[], en: boolean): TarotLibrary {
+  const read = (u: URL) => readContent(u, en);
+  const parse = <T>(u: URL, f: () => T): T => parseEn(u, en, f);
   const sha = createHash('sha256');
   // Satır sonları normalize edilir: Windows (CRLF) ve Linux/Docker (LF) kopyaları aynı içerik sürümünü ve aynı metni üretir
   const hash = { update: (s: string) => sha.update(s.replace(/\r\n/g, '\n')), digest: (e: 'hex') => sha.digest(e) };
-  const themesRaw = readFileSync(themesFile, 'utf8');
-  hash.update(themesRaw);
-  const themes = ThemeFile.parse(JSON.parse(themesRaw)).temalar;
-  const templatesRaw = readFileSync(new URL('kaliplar.json', dir), 'utf8');
-  hash.update(templatesRaw);
-  const templates = TemplateFile.parse(JSON.parse(templatesRaw));
-  const pairsRaw = readFileSync(new URL('ciftler.json', dir), 'utf8');
-  hash.update(pairsRaw);
-  const pairs = PairFile.parse(JSON.parse(pairsRaw)).ciftler;
+  const themesC = read(themesFile);
+  hash.update(themesC.raw);
+  const themes = parse(themesFile, () => ThemeFile.parse(themesC.json)).temalar;
+  const templatesU = new URL('kaliplar.json', dir), templatesC = read(templatesU);
+  hash.update(templatesC.raw);
+  const templates = parse(templatesU, () => TemplateFile.parse(templatesC.json));
+  const pairsU = new URL('ciftler.json', dir), pairsC = read(pairsU);
+  hash.update(pairsC.raw);
+  const pairs = parse(pairsU, () => PairFile.parse(pairsC.json)).ciftler;
   const cardDir = new URL('kartlar/', dir);
   const cards: Card[] = [];
   for (const f of readdirSync(cardDir).filter((x) => x.endsWith('.json')).sort()) {
-    const raw = readFileSync(new URL(f, cardDir), 'utf8');
-    hash.update(raw);
-    cards.push(...z.array(CardSchema).parse(JSON.parse(raw)));
+    const u = new URL(f, cardDir), c = read(u);
+    hash.update(c.raw);
+    cards.push(...parse(u, () => z.array(CardSchema).parse(c.json)));
   }
   // Derinlik içeriği: her kart için bir kayıt; ters gelmeyen kartta ters alanı yok, ters gelebilen kartta zorunlu
   const depthUrl = new URL('derinlik.json', dir);
   let depth: Map<string, CardDepth> | null = null;
   if (existsSync(depthUrl)) {
-    const raw = readFileSync(depthUrl, 'utf8');
-    hash.update(raw);
-    const d = z.object({ aciklama: z.string(), kartlar: z.record(z.string(), DepthEntry) }).strict().parse(JSON.parse(raw)).kartlar;
+    const dc = read(depthUrl);
+    hash.update(dc.raw);
+    const d = parse(depthUrl, () => z.object({ aciklama: z.string(), kartlar: z.record(z.string(), DepthEntry) }).strict().parse(dc.json)).kartlar;
     for (const c of cards) {
       const e = d[c.id];
       if (!e) throw new Error(`derinlik.json: kart eksik: ${c.id}`);
@@ -291,9 +305,9 @@ export function loadTarotLibrary(dir: URL = CONTENT_DIR, themesFile: URL = new U
     for (const id of Object.keys(d)) if (!cards.some((c) => c.id === id)) throw new Error(`derinlik.json: bilinmeyen kart: ${id}`);
     depth = new Map(Object.entries(d));
   }
-  const spreadsRaw = readFileSync(new URL('acilimlar.json', dir), 'utf8');
-  hash.update(spreadsRaw);
-  const spreadFile = spreadFileSchema(freeSpreads).parse(JSON.parse(spreadsRaw));
+  const spreadsU = new URL('acilimlar.json', dir), spreadsC = read(spreadsU);
+  hash.update(spreadsC.raw);
+  const spreadFile = parse(spreadsU, () => spreadFileSchema(freeSpreads).parse(spreadsC.json));
   for (const s of spreadFile.acilimlar) {
     if (s.pozisyonlar.length > cards.length) throw new Error(`${s.id}: destede yeterli kart yok`);
   }
@@ -305,13 +319,13 @@ export function loadTarotLibrary(dir: URL = CONTENT_DIR, themesFile: URL = new U
   }
   // Kaynak katmanı (K95): kaynak/kartlar.json varsa yüklenir; sürüm özetine katılır (içerik değişince önbellek anahtarı değişir).
   const sourceDir = new URL('kaynak/', dir);
-  const source = existsSync(new URL('kartlar.json', sourceDir)) ? loadSourceReadings(sourceDir) : null;
+  const source = existsSync(new URL('kartlar.json', sourceDir)) ? loadSourceReadings(sourceDir, en) : null;
   if (source) hash.update(source.version);
   return {
     cards, byId: new Map(cards.map((c) => [c.id, c])), themes, templates, pairs, source,
     spreads: spreadFile.acilimlar, spreadById: new Map(spreadFile.acilimlar.map((s) => [s.id, s])), positions: spreadFile.pozisyonlar,
     categories: spreadFile.kategoriler ?? [], generalIntro: spreadFile.genelGiris ?? null, tendency: spreadFile.egilim ?? null,
-    summary: loadTarotSummaryTemplates(),
+    summary: loadTarotSummaryTemplates(undefined, en),
     depth,
     version: hash.digest('hex').slice(0, 12),
   };

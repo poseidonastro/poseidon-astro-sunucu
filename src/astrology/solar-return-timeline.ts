@@ -1,3 +1,4 @@
+import { L } from '../i18n/locale.ts';
 import type { ChartAt, NatalChart } from './natal.ts';
 import { transitTimeline, type TransitHit } from './transits.ts';
 import { houseOf } from './zodiac.ts';
@@ -52,10 +53,10 @@ export function solarReturnTimeline(natal: NatalChart, sr: ChartAt, returnAt: st
   return {
     surum: SR_TIMELINE_VERSION,
     yontemler: {
-      donem: 'SR aylık dönemlendirme: Ay\'ın doğum haritasındaki boylamına her dönüşü (yaklaşık 27,3 gün) bir dönem başlatır (K52-A).',
-      srTransit: 'SR haritasına transitler: Mars, Jüpiter, Satürn, Uranüs, Neptün ve Plüton\'un SR haritasındaki kişisel noktalara ve eksenlere tam açıları (Transit Analizi motoru).',
-      natalTransit: 'Natal haritaya transitler: aynı gezegenlerin doğum haritasındaki kişisel noktalara ve eksenlere tam açıları (karşılaştırma için).',
-      not: 'Bunlar yorumlama teknikleridir; tarihler kesin olay zamanı değildir.',
+      donem: L('SR aylık dönemlendirme: Ay\'ın doğum haritasındaki boylamına her dönüşü (yaklaşık 27,3 gün) bir dönem başlatır (K52-A).', 'Monthly periods of the solar return year: each return of the Moon to its longitude in the birth chart (about every 27.3 days) starts a period.'),
+      srTransit: L('SR haritasına transitler: Mars, Jüpiter, Satürn, Uranüs, Neptün ve Plüton\'un SR haritasındaki kişisel noktalara ve eksenlere tam açıları (Transit Analizi motoru).', 'Transits to the solar return chart: exact aspects of Mars, Jupiter, Saturn, Uranus, Neptune, and Pluto to the personal points and angles of the solar return chart (the engine used for Transit Analysis).'),
+      natalTransit: L('Natal haritaya transitler: aynı gezegenlerin doğum haritasındaki kişisel noktalara ve eksenlere tam açıları (karşılaştırma için).', 'Transits to the natal chart: exact aspects of the same planets to the personal points and angles of the birth chart (for comparison).'),
+      not: L('Bunlar yorumlama teknikleridir; tarihler kesin olay zamanı değildir.', 'These are interpretive techniques; the dates are not exact times of events.'),
     },
     donemler,
     srTransitleri: srHits,

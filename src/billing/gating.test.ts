@@ -220,6 +220,25 @@ describe('Premium ayrımı (K24-A)', () => {
     assert.ok(note === null || /^Genel burç yorumları burcunuzun dönemsel temalarını ele alır/.test(note));
   });
 
+  it('İngilizce sürüm: timeZone verilirse "bugün" ve gün sınırları o saat diliminde; verilmezse uygulama saat dilimi; geçersiz 400', async () => {
+    // NOW = 21.11.2026 10:00 UTC → Kiritimati (UTC+14) 22.11 Pazar, Pago Pago (UTC-11) 20.11 Cuma
+    const ki = (await get(`/v1/profiles/${me}/gunluk?timeZone=Pacific/Kiritimati`)).json();
+    assert.deepEqual([ki.tarih, ki.saatDilimi], ['2026-11-22', 'Pacific/Kiritimati'], 'ücretsizde de kendi bugünü');
+    const ist = (await get(`/v1/profiles/${me}/gunluk`)).json();
+    assert.deepEqual([ist.tarih, ist.saatDilimi], ['2026-11-21', 'Europe/Istanbul']);
+    assert.equal((await get(`/v1/profiles/${me}/gunluk?date=2026-11-21&timeZone=Pacific/Kiritimati`)).statusCode, 403, 'orada dün: Premium');
+    const pp = (await get(`/v1/profiles/${me}/donem?tur=hafta&timeZone=Pacific/Pago_Pago`)).json();
+    assert.deepEqual([pp.bugun, pp.baslangic, pp.simdiki], ['2026-11-20', '2026-11-16', true]);
+    const yil = (await get(`/v1/profiles/${me}/donem?tur=yil&timeZone=Pacific/Kiritimati`)).json();
+    assert.deepEqual([yil.bugun, yil.yil], ['2026-11-22', 2027]);
+    const w = (await app.inject({ method: 'GET', url: '/v1/burclar/taurus/haftalik?hafta=1&timeZone=Pacific/Kiritimati' })).json();
+    assert.deepEqual(w.hafta, { baslangic: '2026-11-23', bitis: '2026-11-29' });
+    for (const u of [`/v1/profiles/${me}/gunluk?timeZone=Mars/Olympus`, `/v1/profiles/${me}/donem?tur=hafta&timeZone=Mars/Olympus`, `/v1/profiles/${me}/gunluk?timeZone=${'A'.repeat(65)}`]) {
+      assert.equal((await get(u)).statusCode, 400, u);
+    }
+    assert.equal((await app.inject({ method: 'GET', url: '/v1/burclar/taurus/haftalik?timeZone=Mars/Olympus' })).statusCode, 400);
+  });
+
   it('K-012-1: dönem yorumu; ücretsizde yalnız bu haftanın kısa sonucu, başka hafta ve ay 403; Premium tam', async () => {
     const free = (await get(`/v1/profiles/${me}/donem?tur=hafta`)).json();
     assert.deepEqual([free.baslangic, free.bitis, free.simdiki, free.bugun], ['2026-11-16', '2026-11-22', true, '2026-11-21']);

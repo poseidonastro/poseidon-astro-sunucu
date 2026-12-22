@@ -1,4 +1,5 @@
 import { bodyPosition, type Body } from '../ephemeris/swiss.ts';
+import { L, localized } from '../i18n/locale.ts';
 import { MAJOR_ASPECTS, separation, type AspectType } from './aspects.ts';
 import type { NatalChart } from './natal.ts';
 import { isApproximateTarget, moonOrbRange, TRANSIT_ORB, TRANSITING } from './transits.ts';
@@ -34,8 +35,10 @@ const SEARCH: Record<string, { days: number; step: number }> = {
 export const W_TRANSIT: Record<string, number> = { moon: 0.5, sun: 1.5, mercury: 1, venus: 1, mars: 1.5, jupiter: 2, saturn: 3, uranus: 3, neptune: 3, pluto: 3 };
 export const W_TARGET: Record<string, number> = { sun: 3, moon: 3, ascendant: 3, midheaven: 2.5, mercury: 2, venus: 2, mars: 2, jupiter: 1.5, saturn: 1.5, uranus: 1, neptune: 1, pluto: 1 };
 export const W_ASPECT: Record<string, number> = { conjunction: 3, opposition: 2.5, square: 2.5, trine: 2, sextile: 1.5 };
-export const IMPORTANCE_METHOD =
-  'Önem puanı POSEIDON ASTRO yorumlama yöntemidir (astronomik bir ölçü değildir): transit gezegenin ağırlığı (yavaş gezegenler daha uzun etkili kabul edilir) × natal hedefin ağırlığı (Güneş, Ay, Yükselen ve harita yöneticisi önde) × açı türü × kesin açıya yakınlık; geçiş süresi ve geri hareketle tekrarlanan temas ayrıca eklenir.';
+export const importanceMethod = (): string => L(
+  'Önem puanı POSEIDON ASTRO yorumlama yöntemidir (astronomik bir ölçü değildir): transit gezegenin ağırlığı (yavaş gezegenler daha uzun etkili kabul edilir) × natal hedefin ağırlığı (Güneş, Ay, Yükselen ve harita yöneticisi önde) × açı türü × kesin açıya yakınlık; geçiş süresi ve geri hareketle tekrarlanan temas ayrıca eklenir.',
+  'The importance score is a POSEIDON ASTRO interpretation method (it is not an astronomical measure): the weight of the transiting planet (slower planets are treated as having a longer influence) × the weight of the natal target (the Sun, the Moon, the Ascendant, and the chart ruler come first) × the type of aspect × closeness to exact; the length of the transit and contact repeated through retrograde motion are added as well.',
+);
 
 export type TransitPlanet = {
   readonly key: Body; readonly longitude: number; readonly sign: string; readonly degreeInSign: number;
@@ -265,19 +268,19 @@ function importance(a: { transiting: string; natal: string; type: string; orb: n
   const gerekce: string[] = [];
   const wt = W_TRANSIT[a.transiting] ?? 1;
   let wg = W_TARGET[a.natal] ?? 1;
-  if (ruler && a.natal === ruler) { wg += 1; gerekce.push('Hedef harita yöneticisi'); }
+  if (ruler && a.natal === ruler) { wg += 1; gerekce.push(L('Hedef harita yöneticisi', 'The target is the chart ruler')); }
   const wa = W_ASPECT[a.type] ?? 1;
   const close = 1 - (a.orb / TRANSIT_ORB) * 0.5;
   let puan = wt * wg * wa * close;
-  if (wt >= 3) gerekce.push('Yavaş gezegen (uzun süreli tema)');
-  if ((W_TARGET[a.natal] ?? 1) >= 3) gerekce.push('Kişisel ana nokta (Güneş, Ay ya da Yükselen)');
-  if (a.type === 'conjunction' || a.type === 'opposition' || a.type === 'square') gerekce.push('Güçlü açı türü');
-  if (a.orb < 0.25) gerekce.push('Kesin açıya çok yakın');
-  if (pass && pass.kesinler.length > 1) { puan *= 1.15; gerekce.push(`Geri hareketle ${pass.kesinler.length} kez kesinleşiyor`); }
-  if (pass?.orbIciGun && pass.orbIciGun > 60) { puan *= 1.1; gerekce.push('Uzun süre orb içinde'); }
+  if (wt >= 3) gerekce.push(L('Yavaş gezegen (uzun süreli tema)', 'Slow planet (long-lasting theme)'));
+  if ((W_TARGET[a.natal] ?? 1) >= 3) gerekce.push(L('Kişisel ana nokta (Güneş, Ay ya da Yükselen)', 'Main personal point (Sun, Moon, or Ascendant)'));
+  if (a.type === 'conjunction' || a.type === 'opposition' || a.type === 'square') gerekce.push(L('Güçlü açı türü', 'Strong aspect type'));
+  if (a.orb < 0.25) gerekce.push(L('Kesin açıya çok yakın', 'Very close to exact'));
+  if (pass && pass.kesinler.length > 1) { puan *= 1.15; gerekce.push(L(`Geri hareketle ${pass.kesinler.length} kez kesinleşiyor`, `Becomes exact ${pass.kesinler.length} times through retrograde motion`)); }
+  if (pass?.orbIciGun && pass.orbIciGun > 60) { puan *= 1.1; gerekce.push(L('Uzun süre orb içinde', 'Within orb for a long time')); }
   if (yaklasik) {
     puan = Math.round(puan * APPROX_FACTOR * 10) / 10;
-    gerekce.push("Doğum saati bilinmediği için doğum Ay'ının konumu yaklaşık; önem düşük tutuldu");
+    gerekce.push(L("Doğum saati bilinmediği için doğum Ay'ının konumu yaklaşık; önem düşük tutuldu", 'The birth time is unknown, so the natal Moon position is approximate; importance is kept low'));
     return { puan, duzey: 'dusuk', gerekce };
   }
   puan = Math.round(puan * 10) / 10;
@@ -323,10 +326,13 @@ export function activeTransits(natal: NatalChart, at: Date, opts: { readonly wit
 }
 
 /** Yaşam alanı başlıkları (natal evler). */
-export const LIFE_AREAS: Readonly<Record<number, string>> = {
+export const LIFE_AREAS: Readonly<Record<number, string>> = localized<Record<number, string>>({
   1: 'Kişisel gelişim', 2: 'Maddi kaynaklar', 3: 'İletişim ve öğrenme', 4: 'Aile ve yaşam alanı', 5: 'Yaratıcılık ve romantizm', 6: 'Günlük düzen',
   7: 'İlişkiler ve ortaklıklar', 8: 'Paylaşılan kaynaklar', 9: 'Eğitim ve ufuk genişletme', 10: 'Kariyer ve toplumsal rol', 11: 'Sosyal çevre', 12: 'İçsel değerlendirme',
-};
+}, {
+  1: 'Personal growth', 2: 'Material resources', 3: 'Communication and learning', 4: 'Family and living space', 5: 'Creativity and romance', 6: 'Daily routines',
+  7: 'Relationships and partnerships', 8: 'Shared resources', 9: 'Education and broader horizons', 10: 'Career and public role', 11: 'Social circle', 12: 'Inner reflection',
+});
 
 /**
  * Yaşam alanları: yalnızca gerçek transit bağlantısı olan evler (transit gezegenin bulunduğu natal ev ya da açı yapılan natal

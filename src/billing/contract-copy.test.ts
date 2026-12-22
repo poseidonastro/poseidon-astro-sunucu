@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 
 import { buildApp } from '../app.ts';
@@ -7,7 +8,8 @@ import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
-import { PRE_CONTRACT_VERSION, preContractText } from '../privacy/pre-contract.ts';
+import { EARLY_PERFORMANCE_CONSENT, EARLY_PERFORMANCE_CONSENT_EN, EARLY_PERFORMANCE_VERSION, PRE_CONTRACT_VERSION, preContractText } from '../privacy/pre-contract.ts';
+import { escapeHtml } from '../web/terms-page.ts';
 import { TERMS_VERSION } from '../privacy/terms.ts';
 import { contractCopyEmail, CONTRACT_LINKS } from './contract-copy.ts';
 import { StoreVerificationError, type StoreClients, type StoreSubscription } from './store-types.ts';
@@ -96,6 +98,15 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     }
     const c = (await app.inject({ method: 'GET', url: '/v1/me/consents', headers: auth(alice.token) })).json().consents;
     assert.equal(c.find((x: { kind: string }) => x.kind === 'pre_contract').documentVersion, PRE_CONTRACT_VERSION);
+    // Avukat cevabı m.1: erken ifa talebi ayrı onay olarak, kendi sürümü ve zamanıyla kaydedilir; başka sürüm reddedilir
+    const wrong = await app.inject({ method: 'POST', url: '/v1/me/consents', payload: { kind: 'early_performance', documentVersion: PRE_CONTRACT_VERSION, granted: true }, headers: auth(alice.token) });
+    assert.equal(wrong.statusCode, 409);
+    const ep = await app.inject({ method: 'POST', url: '/v1/me/consents', payload: { kind: 'early_performance', documentVersion: EARLY_PERFORMANCE_VERSION, granted: true }, headers: auth(alice.token) });
+    assert.equal(ep.statusCode, 201, ep.body);
+    const e = (await app.inject({ method: 'GET', url: '/v1/me/consents', headers: auth(alice.token) })).json().consents.find((x: { kind: string }) => x.kind === 'early_performance');
+    assert.equal(e.granted, true);
+    assert.equal(e.documentVersion, 'erken-ifa-1');
+    assert.ok(e.updatedAt);
   });
 
   it('hak açılınca bir e-posta: sürümler, tarih, bağlantılar ve metinlerin kendisi', async () => {
@@ -110,6 +121,10 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     assert.match(message.text, new RegExp(`Kullanım Koşulları ve Abonelik Sözleşmesi: sürüm ${TERMS_VERSION}, kabul: 29\\.11\\.2026 13:00`));
     assert.match(message.text, new RegExp(`Ön Bilgilendirme Formu: sürüm ${PRE_CONTRACT_VERSION}`));
     assert.match(message.text, /cayma hakkı bilgilendirmesi: sürüm taslak-5/);
+    // Avukat cevabı m.1: ayrı erken ifa onayı da metni, sürümü ve zamanıyla (diğer onaylar gibi)
+    const erken = `Erken ifa onayı: sürüm ${EARLY_PERFORMANCE_VERSION}, kabul: 29.11.2026 13:00 — "${EARLY_PERFORMANCE_CONSENT}"`;
+    assert.ok(message.text.includes(`- ${erken}`), 'erken ifa satırı');
+    assert.ok(message.html.includes(escapeHtml(erken)), 'erken ifa satırı HTML gövdede');
     assert.match(message.text, /Paket: Yıllık Premium \(12 aylık dönem, her yıl kendiliğinden yenilenir\)/);
     assert.match(message.text, /ücretsiz deneme döneminde/);
     for (const url of Object.values(CONTRACT_LINKS)) assert.ok(message.text.includes(url), url);
@@ -173,7 +188,22 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     const posta = (documentVersion: string) => contractCopyEmail({ product: 'premium-aylik', source: 'google_play', trial: false, verifiedAt: NOW, consents: [{ kind: 'pre_contract', granted: true, documentVersion, updatedAt: NOW.toISOString() }] }, CONTACT);
     const eski = posta('on-bilgi-taslak-4'), yeni = posta(PRE_CONTRACT_VERSION);
     for (const g of [eski.text, eski.html]) { assert.doesNotMatch(g, /Davison|Yıl yorumunun/); assert.match(g, /sürüm:? on-bilgi-taslak-4/i); }
-    for (const g of [yeni.text, yeni.html]) { assert.match(g, /Davison haritasının tamamı/); assert.match(g, /sürüm:? on-bilgi-taslak-6/i); }
+    for (const g of [yeni.text, yeni.html]) { assert.match(g, /Davison haritasının tamamı/); assert.match(g, /sürüm:? on-bilgi-taslak-7/i); }
+    // Avukat onaylı taslak-6 ile onay vermiş kullanıcıya taslak-6 metni gider (22.12.2026 değişiklikleri olmadan)
+    const v6 = posta('on-bilgi-taslak-6');
+    for (const g of [v6.text, v6.html]) { assert.match(g, /sürüm:? on-bilgi-taslak-6/i); assert.match(g, /Mağazada çözülemeyen yasal iade/); }
+    for (const g of [yeni.text, yeni.html]) assert.doesNotMatch(g, /Mağazada çözülemeyen yasal iade/);
+  });
+
+  it('erken ifa onayı: İngilizce metne verilen onayda İngilizce metin, kayıt yoksa "kayıt bulunamadı"; İngilizce metin uygulamayla aynı', () => {
+    const posta = (consents: Parameters<typeof contractCopyEmail>[0]['consents']) =>
+      contractCopyEmail({ product: 'premium-aylik', source: 'google_play', trial: false, verifiedAt: NOW, consents }, CONTACT).text;
+    const en = posta([{ kind: 'early_performance', granted: true, documentVersion: `${EARLY_PERFORMANCE_VERSION}-en1`, updatedAt: NOW.toISOString() }]);
+    assert.ok(en.includes(`Erken ifa onayı: sürüm ${EARLY_PERFORMANCE_VERSION}-en1, kabul: 29.11.2026 13:00 — "${EARLY_PERFORMANCE_CONSENT_EN}"`));
+    assert.ok(posta([]).includes('Erken ifa onayı: kayıt bulunamadı\n'));
+    assert.ok(posta([{ kind: 'early_performance', granted: false, documentVersion: EARLY_PERFORMANCE_VERSION, updatedAt: NOW.toISOString() }]).includes('Erken ifa onayı: kayıt bulunamadı\n'));
+    const mobile = readFileSync(new URL('../../../mobile/src/legal/premium-terms.ts', import.meta.url), 'utf8');
+    assert.ok(mobile.includes(`'${EARLY_PERFORMANCE_CONSENT}'`) && mobile.includes(`'${EARLY_PERFORMANCE_CONSENT_EN}'`), 'mobil WITHDRAWAL_CONSENT ile aynı');
   });
 
   it('GET /on-bilgilendirme: onaylı sürüm, satıcı bilgisi ortamdan (kaçışlı), mağazadan iptal ile yasal fesih ayrımı', async () => {
@@ -181,12 +211,14 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     assert.equal(page.statusCode, 200);
     assert.match(page.headers['content-type'] as string, /text\/html/);
     assert.match(page.headers['content-security-policy'] as string, /default-src 'none'/);
-    assert.ok(page.body.includes("Sürüm: 6 · 15.12.2026")); // ekranda kayıt kimliği değil sürüm numarası (gezinti bulgusu 3)
+    assert.ok(page.body.includes("Sürüm: 7 · 22.12.2026")); // ekranda kayıt kimliği değil sürüm numarası (gezinti bulgusu 3)
     assert.doesNotMatch(page.body, /avukat|doldurulacak|KARAR/i); // iç notlar yayımlanmaz
     assert.ok(page.body.includes('<th>Açık adres</th><td>Deneme Mah. &lt;Test&gt; Sk. No:9 Test/İL</td>'));
     assert.ok(page.body.includes('<th>Telefon</th><td>0 (111) 222 33 44</td>'));
     assert.match(page.body, /en az 24 saat önce/);
-    assert.match(page.body, /5\.2 Otomatik yenilemeyi kapatma \(mağazadan iptal\)/);
+    assert.match(page.body, /5\.2 Otomatik yenilemenin kapatılması/);
+    assert.match(page.body, /Bu başvuruların yapılabilmesi için ilgili uygulama mağazasına önceden başvurulmuş veya mağaza tarafından iade talebinin reddedilmiş olması gerekmez\./);
+    assert.doesNotMatch(page.body, /Mağazada çözülemeyen|hiçbir koşulda iade edilmez/);
     assert.match(page.body, /5\.3 Yasal fesih/);
     assert.doesNotMatch(page.body, /<script/i);
     const seller = await app.inject({ method: 'GET', url: '/v1/legal/seller' });

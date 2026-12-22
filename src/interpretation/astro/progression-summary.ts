@@ -1,6 +1,8 @@
 import type { ProgAspect, ProgMoon, TimelineEvent } from '../../astrology/progression-engine.ts';
 import { PHASE_TR as PHASE_NAMES } from '../../astrology/progression-engine.ts';
 import type { Progressions } from '../../astrology/returns.ts';
+import { EN_ASPECT_ALL, EN_PLANET, EN_SIGN, houseEn } from '../../i18n/en.ts';
+import { L, localized } from '../../i18n/locale.ts';
 import { aspectValence } from '../consistency.ts';
 import type { AstroLibrary } from '../content/astro.ts';
 import { fitSummary, paragraphs, summaryWriter, type GenelOzet } from './genel-ozet.ts';
@@ -11,27 +13,30 @@ import { fitSummary, paragraphs, summaryWriter, type GenelOzet } from './genel-o
  * Kapsamlı Analiz Raporu (sekiz bölüm). Rapor özeti "Dönemin Ana Teması"nı tekrar etmez: ışıklar ve Ay evresi, açıların
  * bölümlere dağılımı, destek–gerilim dengesi, sıradaki değişim. Rakam ve tarih yok; iki sayfa ayrı kalıp aileleri kullanır.
  */
-const NAME: Record<string, string> = {
+const NAME = localized<Record<string, string>>({
   sun: 'Güneş', moon: 'Ay', mercury: 'Merkür', venus: 'Venüs', mars: 'Mars', jupiter: 'Jüpiter', saturn: 'Satürn', uranus: 'Uranüs', neptune: 'Neptün', pluto: 'Plüton',
   ascendant: 'Yükselen', midheaven: 'Tepe Noktası', northNode: 'Kuzey Düğüm', southNode: 'Güney Düğüm', chiron: 'Chiron',
-};
-const SIGN_TR: Record<string, string> = {
+}, { ...EN_PLANET, ascendant: 'Ascendant', midheaven: 'Midheaven', northNode: 'North Node', southNode: 'South Node', chiron: 'Chiron' });
+const SIGN_TR = localized<Record<string, string>>({
   aries: 'Koç', taurus: 'Boğa', gemini: 'İkizler', cancer: 'Yengeç', leo: 'Aslan', virgo: 'Başak', libra: 'Terazi', scorpio: 'Akrep', sagittarius: 'Yay', capricorn: 'Oğlak', aquarius: 'Kova', pisces: 'Balık',
-};
+}, EN_SIGN);
 const PHASE_TR: Readonly<Record<string, string>> = PHASE_NAMES; // tek sözlük (progression-engine)
-const ACI_ADI: Record<string, string> = { conjunction: 'kavuşumu', opposition: 'karşıtlığı', square: 'karesi', trine: 'üçgeni', sextile: 'altmışlığı', semisquare: 'yarım karesi', sesquiquadrate: 'bir buçuk karesi', quincunx: 'yüz elli derece açısı' };
+const ACI_ADI = localized<Record<string, string>>({ conjunction: 'kavuşumu', opposition: 'karşıtlığı', square: 'karesi', trine: 'üçgeni', sextile: 'altmışlığı', semisquare: 'yarım karesi', sesquiquadrate: 'bir buçuk karesi', quincunx: 'yüz elli derece açısı' }, EN_ASPECT_ALL);
 /** Belirtme (tamlayan) hâli: "karenin kesinleşmesi". */
 /** Yalın açı adı ("… arasındaki kare"); iyelikli biçim (ACI_ADI) tireli yapıda ("Ay–Güneş karesi"). */
-const ACI_YALIN: Record<string, string> = { conjunction: 'kavuşum', opposition: 'karşıt açı', square: 'kare', trine: 'üçgen', sextile: 'altmışlık', semisquare: 'yarım kare', sesquiquadrate: 'bir buçuk kare', quincunx: 'yüz elli derece açısı' };
+const ACI_YALIN = localized<Record<string, string>>({ conjunction: 'kavuşum', opposition: 'karşıt açı', square: 'kare', trine: 'üçgen', sextile: 'altmışlık', semisquare: 'yarım kare', sesquiquadrate: 'bir buçuk kare', quincunx: 'yüz elli derece açısı' }, EN_ASPECT_ALL);
 const ACI_GEN: Record<string, string> = { conjunction: 'kavuşumun', opposition: 'karşıtlığın', square: 'karenin', trine: 'üçgenin', sextile: 'altmışlığın', semisquare: 'yarım karenin', sesquiquadrate: 'bir buçuk karenin', quincunx: 'yüz elli derece açısının' };
 const SIGNS = ['aries', 'taurus', 'gemini', 'cancer', 'leo', 'virgo', 'libra', 'scorpio', 'sagittarius', 'capricorn', 'aquarius', 'pisces'];
 const signOf = (lon: number) => SIGNS[Math.floor((((lon % 360) + 360) % 360) / 30)]!;
 const PLANETS = ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'];
 /** Raporun açı bölümleri (progression-reading.ts ile aynı eşleme). */
-const SECTIONS: ReadonlyArray<[string, readonly string[]]> = [
+const SECTIONS = localized<ReadonlyArray<[string, readonly string[]]>>([
   ['İçsel Gelişim', ['sun']], ['Duygusal Süreç', ['moon']], ['İlişkiler ve Değerler', ['venus']], ['Kariyer ve Sorumluluklar', ['midheaven', 'saturn']],
   ['İletişim ve Öğrenme', ['mercury']], ['Enerji ve Motivasyon', ['mars']],
-];
+], [
+  ['Inner Growth', ['sun']], ['Emotional Life', ['moon']], ['Relationships and Values', ['venus']], ['Career and Responsibilities', ['midheaven', 'saturn']],
+  ['Communication and Learning', ['mercury']], ['Energy and Motivation', ['mars']],
+]);
 
 export type ProgSummaries = { readonly kisaYorum: GenelOzet | null; readonly rapor: GenelOzet | null };
 
@@ -101,7 +106,7 @@ export function progressionSummaries(lib: AstroLibrary, o: {
   // hangi temalarda toplandığı; sıradaki değişim. "Dönemin Ana Teması"ndaki gösterge listesini yeniden saymaz (denetçi P2).
   const rapor = (() => {
     const themed = new Set<string>();
-    const fazVars = { ...lights, faz: PHASE_TR[o.ay.faz] ?? o.ay.faz, fazTema: FAZ[o.ay.faz] ?? 'dönüşüm' };
+    const fazVars = { ...lights, faz: PHASE_TR[o.ay.faz] ?? o.ay.faz, fazTema: FAZ[o.ay.faz] ?? L('dönüşüm', 'transformation') };
     const isik = sun.sign === moon.sign ? say('rapor-isiklar-ayni', fazVars) : say('rapor-isiklar', fazVars);
     const touches = (a: ProgAspect, keys: readonly string[]) => keys.includes(a.a) || keys.includes(a.b);
     const tightest = (xs: readonly ProgAspect[]) => xs.slice().sort((p, q) => p.orb - q.orb)[0];
@@ -111,15 +116,15 @@ export function progressionSummaries(lib: AstroLibrary, o: {
       const x = tightest(xs.filter((a) => !used.has(a)));
       if (!x) return null;
       used.add(x);
-      return aspectSay('rapor-bolum', x, themed, { bolum: ad, yontem: x.grup === 'sa-natal' ? 'solar ark' : 'ilerletilmiş', hedef: x.grup === 'ip-ip' ? 'ilerletilmiş' : 'natal' });
+      return aspectSay('rapor-bolum', x, themed, { bolum: ad, yontem: x.grup === 'sa-natal' ? L('solar ark', 'solar arc') : L('ilerletilmiş', 'progressed'), hedef: x.grup === 'ip-ip' ? L('ilerletilmiş', 'progressed') : 'natal' });
     });
     // Destek ve gerilim tema düzeyinde: en dar destekleyici ve en dar zorlayıcı açının noktaları (tema anıldıysa adı)
     // İki tema da yeniyse "A ile B"; biri yeniyse yalnız o tema; ikisi de anıldıysa gezegen adları (tema ile ad karışmaz)
     const pair = (x: ProgAspect) => {
       const fresh = [x.a, x.b].filter((k, i, arr) => arr.indexOf(k) === i && themeOf(k) && !themed.has(k));
-      if (!fresh.length) return `${NAME[x.a] ?? x.a}${x.a !== x.b ? ` ve ${NAME[x.b] ?? x.b}` : ''}`;
+      if (!fresh.length) return `${NAME[x.a] ?? x.a}${x.a !== x.b ? `${L(' ve ', ' and ')}${NAME[x.b] ?? x.b}` : ''}`;
       fresh.forEach((k) => themed.add(k));
-      return fresh.map((k) => themeOf(k)!).join(' ile ');
+      return fresh.map((k) => themeOf(k)!).join(L(' ile ', ' as well as '));
     };
     const top = o.acilar.slice().sort((p, q) => p.orb - q.orb).slice(0, 6);
     const sup = top.find((a) => aspectValence(a.type) === 'uyumlu' && !used.has(a));
@@ -140,10 +145,11 @@ export function progressionSummaries(lib: AstroLibrary, o: {
 function eventPhrase(e: TimelineEvent): string | null {
   const ad = (k?: string) => (k ? NAME[k] ?? k : '');
   switch (e.tur) {
-    case 'burc-gecisi': return e.nokta && e.burc ? `ilerletilmiş ${ad(e.nokta)} gezegeninin ${SIGN_TR[e.burc]} burcuna geçişi` : null;
-    case 'ev-gecisi': return e.nokta && e.ev ? `ilerletilmiş ${ad(e.nokta)} gezegeninin ${e.sistem === 'ip' ? 'ilerletilmiş haritada ' : ''}${e.ev}. eve geçişi` : null;
-    case 'aci': return e.a && e.b && e.aci ? `${e.grup === 'sa-natal' ? 'solar ark' : 'ilerletilmiş'} ${ad(e.a)} ile ${e.grup === 'ip-ip' ? 'ilerletilmiş' : 'natal'} ${ad(e.b)} arasındaki ${ACI_GEN[e.aci] ?? e.aci} kesinleşmesi` : null;
-    case 'faz': return e.faz ? `ilerletilmiş Ay'ın ${PHASE_TR[e.faz] ?? e.faz} evresine geçişi` : null;
-    case 'istasyon': return e.nokta ? `ilerletilmiş ${ad(e.nokta)} gezegeninin ${e.yon === 'geri' ? 'geri harekete' : 'ileri harekete'} dönüşü` : null;
+    case 'burc-gecisi': return e.nokta && e.burc ? L(`ilerletilmiş ${ad(e.nokta)} gezegeninin ${SIGN_TR[e.burc]} burcuna geçişi`, `your progressed ${ad(e.nokta)} entering ${SIGN_TR[e.burc]}`) : null;
+    case 'ev-gecisi': return e.nokta && e.ev ? L(`ilerletilmiş ${ad(e.nokta)} gezegeninin ${e.sistem === 'ip' ? 'ilerletilmiş haritada ' : ''}${e.ev}. eve geçişi`, `your progressed ${ad(e.nokta)} entering the ${houseEn(e.ev)}${e.sistem === 'ip' ? ' of the progressed chart' : ''}`) : null;
+    case 'aci': return e.a && e.b && e.aci ? L(`${e.grup === 'sa-natal' ? 'solar ark' : 'ilerletilmiş'} ${ad(e.a)} ile ${e.grup === 'ip-ip' ? 'ilerletilmiş' : 'natal'} ${ad(e.b)} arasındaki ${ACI_GEN[e.aci] ?? e.aci} kesinleşmesi`,
+      `the ${ACI_YALIN[e.aci] ?? e.aci} between your ${e.grup === 'sa-natal' ? 'solar arc' : 'progressed'} ${ad(e.a)} and your ${e.grup === 'ip-ip' ? 'progressed' : 'natal'} ${ad(e.b)} becoming exact`) : null;
+    case 'faz': return e.faz ? L(`ilerletilmiş Ay'ın ${PHASE_TR[e.faz] ?? e.faz} evresine geçişi`, `your progressed Moon entering its ${PHASE_TR[e.faz] ?? e.faz} phase`) : null;
+    case 'istasyon': return e.nokta ? L(`ilerletilmiş ${ad(e.nokta)} gezegeninin ${e.yon === 'geri' ? 'geri harekete' : 'ileri harekete'} dönüşü`, `your progressed ${ad(e.nokta)} turning ${e.yon === 'geri' ? 'retrograde' : 'direct'}`) : null;
   }
 }

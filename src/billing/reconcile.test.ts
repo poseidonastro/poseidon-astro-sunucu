@@ -108,4 +108,26 @@ describe('mağaza uzlaştırması (H-15)', () => {
     assert.equal((await currentPlan(db, b.userId, at(24))).premium, false);
     assert.equal((await currentPlan(db, b.userId, at(26))).premium, true);
   });
+
+  it('yurt dışı (0052): ülke/para birimi olmayan eski kayıt uzlaştırmada mağazadan okunup dolar; sonraki yanıt bildirmezse korunur', async () => {
+    const c = await (async () => {
+      const u = await findOrCreateUser(db, { provider: 'email', subject: 'c@x.co', email: 'c@x.co', emailVerified: true });
+      return { userId: u.userId, publicId: u.publicId };
+    })();
+    await seed(g('tok-c-yurtdisi', c)); // 0052 öncesi gibi: ülke/para birimi yok
+    const row = async () => (await db.query<{ ulke: string | null; para: string | null; fiyat: string | null }>(
+      `select store_country as ulke, store_currency as para, store_price_micros::text as fiyat from entitlements where store_ref = 'tok-c-yurtdisi'`)).rows[0];
+    assert.deepEqual(await row(), { ulke: null, para: null, fiyat: null });
+    google.set('tok-c-yurtdisi', g('tok-c-yurtdisi', c, { country: 'US', currency: 'USD' }));
+    await reconcileStoreSubscriptions(db, { apple: null, google: stores.google }, NOW);
+    assert.deepEqual(await row(), { ulke: 'US', para: 'USD', fiyat: null });
+    google.set('tok-c-yurtdisi', g('tok-c-yurtdisi', c)); // bildirmeyen yanıt
+    await reconcileStoreSubscriptions(db, { apple: null, google: stores.google }, NOW);
+    assert.deepEqual(await row(), { ulke: 'US', para: 'USD', fiyat: null });
+    // Apple: fiyat da yazılır
+    await seed({ ...g('2000000777', c), source: 'app_store', country: 'TR', currency: 'TRY', priceMicros: 169_990_000 });
+    const ap = (await db.query<{ ulke: string; para: string; fiyat: string }>(
+      `select store_country as ulke, store_currency as para, store_price_micros::text as fiyat from entitlements where store_ref = '2000000777'`)).rows[0];
+    assert.deepEqual(ap, { ulke: 'TR', para: 'TRY', fiyat: '169990000' });
+  });
 });

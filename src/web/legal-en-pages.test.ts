@@ -91,7 +91,7 @@ describe('İngilizce yasal sayfalar (H20, LEGAL_EN_PUBLISHED)', () => {
       assert.ok(privacy.body.includes(`Address: ${CONTACT.address} · Email: destek@poseidonastro.com`));
       assert.match(privacy.body, /<table>/);
       assert.match(privacy.body, /<strong>Soykan Eren AYDOĞAR<\/strong>/);
-      assert.match(privacy.body, /<p>Version: 8 · 22\.12\.2026<\/p>/);
+      assert.match(privacy.body, /<p>Version: 9 · 24\.12\.2026<\/p>/);
 
       for (const body of [terms.body, privacy.body]) {
         assert.doesNotMatch(body, /<script/i);

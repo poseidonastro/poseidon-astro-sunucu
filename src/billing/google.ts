@@ -4,6 +4,7 @@ import { androidpublisher, auth, type androidpublisher_v3 } from '@googleapis/an
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 
 import { GOOGLE_ISSUERS, GOOGLE_JWKS_URL } from '../auth/oidc.ts';
+import { normalizeCountry, normalizeCurrency } from './country-codes.ts';
 import { productFor, StoreVerificationError, type StoreClients, type StoreSubscription } from './store-types.ts';
 
 /** Hak veren Google Play abonelik durumları. CANCELED: yenileme kapatıldı ama ödenen süre sonuna kadar hak sürer. */
@@ -41,6 +42,10 @@ export function googleSubscription(v2: androidpublisher_v3.Schema$SubscriptionPu
     trial: !!item.offerPhase?.freeTrial,
     // Ön ödemeli planda autoRenewingPlan yoktur: bilinmiyor
     autoRenew: typeof item.autoRenewingPlan?.autoRenewEnabled === 'boolean' ? item.autoRenewingPlan.autoRenewEnabled : null,
+    // Faturalama ülkesi (alpha-2) ve yenileme fiyatının para birimi; ön ödemeli planda recurringPrice yoktur: bilinmiyor
+    country: normalizeCountry(v2.regionCode),
+    currency: normalizeCurrency(item.autoRenewingPlan?.recurringPrice?.currencyCode),
+    priceMicros: null,
   };
 }
 

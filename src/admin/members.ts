@@ -7,6 +7,7 @@ import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import type { Db } from '../db/types.ts';
 import { listFriendReports } from '../friends/friends.ts';
 import { proofEmailHash } from '../privacy/deletion-proof.ts';
+import { funnelReport } from '../usage/funnel.ts';
 import { LIVE_WINDOW_MS, liveUsers } from './live.ts';
 
 /**
@@ -104,17 +105,19 @@ function where(f: FilterT, params: unknown[]): string {
   if (f.abonelik) c.push(`s.durum in (${SUB_GROUPS[f.abonelik].map((d) => `'${d}'`).join(', ')})`);
   return c.join(' and ');
 }
+/** Bir mağaza kaydının (e) abonelik durumu (SubscriptionCode, 'elle' dışında); $1 = şimdi. Üye listesi ve abonelik listesi aynı kuralı kullanır. */
+const DURUM_SQL = `case when e.revoked_at is not null and (e.support_revoked or e.revoked_at < e.expires_at) then 'iade'
+                  when e.revoked_at is not null or e.expires_at <= $1::timestamptz then 'sona-erdi'
+                  when e.is_trial then case when e.auto_renew = false then 'deneme-iptal' else 'deneme' end
+                  when e.auto_renew then 'aktif'
+                  when e.auto_renew = false then 'iptal'
+                  else 'bilinmiyor' end`;
 /** Üye + en güncel mağaza kaydının durumu (s). Liste, sayım ve süzgeç aynı birleştirmeyi kullanır; $1 = şimdi. */
 const FROM = `
     from users u
     left join lateral (
       select e.source, e.product, e.expires_at, e.revoked_at,
-             case when e.revoked_at is not null and (e.support_revoked or e.revoked_at < e.expires_at) then 'iade'
-                  when e.revoked_at is not null or e.expires_at <= $1::timestamptz then 'sona-erdi'
-                  when e.is_trial then case when e.auto_renew = false then 'deneme-iptal' else 'deneme' end
-                  when e.auto_renew then 'aktif'
-                  when e.auto_renew = false then 'iptal'
-                  else 'bilinmiyor' end as durum
+             ${DURUM_SQL} as durum
         from entitlements e
        where e.user_id = u.id and e.source in ('app_store', 'google_play') and not e.is_test and not e.superseded
        order by (e.revoked_at is null and e.starts_at <= $1::timestamptz and e.expires_at > $1::timestamptz) desc, e.expires_at desc, e.id desc
@@ -310,7 +313,98 @@ export async function liveMembers(db: Db, adminId: string, now: Date): Promise<L
   });
 }
 
-type Action = 'uye-ozet' | 'uye-liste' | 'uye-ara' | 'uye-kontrol' | 'uye-csv' | 'silinen-ozet' | 'arkadas-bildirim';
+/** Bitişine bu kadar ya da daha az kalan deneme panelde vurgulanır (kullanıcı talebi 25.12.2026). */
+export const TRIAL_WARN_MS = 2 * 86_400_000;
+export const SUB_LIST_MAX = 1000;
+
+export type SubscriptionListRow = {
+  /** Üye listesindeki gösterimle aynı: e-posta ve Apple gizli adres işareti. */
+  readonly eposta: string;
+  readonly gizli: boolean;
+  readonly plan: 'premium-aylik' | 'premium-6aylik' | 'premium-yillik';
+  readonly magaza: 'app_store' | 'google_play';
+  /** Mağaza ülkesi (0052), ISO 3166-1 alpha-2; bilinmiyorsa null. */
+  readonly ulke: string | null;
+  /** Alındığı tarih: aboneliğin mağazadaki ilk başlangıcı (0053; Google yükseltme zincirinin en eskisi). Bilinmiyorsa null. */
+  readonly alindi: string | null;
+  readonly durum: Exclude<SubscriptionCode, 'elle'>;
+  /** Üye listesiyle aynı durum metni (subscriptionText). */
+  readonly metin: string;
+  /** Geçerli (son) dönem deneme ise o dönemin bitişi; değilse null. */
+  readonly denemeBitis: string | null;
+  /** expires_at: sonraki yenileme ya da bitiş anı. */
+  readonly bitis: string;
+  /** "bitis": yenileme kapalı (auto_renew false) ya da abonelik sona erdi/iade edildi; "yenileme": açık ya da bilinmiyor. */
+  readonly bitisTuru: 'yenileme' | 'bitis';
+  /** Deneme sürüyor ve bitişine 2 gün ya da daha az kaldı. */
+  readonly denemeBitiyor: boolean;
+};
+
+/**
+ * Abonelikler listesi (kullanıcı talebi 25.12.2026): kişi bazında mağaza abonelikleri; denemesi sürenler üstte (en yakın deneme
+ * bitişi önce), sonra alındığı tarihe göre yeniden eskiye. Yalnız App Store / Google Play; elle/promosyon hakları, test satın
+ * almaları, başka satın almaya devredilmiş kayıtlar (superseded) ve silinmiş hesaplar hariç (üye listesiyle aynı süzgeç).
+ * Alındığı tarih: store_started_at (Apple originalPurchaseDate, Google startTime); eski kayıtta null ise iade kilidi hiç olmamış
+ * kayıtta starts_at (o durumda mağaza ilk başlangıcıyla aynıdır), yoksa bilinmiyor. Google yükseltme/düşürme zincirinde
+ * (superseded_store_refs) zincirin en eski başlangıcı alınır.
+ */
+export async function listSubscriptions(db: Db, now: Date): Promise<{ toplam: number; abonelikler: SubscriptionListRow[] }> {
+  const STARTED = `coalesce(x.store_started_at, case when x.refund_locked_until is null and not x.support_revoked then x.starts_at end)`;
+  const rows = (await db.query<{
+    email: string; product: SubscriptionListRow['plan']; source: SubscriptionListRow['magaza']; ulke: string | null;
+    alindi: Date | string | null; durum: SubscriptionListRow['durum']; is_trial: boolean; auto_renew: boolean | null;
+    expires_at: Date | string; revoked_at: Date | string | null; toplam: string;
+  }>(
+    `with recursive base as (
+       select e.*, u.email, ${DURUM_SQL} as durum
+         from entitlements e join users u on u.id = e.user_id
+        where e.source in ('app_store', 'google_play') and not e.is_test and not e.superseded and u.deleted_at is null
+     ),
+     chain (base_id, source, store_ref, depth) as (
+       select b.id, b.source, b.store_ref, 0 from base b
+       union all
+       select c.base_id, s.source, s.store_ref, c.depth + 1
+         from chain c join superseded_store_refs s on s.source = c.source and s.superseded_by = c.store_ref
+        where c.depth < 20
+     ),
+     first_start as (
+       select c.base_id, min(${STARTED}) as alindi
+         from chain c join entitlements x on x.source = c.source and x.store_ref = c.store_ref
+        group by c.base_id
+     )
+     select b.email, b.product, b.source, b.store_country as ulke, f.alindi, b.durum, b.is_trial, b.auto_renew, b.expires_at, b.revoked_at,
+            count(*) over ()::text as toplam
+       from base b left join first_start f on f.base_id = b.id
+      order by (b.durum in ('deneme', 'deneme-iptal')) desc,
+               case when b.durum in ('deneme', 'deneme-iptal') then b.expires_at end asc,
+               f.alindi desc nulls last, b.id desc
+      limit ${SUB_LIST_MAX}`,
+    [now],
+  )).rows;
+  const iso = (d: Date | string) => new Date(d).toISOString();
+  return {
+    toplam: Number(rows[0]?.toplam ?? 0),
+    abonelikler: rows.map((r): SubscriptionListRow => {
+      const trialRunning = r.durum === 'deneme' || r.durum === 'deneme-iptal';
+      return {
+        eposta: r.email,
+        gizli: /@privaterelay\.appleid\.com$/i.test(r.email),
+        plan: r.product,
+        magaza: r.source,
+        ulke: r.ulke,
+        alindi: r.alindi ? iso(r.alindi) : null,
+        durum: r.durum,
+        metin: subscriptionText(r.durum, r.expires_at, r.revoked_at),
+        denemeBitis: r.is_trial ? iso(r.expires_at) : null,
+        bitis: iso(r.expires_at),
+        bitisTuru: r.auto_renew === false || r.durum === 'sona-erdi' || r.durum === 'iade' ? 'bitis' : 'yenileme',
+        denemeBitiyor: trialRunning && new Date(r.expires_at).getTime() - now.getTime() <= TRIAL_WARN_MS,
+      };
+    }),
+  };
+}
+
+type Action = 'uye-ozet' | 'uye-liste' | 'uye-ara' | 'uye-kontrol' | 'uye-csv' | 'silinen-ozet' | 'arkadas-bildirim' | 'huni' | 'abonelik-liste';
 async function audit(db: Db, adminId: string, action: Action, filter: Record<string, unknown>, count: number | null, now: Date): Promise<void> {
   await db.query('insert into admin_audit_log (admin_user_id, action, filter, result_count, created_at) values ($1, $2, $3::jsonb, $4, $5)',
     [adminId, action, JSON.stringify(filter), count, now]);
@@ -406,6 +500,32 @@ export function registerMemberRoutes(app: FastifyInstance, deps: AuthDeps): void
     const out = await deletedSummary(deps.db, now);
     await audit(deps.db, user.userId, 'silinen-ozet', {}, out.son30GunListe.length, now);
     return out;
+  });
+
+  /**
+   * Satın alma hunisi (24.12.2026, usage/funnel.ts): son 7 / 30 gün kayıt → Premium görüntüleme → deneme → satın alma ve
+   * görüntülemenin kaynağa göre dağılımı. Yalnız toplu sayılar; üye listesiyle aynı erişim kuralı (yönetici + izinli IP) ve günlük.
+   */
+  app.get('/v1/yonetim/huni', async (request, reply) => {
+    const user = await gate(request, reply);
+    if (!user) return reply;
+    const now = deps.now();
+    const out = await funnelReport(deps.db, now);
+    await audit(deps.db, user.userId, 'huni', {}, null, now);
+    return out;
+  });
+
+  /**
+   * Abonelikler listesi (25.12.2026): kişi bazında mağaza abonelikleri, alındığı tarih ve deneme bitişi. E-posta içerdiği için
+   * toplu sayılar veren /v1/yonetim/ozet'e (IP kısıtı yok) değil, üye listesiyle aynı kapıya (yönetici + izinli IP) ve günlüğe bağlıdır.
+   */
+  app.get('/v1/yonetim/abonelikler', async (request, reply) => {
+    const user = await gate(request, reply);
+    if (!user) return reply;
+    const now = deps.now();
+    const out = await listSubscriptions(deps.db, now);
+    await audit(deps.db, user.userId, 'abonelik-liste', {}, out.abonelikler.length, now);
+    return { olusturma: now.toISOString(), ...out };
   });
 
   /** K6: Arkadaşlarım kötüye kullanım bildirimleri (son 200). Üye listesiyle aynı erişim kuralı (yönetici + izinli IP) ve günlük. */

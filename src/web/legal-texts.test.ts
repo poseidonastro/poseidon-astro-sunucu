@@ -117,6 +117,12 @@ describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
     body = replaceOnce(body, 'Profili sildiğinizde bilgiler kalıcı olarak silinir (yedeklerdeki kopyalar 7. maddedeki süre sonunda).', "Profil silindiğinde doğum bilgileri aktif sistemlerden kaldırılır. Yedekleme ve yasal saklama süreçleri Gizlilik Politikası'nda belirtilen esaslara göre yürütülür.");
     body = replaceOnce(body, 'hesabı silince hepsi kalıcı olarak silinir.', "hesabı silince hepsi silinir. Silme işlemi gerçekleştirildiğinde ilgili bilgiler aktif sistemlerden kaldırılır. Yedekleme sistemlerinde bulunabilecek kopyalar, Gizlilik Politikası'nda belirtilen saklama ve imha süreleri içerisinde silinir.");
 
+    // taslak-9 (24.12.2026, satın alma hunisi): yalnız §2 "Kullanım kayıtları" satırının veri ve amaç hücreleri genişledi.
+    body = replaceOnce(body, 'analiz modüllerinin kullanımına ilişkin işlem türü, sayısı ve zamanı (profil adı, doğum bilgileri veya yorum içeriği kaydedilmez)', 'analiz modüllerinin kullanımına ilişkin işlem türü, sayısı ve zamanı; Premium ekranının görüntülenmesi ve satın alma adımları (başlatma, vazgeçme, tamamlama, deneme), ekranın açıldığı yer ve platform (profil adı, doğum bilgileri, yorum içeriği, fiyat veya mağaza işlem numarası kaydedilmez)');
+    body = replaceOnce(body, 'Abonelik kapsamının olağan dışı kullanımının tespiti ve hizmetin iyileştirilmesi', 'Abonelik kapsamının olağan dışı kullanımının tespiti, hizmetin ve satın alma akışının iyileştirilmesi');
+    // taslak-9 eki (25.12.2026, yönetim paneli "Ülke ve para birimi"): §2 "Abonelik ve işlem" satırına mağaza ülkesi, para birimi ve ödenen tutar.
+    body = replaceOnce(body, 'Mağaza işlem kimliği/belirteci, plan, dönem, deneme bilgisi, iptal/iade durumu', 'Mağaza işlem kimliği/belirteci, plan, dönem, deneme bilgisi, mağaza ülkesi, para birimi ve ödenen tutar, iptal/iade durumu');
+
     const served = servedPublic(privacyPolicyHtml(CONTACT));
     assert.equal(visibleText(served.h1), visibleText(approved.h1));
     assert.equal(visibleText(served.body), visibleText(body));

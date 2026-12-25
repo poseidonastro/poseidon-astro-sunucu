@@ -1,7 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 
+import type { Platform } from '../auth/platform.ts';
 import type { SessionUser } from '../auth/sessions.ts';
 import type { Db } from '../db/types.ts';
+import type { FunnelEvent, PremiumSource } from './funnel.ts';
 
 /**
  * Profil kullanım takibi ve olağan dışı kullanım analizi (kullanıcı talimatı 02.12.2026, docs/talimatlar/profil-kullanim-takibi.md).
@@ -16,13 +18,15 @@ import type { Db } from '../db/types.ts';
  *   Gizlilik Politikası'na eklenen kullanım kayıtları satırıyla (KVKK m.10 aydınlatma) aynı dağıtımda açılır.
  */
 
-export type UsageEvent = 'profil_olustur' | 'profil_sil' | 'profil_guncelle' | 'pdf_olustur' | 'pdf_indir' | 'modul_kullanimi';
+export type UsageEvent = 'profil_olustur' | 'profil_sil' | 'profil_guncelle' | 'pdf_olustur' | 'pdf_indir' | 'modul_kullanimi' | FunnelEvent;
 type Q = Pick<Db, 'query'>;
 
 export type UsageRecorder = {
   readonly enabled: boolean;
-  record(q: Q, userId: string, event: Exclude<UsageEvent, 'modul_kullanimi'>, opts?: { subject?: 'self' | 'other' | null; dateChanged?: boolean; timeChanged?: boolean; placeChanged?: boolean }): Promise<void>;
+  record(q: Q, userId: string, event: Exclude<UsageEvent, 'modul_kullanimi' | FunnelEvent>, opts?: { subject?: 'self' | 'other' | null; dateChanged?: boolean; timeChanged?: boolean; placeChanged?: boolean }): Promise<void>;
   module(q: Q, userId: string, module: string): Promise<void>;
+  /** Satın alma hunisi olayı (funnel.ts, migration 0051): kaynak module sütununa, istemci platformu platform sütununa yazılır. */
+  funnel(q: Q, userId: string, event: FunnelEvent, source: PremiumSource | null, platform: Platform | null): Promise<void>;
 };
 
 /** İstanbul takvim günü (modül kullanımı günde bir sayılır). */
@@ -47,6 +51,14 @@ export function usageRecorder(enabled: boolean, now: () => Date = () => new Date
       await q.query(
         `insert into usage_events (user_id, event, module, created_at, day) values ($1, 'modul_kullanimi', $2, $3, $4) on conflict do nothing`,
         [userId, module, at, istanbulDay(at)],
+      );
+    },
+    async funnel(q, userId, event, source, platform) {
+      if (!enabled) return;
+      const at = now();
+      await q.query(
+        `insert into usage_events (user_id, event, module, platform, created_at, day) values ($1, $2, $3, $4, $5, $6)`,
+        [userId, event, source, platform, at, istanbulDay(at)],
       );
     },
   };

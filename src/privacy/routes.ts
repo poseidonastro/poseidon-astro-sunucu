@@ -151,7 +151,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
       // Kullanım takibi kayıtları (talimat 02.12.2026): yalnız olay türü, yakınlık türü, değişen alan bayrakları, modül, zaman.
       db.query(
         `select event as "olay", subject as "yakinlikTuru", date_changed as "tarihDegisti", time_changed as "saatDegisti",
-                place_changed as "yerDegisti", module as "modul", created_at as "createdAt"
+                place_changed as "yerDegisti", module as "modul", platform, created_at as "createdAt"
            from usage_events where user_id = $1 order by id`,
         [user.userId],
       ),

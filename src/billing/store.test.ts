@@ -115,6 +115,31 @@ describe('mağaza verisinin çevrilmesi (K26-A)', () => {
       (e: unknown) => e instanceof StoreVerificationError && e.kind === 'INVALID',
     );
   });
+
+  it('yurt dışı: Apple storefront (alpha-3) alpha-2 olur, para birimi ve fiyat (milibirim → mikro) okunur; yoksa bilinmiyor', () => {
+    const us = appleSubscription({ ...tx, storefront: 'USA', storefrontId: '143441', currency: 'USD', price: 4990 }, Status.ACTIVE, null);
+    assert.deepEqual([us.country, us.currency, us.priceMicros], ['US', 'USD', 4_990_000]);
+    const tr = appleSubscription({ ...tx, storefront: 'TUR', currency: 'TRY', price: 169990 }, Status.ACTIVE, null);
+    assert.deepEqual([tr.country, tr.currency, tr.priceMicros], ['TR', 'TRY', 169_990_000]);
+    const de = appleSubscription({ ...tx, storefront: 'DEU', currency: 'EUR', price: 0, offerType: 1, offerDiscountType: 'FREE_TRIAL' }, Status.ACTIVE, null);
+    assert.deepEqual([de.country, de.currency, de.priceMicros], ['DE', 'EUR', 0]); // deneme işleminde fiyat 0
+    const none = appleSubscription(tx, Status.ACTIVE, null);
+    assert.deepEqual([none.country, none.currency, none.priceMicros], [null, null, null]);
+    // Biçim dışı değer yazılmaz (tahmin yok); tabloda olmayan geçerli alpha-3 olduğu gibi kalır
+    const bad = appleSubscription({ ...tx, storefront: 'TÜR', currency: 'US', price: -1 }, Status.ACTIVE, null);
+    assert.deepEqual([bad.country, bad.currency, bad.priceMicros], [null, null, null]);
+    assert.equal(appleSubscription({ ...tx, storefront: 'QQQ' }, Status.ACTIVE, null).country, 'QQQ');
+  });
+
+  it('yurt dışı: Google regionCode ülke, recurringPrice para birimi olur; fiyat yazılmaz; ön ödemeli planda para birimi bilinmiyor', () => {
+    const recurring = { ...v2, regionCode: 'DE', lineItems: [{ productId: 'premium_aylik', expiryTime: at(1).toISOString(), autoRenewingPlan: { autoRenewEnabled: true, recurringPrice: { currencyCode: 'EUR', units: '4', nanos: 990000000 } } }] };
+    const s = googleSubscription(recurring, 'tok-1234567890', NOW);
+    assert.deepEqual([s.country, s.currency, s.priceMicros], ['DE', 'EUR', null]);
+    const prepaid = googleSubscription({ ...v2, regionCode: 'tr' }, 'tok-1234567890', NOW);
+    assert.deepEqual([prepaid.country, prepaid.currency, prepaid.priceMicros], ['TR', null, null]);
+    const none = googleSubscription(v2, 'tok-1234567890', NOW);
+    assert.deepEqual([none.country, none.currency], [null, null]);
+  });
 });
 
 describe('Google bildirim (Pub/Sub push) kimlik doğrulaması', () => {

@@ -41,6 +41,18 @@ export type AdminSummary = {
       /** Etkin abonelikler plan ve mağazaya göre (aylık / 6 aylık / yıllık × App Store / Google Play). */
       readonly plan: ReadonlyArray<{ readonly urun: string; readonly fiyat: string | null; readonly appStore: number; readonly googlePlay: number; readonly denemede: number }>;
     };
+    /**
+     * Yurt dışı satın almalar (25.12.2026): mağaza ülkesi × para birimi × mağaza başına kişi sayısı (test satın almaları hariç).
+     * ulke ISO 3166-1 alpha-2 (Apple'da tabloda olmayan kod alpha-3 kalabilir), paraBirimi ISO 4217; null = bilinmiyor
+     * (0052 öncesi kayıt, henüz mağazadan yeniden okunmadı). Yalnız toplu sayı; kişi bilgisi yok.
+     */
+    readonly ulkeParaBirimi: ReadonlyArray<{
+      readonly ulke: string | null; readonly paraBirimi: string | null; readonly magaza: 'app_store' | 'google_play';
+      /** Şu an etkin aboneliği bu gruptaki kişi. */
+      readonly aktifAbone: number;
+      /** Bu grupta mağazadan abonelik başlatmış kişi (deneme dahil). */
+      readonly satinAlan: number;
+    }>;
     readonly hicSatinAlmayan: number;
     readonly manuelAktif: number;
     readonly iadeTalebi: number;
@@ -150,6 +162,16 @@ export async function buildSummary(deps: Pick<AuthDeps, 'db'>, now: Date): Promi
     const row = planRows.find((x) => x.product === urun);
     return { urun, fiyat: PLAN_FIYATLARI[urun] ?? null, appStore: n(row?.apple), googlePlay: n(row?.google), denemede: n(row?.deneme) };
   });
+  const ulkeRows = await q<{ ulke: string | null; para: string | null; source: 'app_store' | 'google_play'; aktif: unknown; satin: unknown }>(
+    `select e.store_country as ulke, e.store_currency as para, e.source,
+            count(distinct e.user_id) filter (where ${ACTIVE}) as aktif,
+            count(distinct e.user_id) as satin
+       from entitlements e join users u on u.id = e.user_id
+      where ${STORE} and u.deleted_at is null
+      group by 1, 2, 3
+      order by aktif desc, satin desc, e.store_country nulls last, e.store_currency nulls last, e.source`,
+    [now],
+  );
   const [m] = await q<{ c: unknown }>(
     `select count(distinct e.user_id) as c from entitlements e join users u on u.id = e.user_id
       where e.source = 'manuel' and ${ACTIVE} and u.deleted_at is null`,
@@ -174,6 +196,7 @@ export async function buildSummary(deps: Pick<AuthDeps, 'db'>, now: Date): Promi
         urun: Object.fromEntries(urunRows.map((x) => [x.product, n(x.c)])),
         plan,
       },
+      ulkeParaBirimi: ulkeRows.map((x) => ({ ulke: x.ulke, paraBirimi: x.para, magaza: x.source, aktifAbone: n(x.aktif), satinAlan: n(x.satin) })),
       hicSatinAlmayan: Math.max(0, n(u?.toplam) - n(s?.satin_alan)),
       manuelAktif: n(m?.c),
       iadeTalebi: n(r?.c),

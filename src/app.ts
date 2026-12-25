@@ -1,4 +1,5 @@
 import { LOCALE_HEADER, parseLocale, registerLocale } from './i18n/locale.ts';
+import { registerFunnelRoutes } from './usage/funnel.ts';
 import { registerUsageHook } from './usage/usage.ts';
 import Fastify, { type FastifyInstance } from 'fastify';
 
@@ -139,6 +140,8 @@ function registerRoutes(app: FastifyInstance, options: BuildAppOptions): void {
     registerMemberRoutes(app, options.auth);
     registerProfileRoutes(app, options.auth, config.APP_TIME_ZONE);
     if (options.auth.usage) registerUsageHook(app, options.auth.db, options.auth.usage);
+    // Satın alma hunisi olayları (24.12.2026): takip kapalıyken de uç nokta 204 döner, kayıt yazılmaz.
+    registerFunnelRoutes(app, options.auth);
     registerPrivacyRoutes(app, options.auth);
     // F4-02: Google Play hesap silme bağlantısı (uygulama yüklenmeden erişilebilir web sayfası).
     registerAccountDeletionPage(app, options.legalEnPublished ?? false);

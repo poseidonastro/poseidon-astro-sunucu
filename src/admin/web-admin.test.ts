@@ -120,10 +120,10 @@ describe('web sitesi girişi, platform kaydı ve yönetim özeti', () => {
     await db.query('update users set created_at = $1', [clock]);
     // Google Play: aylık abone (ödenmiş, etkin); App Store: denemede; test satın alması sayılmaz
     await db.query(
-      `insert into entitlements (user_id, source, product, store_ref, starts_at, expires_at, is_test, is_trial) values
-        ($1, 'google_play', 'premium-aylik', 'r1', $3, $4, false, false),
-        ($2, 'app_store', 'premium-yillik', 'r2', $3, $4, false, true),
-        ($2, 'google_play', 'premium-aylik', 'r3', $3, $4, true, false)`,
+      `insert into entitlements (user_id, source, product, store_ref, starts_at, expires_at, is_test, is_trial, store_country, store_currency) values
+        ($1, 'google_play', 'premium-aylik', 'r1', $3, $4, false, false, null, null),
+        ($2, 'app_store', 'premium-yillik', 'r2', $3, $4, false, true, 'US', 'USD'),
+        ($2, 'google_play', 'premium-aylik', 'r3', $3, $4, true, false, 'DE', 'EUR')`,
       [await uid('uye@example.com'), await uid('yonetici@example.com'), new Date(clock.getTime() - day), new Date(clock.getTime() + 30 * day)],
     );
     setPremiumPromo(new Date(clock.getTime() + 4 * day));
@@ -149,6 +149,11 @@ describe('web sitesi girişi, platform kaydı ve yönetim özeti', () => {
       { urun: 'premium-aylik', fiyat: '169,99 TL / ay', appStore: 0, googlePlay: 1, denemede: 0 },
       { urun: 'premium-6aylik', fiyat: '799,99 TL / 6 ay', appStore: 0, googlePlay: 0, denemede: 0 },
       { urun: 'premium-yillik', fiyat: '1.199,99 TL / yıl', appStore: 1, googlePlay: 0, denemede: 1 },
+    ]);
+    // Ülke ve para birimi: test satın alması (DE/EUR) yok; eski kayıt bilinmiyor (null)
+    assert.deepEqual(o.premium.ulkeParaBirimi, [
+      { ulke: 'US', paraBirimi: 'USD', magaza: 'app_store', aktifAbone: 1, satinAlan: 1 },
+      { ulke: null, paraBirimi: null, magaza: 'google_play', aktifAbone: 1, satinAlan: 1 },
     ]);
     assert.equal(o.kullanicilar.bugunAktif, 3);
     assert.equal(o.premium.hicSatinAlmayan, 1);

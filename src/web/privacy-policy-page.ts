@@ -29,11 +29,15 @@ import { versionLabel } from '../privacy/version-label.ts';
  * ilişkin cümle, §5'e arkadaş satırı, §7'ye arkadaşlık/davet saklama satırı, §11'e arkadaşlık yaş cümlesi eklendi. Kaynak:
  * docs/ozellikler/arkadaslar/kvkk-taslak.md (§3, §4.2, §8, §10). Başka değişiklik yok.
  *
+ * taslak-9 (24.12.2026, gelir planı adım 1 "satın alma hunisi", denetçi şartı): yalnız §2 "Kullanım kayıtları" satırı genişledi —
+ * Premium ekranının görüntülenmesi, satın alma adımları, ekranın açıldığı yer ve platform; amaçta "satın alma akışının iyileştirilmesi".
+ * Fiyat ve mağaza işlem numarası kaydedilmez (migrations/0051). Hukuki dayanak (m.5/2-f) ve saklama süresi (12 ay) aynı.
+ *
  * Sürüm, aydınlatma gösterim kaydına (POST /v1/me/aydinlatma, consents.privacy_notice) yazılır.
  */
-export const PRIVACY_POLICY_VERSION = 'taslak-8';
+export const PRIVACY_POLICY_VERSION = 'taslak-9';
 /** Sürümün yürürlük tarihi (sayfada sürümle birlikte gösterilir; §12). taslak-5'e kadar avukat onay tarihi; taslak-6 kullanıcı talimatı tarihi. */
-export const PRIVACY_POLICY_DATE = '22.12.2026';
+export const PRIVACY_POLICY_DATE = '24.12.2026';
 
 // taslak-7 eklemeleri (legal-texts.test.ts aynı sabitlerle onaylı metne uygular).
 export const ARK_VERI = 'Arkadaşlarım (isteğe bağlı)';
@@ -70,11 +74,11 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ['İşlem güvenliği', 'Giriş kodunun ve oturum belirtecinin geri çevrilemez özeti, giriş denemesi sayaçları, IP adresi, istek yolu', 'Hesap güvenliği, kötüye kullanımın önlenmesi', 'm.5/2-ç, m.5/2-f'],
               ['Kendi doğum bilgileriniz', 'Ad/etiket, doğum tarihi; isteğe bağlı doğum saati ve yeri, saat dilimi; isteğe bağlı yaşadığınız şehir', 'Astrolojik, numerolojik hesaplama ve yorum', 'm.5/2-c'],
               ['Yakınlarınızın doğum bilgileri', 'Takma ad/etiket, doğum tarihi; isteğe bağlı saat ve yer; sizin "bilgilendirme ve yetki beyanınız"; profil sahibinin açık rızası, rıza metninin sürümü ve tarihi', 'Sizin istediğiniz hesaplamalar', 'Profil sahibinin açık rızası (m.5/1)'],
-              ['Abonelik ve işlem', 'Mağaza işlem kimliği/belirteci, plan, dönem, deneme bilgisi, iptal/iade durumu; iade talebi ve listeden seçilen gerekçe', 'Premium hakkının yürütülmesi, yenileme, iade ve fesih talepleri', 'm.5/2-c, m.5/2-ç'],
+              ['Abonelik ve işlem', 'Mağaza işlem kimliği/belirteci, plan, dönem, deneme bilgisi, mağaza ülkesi, para birimi ve ödenen tutar, iptal/iade durumu; iade talebi ve listeden seçilen gerekçe', 'Premium hakkının yürütülmesi, yenileme, iade ve fesih talepleri', 'm.5/2-c, m.5/2-ç'],
               ['Onay ve gösterim kayıtları', 'Kabul ettiğiniz metnin sürümü ve zamanı; satın alma öncesi onaylar; bu aydınlatma metninin hangi sürümünün ne zaman ve uygulamanın hangi ekranında gösterildiği', 'İspat, hukuki yükümlülük', 'm.5/2-ç, m.5/2-e'],
               ['Destek talepleri (e-posta veya web sitesindeki destek formu)', 'E-posta adresi, talep kategorisi, kullanılan platform ve uygulama sürümü, konu ve mesaj; giriş yapılmışsa talebin hesapla ilişkisi', 'Destek, KVKK ve tüketici başvuruları', 'm.5/2-c, m.5/2-ç'],
               ['Tarot ve rune soru metni', 'Yazdığınız soru', 'O anki yorum', 'Saklanmaz; yalnız istek sırasında işlenir'],
-              ['Kullanım kayıtları', 'Profil oluşturma, silme ve doğum bilgisi değişikliği, PDF rapor oluşturma ve analiz modüllerinin kullanımına ilişkin işlem türü, sayısı ve zamanı (profil adı, doğum bilgileri veya yorum içeriği kaydedilmez)', 'Abonelik kapsamının olağan dışı kullanımının tespiti ve hizmetin iyileştirilmesi', 'm.5/2-f'],
+              ['Kullanım kayıtları', 'Profil oluşturma, silme ve doğum bilgisi değişikliği, PDF rapor oluşturma ve analiz modüllerinin kullanımına ilişkin işlem türü, sayısı ve zamanı; Premium ekranının görüntülenmesi ve satın alma adımları (başlatma, vazgeçme, tamamlama, deneme), ekranın açıldığı yer ve platform (profil adı, doğum bilgileri, yorum içeriği, fiyat veya mağaza işlem numarası kaydedilmez)', 'Abonelik kapsamının olağan dışı kullanımının tespiti, hizmetin ve satın alma akışının iyileştirilmesi', 'm.5/2-f'],
               [ARK_VERI, ARK_ORNEK, ARK_AMAC, 'Açık rıza (m.5/1)'],
             ],
           },

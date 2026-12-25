@@ -23,6 +23,10 @@ export type StoreSubscription = {
   readonly product: PremiumProduct;
   /** Mağazadaki ürün kimliği (Google onayı için gerekir). */
   readonly storeProductId: string;
+  /**
+   * Aboneliğin mağazadaki ilk başlangıcı: Apple originalPurchaseDate, Google subscriptionsv2 startTime. Yenilemede değişmez;
+   * entitlements.store_started_at'e ("alındığı tarih", 0053) olduğu gibi, starts_at'e iade kilidi kuralıyla yazılır.
+   */
   readonly startsAt: Date;
   /** Hakkın geçerli olduğu son an (deneme, yenileme ve ödeme sorunu ek süresi dahil). */
   readonly expiresAt: Date;
@@ -49,6 +53,18 @@ export type StoreSubscription = {
    * Google lineItems[].autoRenewingPlan.autoRenewEnabled. Mağaza bildirmezse null/undefined (ekranda tahmin edilmez).
    */
   readonly autoRenew?: boolean | null;
+  /**
+   * Yurt dışı satın almalar (25.12.2026): mağaza ülkesi, ISO 3166-1 alpha-2 (Apple storefront alpha-3'ten çevrilir,
+   * Google regionCode). Mağaza bildirmezse null/undefined; tahmin edilmez.
+   */
+  readonly country?: string | null;
+  /** ISO 4217 para birimi (Apple currency, Google autoRenewingPlan.recurringPrice.currencyCode). Bilinmiyorsa null/undefined. */
+  readonly currency?: string | null;
+  /**
+   * Apple işleminin fiyatı, mikro birim (Apple milibirim × 1000; App Store Connect'teki müşteri fiyatı). Google null:
+   * recurringPrice vergi hariç ve indirimsizdir, Apple ile aynı anlamda olmadığı için yazılmaz.
+   */
+  readonly priceMicros?: number | null;
 };
 
 export type StoreErrorKind = 'INVALID' | 'NOT_FOUND' | 'UNAVAILABLE' | 'PENDING';

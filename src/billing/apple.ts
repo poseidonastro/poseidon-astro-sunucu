@@ -14,6 +14,7 @@ import {
   type JWSTransactionDecodedPayload,
 } from '@apple/app-store-server-library';
 
+import { normalizeCountry, normalizeCurrency } from './country-codes.ts';
 import { productFor, StoreVerificationError, type StoreClients, type StoreSubscription } from './store-types.ts';
 
 /**
@@ -50,6 +51,10 @@ export function appleSubscription(
     trial: String(tx.offerDiscountType) === OfferDiscountType.FREE_TRIAL,
     // AutoRenewStatus: 1 = açık, 0 = kapalı; yenileme bilgisi gelmezse bilinmiyor
     autoRenew: renewal && renewal.autoRenewStatus !== undefined ? Number(renewal.autoRenewStatus) === 1 : null,
+    // Son işlemin mağaza ülkesi (storefront, alpha-3), para birimi ve fiyatı (milibirim); yoksa bilinmiyor
+    country: normalizeCountry(tx.storefront),
+    currency: normalizeCurrency(tx.currency),
+    priceMicros: typeof tx.price === 'number' && Number.isSafeInteger(tx.price) && tx.price >= 0 ? tx.price * 1000 : null,
   };
 }
 

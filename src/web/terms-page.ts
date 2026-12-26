@@ -7,8 +7,9 @@ import { termsPageHtmlEn, wantsEnglish } from './legal-en-pages.ts';
 import { versionLabel } from '../privacy/version-label.ts';
 
 /**
- * Kullanım Koşulları ve Abonelik Sözleşmesi web sayfası (GET /kosullar; avukat imzalı metin 29.11.2026, v4: 22.12.2026 avukat cevabı m.2).
- * Metin, docs/hukuk/kullanim-kosullari-2026-12-22-v4.md dosyasının imaja giren birebir kopyasından (content/hukuk/) açılışta
+ * Kullanım Koşulları ve Abonelik Sözleşmesi web sayfası (GET /kosullar; avukat imzalı metin 29.11.2026, v4: 22.12.2026 avukat cevabı m.2,
+ * v5: 26.12.2026 aylık plan deneme süresi 3 gün).
+ * Metin, docs/hukuk/kullanim-kosullari-2026-12-26-v5.md dosyasının imaja giren birebir kopyasından (content/hukuk/) açılışta
  * okunur; iki dosyanın aynı olduğu testle korunur. Metin yalnız avukat onayıyla değişir; değişince yeni dosya, yeni
  * TERMS_VERSION ve kullanıcılardan yeniden onay gerekir. Sayfada betik yoktur; stil hesap silme sayfasınınkiyle aynıdır.
  *
@@ -17,7 +18,7 @@ import { versionLabel } from '../privacy/version-label.ts';
  * "- " ile başlayan satırlar liste. Bütün metin HTML'e kaçışlanarak yazılır; yalnız https:// adresleri bağlantıya çevrilir.
  */
 
-export const TERMS_SOURCE = new URL('../../content/hukuk/kullanim-kosullari-2026-12-22-v4.md', import.meta.url);
+export const TERMS_SOURCE = new URL('../../content/hukuk/kullanim-kosullari-2026-12-26-v5.md', import.meta.url);
 
 const TITLE = 'Kullanım Koşulları ve Abonelik Sözleşmesi';
 

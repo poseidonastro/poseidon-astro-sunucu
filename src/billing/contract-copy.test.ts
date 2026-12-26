@@ -188,7 +188,10 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     const posta = (documentVersion: string) => contractCopyEmail({ product: 'premium-aylik', source: 'google_play', trial: false, verifiedAt: NOW, consents: [{ kind: 'pre_contract', granted: true, documentVersion, updatedAt: NOW.toISOString() }] }, CONTACT);
     const eski = posta('on-bilgi-taslak-4'), yeni = posta(PRE_CONTRACT_VERSION);
     for (const g of [eski.text, eski.html]) { assert.doesNotMatch(g, /Davison|Yıl yorumunun/); assert.match(g, /sürüm:? on-bilgi-taslak-4/i); }
-    for (const g of [yeni.text, yeni.html]) { assert.match(g, /Davison haritasının tamamı/); assert.match(g, /sürüm:? on-bilgi-taslak-7/i); }
+    for (const g of [yeni.text, yeni.html]) { assert.match(g, /Davison haritasının tamamı/); assert.match(g, /sürüm:? on-bilgi-taslak-8/i); assert.match(g, /Aylık Premium planında 3 günlük/); }
+    // taslak-7 (22.12.2026) ile onay vermiş kullanıcıya (eski uygulama) taslak-7 metni gider: üç planda 7 gün deneme
+    const v7 = posta('on-bilgi-taslak-7');
+    for (const g of [v7.text, v7.html]) { assert.match(g, /sürüm:? on-bilgi-taslak-7/i); assert.match(g, /Üç planda da .*7 günlük ücretsiz deneme/); assert.doesNotMatch(g, /Mağazada çözülemeyen yasal iade/); }
     // Avukat onaylı taslak-6 ile onay vermiş kullanıcıya taslak-6 metni gider (22.12.2026 değişiklikleri olmadan)
     const v6 = posta('on-bilgi-taslak-6');
     for (const g of [v6.text, v6.html]) { assert.match(g, /sürüm:? on-bilgi-taslak-6/i); assert.match(g, /Mağazada çözülemeyen yasal iade/); }
@@ -211,7 +214,7 @@ describe('sözleşme örneği e-postası (satın alma doğrulanınca, bir kez) v
     assert.equal(page.statusCode, 200);
     assert.match(page.headers['content-type'] as string, /text\/html/);
     assert.match(page.headers['content-security-policy'] as string, /default-src 'none'/);
-    assert.ok(page.body.includes("Sürüm: 7 · 22.12.2026")); // ekranda kayıt kimliği değil sürüm numarası (gezinti bulgusu 3)
+    assert.ok(page.body.includes("Sürüm: 8 · 26.12.2026")); // ekranda kayıt kimliği değil sürüm numarası (gezinti bulgusu 3)
     assert.doesNotMatch(page.body, /avukat|doldurulacak|KARAR/i); // iç notlar yayımlanmaz
     assert.ok(page.body.includes('<th>Açık adres</th><td>Deneme Mah. &lt;Test&gt; Sk. No:9 Test/İL</td>'));
     assert.ok(page.body.includes('<th>Telefon</th><td>0 (111) 222 33 44</td>'));

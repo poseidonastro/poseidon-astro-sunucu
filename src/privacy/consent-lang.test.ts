@@ -26,8 +26,8 @@ describe('onay dili (K8)', () => {
     assert.equal(consentVersionFor('taslak-11'), 'taslak-11', 'istek dışında varsayılan Türkçe');
     assert.equal(versionLocale('kosullar-2026-11-29-v3'), 'tr');
     assert.equal(versionLocale('kosullar-2026-11-29-v3-en1'), 'en');
-    assert.equal(versionLabel(TERMS_VERSION), '4');
-    assert.equal(versionLabel(TERMS_EN), '4', 'dil soneki etikete yansımaz');
+    assert.equal(versionLabel(TERMS_VERSION), '5');
+    assert.equal(versionLabel(TERMS_EN), '5', 'dil soneki etikete yansımaz');
     assert.equal(versionLabel('on-bilgi-taslak-6-en1'), '6');
   });
 
@@ -135,6 +135,10 @@ describe('onay dili (K8)', () => {
       assert.equal((await req('POST', '/v1/me/consents', { kind: 'pre_contract', documentVersion: 'on-bilgi-taslak-4-en1', granted: true }, 'en')).statusCode, 409);
       const pc = await req('POST', '/v1/me/consents', { kind: 'pre_contract', documentVersion: `${PRE_CONTRACT_VERSION}-en1`, granted: true }, 'en');
       assert.equal(pc.statusCode, 201, pc.body);
+      // taslak-8 (26.12.2026) yayımlanınca eski uygulamadaki İngilizce satın alma durmaz: taslak-7-en1 de kabul edilir; taslak-6-en1 edilmez.
+      assert.equal(PRE_CONTRACT_VERSION, 'on-bilgi-taslak-8');
+      assert.equal((await req('POST', '/v1/me/consents', { kind: 'pre_contract', documentVersion: 'on-bilgi-taslak-7-en1', granted: true }, 'en')).statusCode, 201);
+      assert.equal((await req('POST', '/v1/me/consents', { kind: 'pre_contract', documentVersion: 'on-bilgi-taslak-6-en1', granted: true }, 'en')).statusCode, 409);
       const pt = await req('POST', '/v1/me/consents', { kind: 'premium_terms', documentVersion: 'taslak-11-en1', granted: true }, 'en');
       assert.equal(pt.statusCode, 201);
       const state = pt.json().consents.find((c: { kind: string }) => c.kind === 'premium_terms');
@@ -143,12 +147,12 @@ describe('onay dili (K8)', () => {
       const n = await req('POST', '/v1/me/aydinlatma', { kanal: 'kosul-onayi' }, 'en');
       assert.equal(n.json().surum, `${PRIVACY_POLICY_VERSION}-en1`);
       assert.equal((await req('POST', '/v1/me/aydinlatma', { kanal: 'kosul-onayi' })).json().surum, PRIVACY_POLICY_VERSION);
-      // Dışa aktarım ve silme ispatı dili taşır
+      // Dışa aktarım ve silme ispatı dili taşır (İngilizce: pre_contract taslak-8 + taslak-7, premium_terms, aydınlatma)
       const exp = (await req('GET', '/v1/me/export')).json();
-      assert.deepEqual(exp.consentHistory.map((c: { dil: string }) => c.dil), ['en', 'en', 'en', 'tr']);
+      assert.deepEqual(exp.consentHistory.map((c: { dil: string }) => c.dil), ['en', 'en', 'en', 'en', 'tr']);
       assert.equal((await req('DELETE', '/v1/me', { confirm: 'HESABIMI SİL' })).statusCode, 204);
       const proofs = await db.query<{ dil: string }>('select dil from consent_proofs order by id');
-      assert.deepEqual(proofs.rows.map((r) => r.dil), ['en', 'en', 'en', 'tr']);
+      assert.deepEqual(proofs.rows.map((r) => r.dil), ['en', 'en', 'en', 'en', 'tr']);
     });
   });
 });

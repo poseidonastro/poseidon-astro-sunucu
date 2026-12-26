@@ -56,7 +56,7 @@ export const FAQ_GROUPS_EN: readonly FaqGroup[] = [
         '**Premium:** in addition to the free features, all the content in the previous question, PDF reports, and 20 profiles.',
       ] },
       { id: 'premium-satin-al', q: 'How do I purchase Premium membership?', a: [
-        'Premium is purchased from the **Premium** screen in the app; payment is made with your App Store or Google Play account. Plans: Monthly, 6 Months, and Yearly. The current price is shown on the purchase screen. A 7-day free trial is offered to first-time subscribers; eligibility is determined by the store.',
+        'Premium is purchased from the **Premium** screen in the app; payment is made with your App Store or Google Play account. Plans: Monthly, 6 Months, and Yearly. The current price is shown on the purchase screen. First-time subscribers are offered a 3-day free trial on the Monthly plan and a 7-day free trial on the 6 Months and Yearly plans; eligibility is determined by the store.',
         'Purchases are not made on the website. Details are in Sections 3 and 4 of the [Preliminary Information Form](/on-bilgilendirme).',
       ] },
       { id: 'abonelik-iptal', q: 'How do I cancel my subscription?', a: [

@@ -94,7 +94,7 @@ export const FAQ_GROUPS: readonly FaqGroup[] = [
       ] },
       { id: 'premium-satin-al', q: 'Premium üyeliği nasıl satın alabilirim?', keys: 'satın al fiyat ücret plan aylık yıllık deneme', a: [
         // pre-contract.ts:80-98, store.web.ts
-        'Premium, uygulamadaki **Premium** ekranından satın alınır; ödeme App Store ya da Google Play hesabınızla yapılır. Planlar: aylık, 6 aylık ve yıllık. Güncel fiyat satın alma ekranında gösterilir. İlk kez abone olanlar için 7 günlük ücretsiz deneme sunulur; uygunluğu mağaza belirler.',
+        'Premium, uygulamadaki **Premium** ekranından satın alınır; ödeme App Store ya da Google Play hesabınızla yapılır. Planlar: aylık, 6 aylık ve yıllık. Güncel fiyat satın alma ekranında gösterilir. İlk kez abone olanlar için aylık planda 3 günlük, 6 aylık ve yıllık planlarda 7 günlük ücretsiz deneme sunulur; uygunluğu mağaza belirler.',
         'Web sitesinden satın alma yapılmaz. Ayrıntılar [Ön Bilgilendirme Formu](/on-bilgilendirme) 3 ve 4. maddelerdedir.',
       ] },
       { id: 'abonelik-iptal', q: 'Aboneliğimi nasıl iptal edebilirim?', keys: 'iptal sonlandır durdur', a: [

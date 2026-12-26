@@ -7,7 +7,7 @@ import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { createTestDb } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
-import { TERMS_OLDER, TERMS_PREVIOUS, TERMS_VERSION } from '../privacy/terms.ts';
+import { TERMS_OLDER, TERMS_PREVIOUS, TERMS_V3, TERMS_VERSION } from '../privacy/terms.ts';
 import { escapeHtml, publishedTermsLines, TERMS_SOURCE, termsToHtml } from './terms-page.ts';
 import { termsPlainText } from '../billing/contract-copy.ts';
 
@@ -17,6 +17,8 @@ const visibleText = (html: string) =>
     .replace(/<br>\n?/g, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+const V4_SOURCE = new URL('../../content/hukuk/kullanim-kosullari-2026-12-22-v4.md', import.meta.url);
 
 describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
   let db: Db;
@@ -52,7 +54,7 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
   });
 
   it('imaja giren kopya, avukat imzalı metnin (docs/hukuk) bayt bayt aynısıdır', () => {
-    const docs = readFileSync(new URL('../../../docs/hukuk/kullanim-kosullari-2026-12-22-v4.md', import.meta.url));
+    const docs = readFileSync(new URL('../../../docs/hukuk/kullanim-kosullari-2026-12-26-v5.md', import.meta.url));
     assert.ok(readFileSync(TERMS_SOURCE).equals(docs), 'backend/content/hukuk kopyası docs/hukuk ile aynı olmalı');
   });
 
@@ -65,12 +67,12 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
     assert.doesNotMatch(csp, /script-src/);
     assert.match(res.body, /<title>Poseidon Astro · Kullanım Koşulları ve Abonelik Sözleşmesi<\/title>/);
     assert.match(res.body, /<h1>Poseidon Astro · Kullanım Koşulları ve Abonelik Sözleşmesi<\/h1>/);
-    assert.equal(TERMS_VERSION, 'kosullar-2026-12-22-v4');
-    assert.match(res.body, /Sürüm: 4</);
+    assert.equal(TERMS_VERSION, 'kosullar-2026-12-26-v5');
+    assert.match(res.body, /Sürüm: 5</);
     assert.doesNotMatch(res.body, /<script/);
   });
 
-  it('metin birebir (v4): 16 madde, sağlayıcı bilgileri, örnek cümleler, imza; aktarım notları yayımlanmaz', async () => {
+  it('metin birebir (v5): 16 madde, sağlayıcı bilgileri, örnek cümleler, imza; aktarım notları yayımlanmaz', async () => {
     const res = await app.inject({ method: 'GET', url: '/kosullar' });
     const text = visibleText(res.body);
     assert.equal((res.body.match(/<h2>/g) ?? []).length, 16);
@@ -111,7 +113,22 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
     // v3 ile v4 arasında yalnız bu cümle (ve yayımlanmayan aktarım notu) farklıdır.
     const v3 = publishedTermsLines(readFileSync(new URL('../../content/hukuk/kullanim-kosullari-2026-11-29-v3.md', import.meta.url), 'utf8')).join('\n');
     const old = 'Abonelik feshi halinde iadesi gereken sunulmamış hizmet bedeli, uygulanabilir mevzuat uyarınca en geç 15 gün içinde iade edilir.';
-    assert.equal(v3.replace(old, lawyer), publishedTermsLines(readFileSync(TERMS_SOURCE, 'utf8')).join('\n'));
+    assert.equal(v3.replace(old, lawyer), publishedTermsLines(readFileSync(V4_SOURCE, 'utf8')).join('\n'));
+  });
+
+  it('v5 (K-DENEME-1, 26.12.2026): §7 deneme süresi aylık 3 gün, 6 aylık ve yıllık 7 gün; v4 ile yalnız bu cümleler farklı', async () => {
+    const text = visibleText((await app.inject({ method: 'GET', url: '/kosullar' })).body);
+    const trial = 'Sunulması halinde, uygun Kullanıcılar Aylık Premium için 3 günlük, 6 Aylık ve Yıllık Premium için 7 günlük ücretsiz denemeden yararlanabilir.';
+    const charge = 'Ücret, seçilen planın deneme süresinin sonunda tahsil edilir.';
+    assert.ok(text.includes(trial), 'yeni deneme cümlesi sayfada yok');
+    assert.ok(text.includes(charge), 'ücret cümlesi sayfada yok');
+    assert.doesNotMatch(text, /Aylık, 6 Aylık ve Yıllık Premium için sunulması halinde/);
+    assert.ok(termsPlainText().includes(trial), 'sözleşme kopyası e-postası yeni metni taşır');
+    const v4 = publishedTermsLines(readFileSync(V4_SOURCE, 'utf8')).join('\n');
+    const eski = 'Aylık, 6 Aylık ve Yıllık Premium için sunulması halinde, uygun Kullanıcılar 7 günlük ücretsiz denemeden yararlanabilir. Denemenin uygunluk koşulları, bitişi ve sonrasında uygulanacak ücret, satın alma ekranında belirtilir.';
+    const yeni = `${trial} Denemenin uygunluk koşulları, bitişi ve sonrasında uygulanacak ücret, satın alma ekranında belirtilir. ${charge}`;
+    assert.ok(v4.includes(eski));
+    assert.equal(v4.replace(eski, yeni), publishedTermsLines(readFileSync(TERMS_SOURCE, 'utf8')).join('\n'));
   });
 
   it('kaynak metindeki her paragraf sayfada aynen yer alır (tek harf kaybı yok)', async () => {
@@ -166,9 +183,10 @@ describe('Kullanım koşulları sayfası (GET /kosullar)', () => {
       assert.equal((await me()).termsVersion, null);
     });
 
-    it('v3 önceki sürüm olarak tanınır: v3 onayı kayıtta kalır, güncel sayılmaz (yeniden onay istenir), v3 ile yeni onay 409', async () => {
-      assert.equal(TERMS_PREVIOUS, 'kosullar-2026-11-29-v3');
-      assert.deepEqual([...TERMS_OLDER], [TERMS_PREVIOUS]);
+    it('v4 önceki sürüm olarak tanınır: v4 onayı kayıtta kalır, güncel sayılmaz (yeniden onay istenir), v4 ile yeni onay 409', async () => {
+      assert.equal(TERMS_PREVIOUS, 'kosullar-2026-12-22-v4');
+      assert.equal(TERMS_V3, 'kosullar-2026-11-29-v3');
+      assert.deepEqual([...TERMS_OLDER], [TERMS_PREVIOUS, TERMS_V3]);
       assert.ok(!TERMS_OLDER.includes(TERMS_VERSION));
       const { rows: [u] } = await db.query<{ id: string }>(`select id from users limit 1`);
       // v3 onayı v4 yürürlüğe girmeden önce verilmiştir (NOW'dan önce).

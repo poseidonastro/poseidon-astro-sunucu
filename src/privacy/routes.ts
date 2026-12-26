@@ -5,7 +5,7 @@ import { L, locale } from '../i18n/locale.ts';
 
 import { requireUser, type AuthDeps } from '../auth/routes.ts';
 import { CONSENT_KINDS, consentVersionFor, currentConsents, NOTICE_CHANNELS, recordConsent, recordNoticeShown, versionLocale } from './consents.ts';
-import { EARLY_PERFORMANCE_VERSION, PRE_CONTRACT_VERSION } from './pre-contract.ts';
+import { EARLY_PERFORMANCE_VERSION, PRE_CONTRACT_EN_ACCEPTED } from './pre-contract.ts';
 import { PRIVACY_POLICY_VERSION } from '../web/privacy-policy-page.ts';
 import { deleteAccount } from './account-deletion.ts';
 import { acceptedTermsVersion, TERMS_VERSION } from './terms.ts';
@@ -62,7 +62,7 @@ export function registerPrivacyRoutes(app: FastifyInstance, deps: AuthDeps): voi
         currentVersion: consentVersionFor(EARLY_PERFORMANCE_VERSION),
       });
     }
-    if (versionLocale(v) !== locale() || (locale() === 'en' && body.data.kind === 'pre_contract' && v !== consentVersionFor(PRE_CONTRACT_VERSION))) {
+    if (versionLocale(v) !== locale() || (locale() === 'en' && body.data.kind === 'pre_contract' && !PRE_CONTRACT_EN_ACCEPTED.some((x) => v === consentVersionFor(x)))) {
       return reply.status(409).send({
         error: 'CONSENT_LANGUAGE_MISMATCH',
         message: L('Onay metninin sürümü uygulama diliyle uyuşmuyor. Lütfen uygulamayı güncelleyip metni yeniden okuyun.', 'The consent text version does not match the app language. Please update the app and read the text again.'),

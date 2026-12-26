@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { loadConfig } from '../config.ts';
 import { DEV_LEGAL_CONTACT, legalContactFromConfig } from '../privacy/legal-contact.ts';
-import { PRE_CONTRACT_PREVIOUS, PRE_CONTRACT_V6, preContractSections } from '../privacy/pre-contract.ts';
+import { PRE_CONTRACT_PREVIOUS, PRE_CONTRACT_V6, PRE_CONTRACT_V7, PRE_CONTRACT_VERSION, preContractSections } from '../privacy/pre-contract.ts';
 import { sectionsHtml } from './legal-blocks.ts';
 import { preContractHtml } from './pre-contract-page.ts';
 import {
@@ -86,6 +86,18 @@ const LAWYER_2212: ReadonlyArray<readonly [string, string]> = [
   ],
 ];
 
+/** K-DENEME-1 (26.12.2026, taslak-8): görünen metinde taslak-7'den yalnız 4. maddenin bu iki cümlesi değişti. */
+const TRIAL_2612: ReadonlyArray<readonly [string, string]> = [
+  [
+    'Üç planda da daha önce bu uygulamada abonelik edinmemiş kullanıcılara 7 günlük ücretsiz deneme sunulur.',
+    'Aylık Premium planında 3 günlük, 6 Aylık ve Yıllık Premium planlarında 7 günlük ücretsiz deneme, daha önce bu uygulamada abonelik edinmemiş kullanıcılara sunulur.',
+  ],
+  [
+    'ücret 7 günlük deneme süresinin sonunda alınır.',
+    'ücret, seçtiğiniz planın deneme süresinin sonunda alınır.',
+  ],
+];
+
 describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
   it('gizlilik politikası taslak-7 (taslak-6 + Arkadaşlarım; taslak-5 + Beni hatırla oturum satırı; taslak-4 + destek formu): taslak-3 onaylı metin + avukatın son hâldeki farkları + kullanıcı onaylı iki kullanım kaydı satırı; adres ortamdan', () => {
     const approved = approvedPublic('gizlilik-politikasi-onay-taslagi-2026-12-01.html');
@@ -135,10 +147,20 @@ describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
     assert.equal(visibleText(sectionsHtml(preContractSections(CONTACT, PRE_CONTRACT_V6))), visibleText(approvedV6()));
   });
 
-  it('ön bilgilendirme formu on-bilgi-taslak-7 (22.12.2026): sayfa = onaylı taslak-6 + avukat cevabı m.1–3 (Türkçe metinler aynen)', () => {
+  it('ön bilgilendirme formu on-bilgi-taslak-7 (22.12.2026): onaylı taslak-6 + avukat cevabı m.1–3 (Türkçe metinler aynen); eski uygulamada onay verenler için', () => {
     let expected = visibleText(approvedV6());
     for (const [from, to] of LAWYER_2212) expected = replaceOnce(expected, from, to);
+    assert.equal(visibleText(sectionsHtml(preContractSections(CONTACT, PRE_CONTRACT_V7))), expected);
+    assert.match(expected, /Üç planda da .* 7 günlük ücretsiz deneme/);
+  });
+
+  it('ön bilgilendirme formu on-bilgi-taslak-8 (26.12.2026, K-DENEME-1): sayfa = taslak-7 + 4. maddede plana göre deneme süresi (aylık 3, 6 aylık ve yıllık 7 gün)', () => {
+    assert.equal(PRE_CONTRACT_VERSION, 'on-bilgi-taslak-8');
+    let expected = visibleText(approvedV6());
+    for (const [from, to] of [...LAWYER_2212, ...TRIAL_2612]) expected = replaceOnce(expected, from, to);
     assert.equal(visibleText(servedPublic(preContractHtml(CONTACT)).body), expected);
+    assert.match(preContractHtml(CONTACT), /Sürüm: 8 · 26\.12\.2026/);
+    assert.doesNotMatch(visibleText(preContractHtml(CONTACT)), /Üç planda da|7 günlük deneme süresinin sonunda/);
     assert.doesNotMatch(preContractHtml(CONTACT), /yayımlanan formda|onayınız|Mağazada çözülemeyen|hiçbir koşulda iade edilmez/);
   });
 

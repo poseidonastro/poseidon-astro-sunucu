@@ -11,20 +11,29 @@ import { LEGAL_EMAIL, LEGAL_NAME, type LegalContact } from './legal-contact.ts';
  * (ilk sayfadaki açıklama ve sorular iç metindir, yayımlanmaz). Açık adres ve telefon depoya yazılmaz; sunucu ortamından gelir (legal-contact.ts).
  * on-bilgi-taslak-7 (22.12.2026, avukat cevabı m.1–3): 5.2, 6. madde istisna ve deneme cümleleri, 7. madde ve 9. maddedeki
  * erken ifa onayı avukatın verdiği Türkçe metinlerle aynen değişti (C:/dev/denetim-raporu/avukat-cevabi-metin.txt).
+ * on-bilgi-taslak-8 (26.12.2026, kullanıcı kararı K-DENEME-1): 4. maddede deneme süresi plana göre yazıldı (Aylık 3 gün,
+ * 6 Aylık ve Yıllık 7 gün; ücret seçilen planın deneme süresinin sonunda alınır). Başka madde değişmedi.
  * Metin legal-texts.test.ts'te onaylı HTML + bu değişikliklerle kelimesi kelimesine karşılaştırılır.
  *
  * Mobil karşılığı: mobile/src/legal/pre-contract.ts (sürüm ve metin ikisinde aynı olmalı; mobil testi bunu denetler).
  * Kullanıcının okuduğu sürüm satın almadan önce "pre_contract" onayı olarak kaydedilir (0034).
  */
-export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-7';
+export const PRE_CONTRACT_VERSION = 'on-bilgi-taslak-8';
+/** 22.12.2026 sürümü (avukat cevabı m.1–3): taslak-8'i taşıyan uygulama sürümünden önceki, taslak-7'li uygulamalarda gösterilir ve onaylanır. taslak-8'den yalnız 4. maddesi (üç planda 7 gün deneme) farklıdır. */
+export const PRE_CONTRACT_V7 = 'on-bilgi-taslak-7';
 /** 15.12.2026 sürümü: 0.1.11–0.1.14 uygulamada gösterilir ve onaylanır; satın alma e-postası onaylanan sürümün metnini taşır. 5.2, 6, 7 ve 9. maddeler farklıdır. */
 export const PRE_CONTRACT_V6 = 'on-bilgi-taslak-6';
 /** Önceki sürüm (04.12.2026): 0.1.10 ve öncesi uygulamada gösterilir ve onaylanır. taslak-6'dan yalnız 2. maddesi farklıdır. */
 export const PRE_CONTRACT_PREVIOUS = 'on-bilgi-taslak-4';
 /** Satın alma e-postasında metni gönderilebilen eski sürümler. */
-export const PRE_CONTRACT_OLDER: readonly string[] = [PRE_CONTRACT_V6, PRE_CONTRACT_PREVIOUS];
+export const PRE_CONTRACT_OLDER: readonly string[] = [PRE_CONTRACT_V7, PRE_CONTRACT_V6, PRE_CONTRACT_PREVIOUS];
+/**
+ * İngilizce satın alma onayında kabul edilen sürümler (istek dilinde, "-en1" ile): güncel sürüm ve İngilizce metni yayımlanmış
+ * önceki sürüm. Yeni sunucu eski uygulamadaki İngilizce satın almayı 409 ile durdurmasın diye taslak-7 de kabul edilir.
+ */
+export const PRE_CONTRACT_EN_ACCEPTED: readonly string[] = [PRE_CONTRACT_VERSION, PRE_CONTRACT_V7];
 /** Sürümün avukat onay tarihi (sayfada sürümle birlikte gösterilir). */
-export const PRE_CONTRACT_DATE = '22.12.2026';
+export const PRE_CONTRACT_DATE = '26.12.2026';
 
 /**
  * Erken ifa onayı (avukat cevabı 22.12.2026 m.1): satın alma ekranındaki ayrı, önceden işaretlenmemiş onay kutusu ve formun
@@ -60,6 +69,19 @@ export const PRE_CONTRACT_7: readonly LegalBlock[] = [
   { p: 'Tüketicinin emredici mevzuattan doğan hakları saklıdır.' },
 ];
 
+/**
+ * 4. madde deneme cümleleri. taslak-8 (26.12.2026): süre plana göre. Önceki sürümler (taslak-4/6/7): üç planda 7 gün.
+ * Mobil karşılığı: mobile/src/legal/pre-contract.ts TRIAL_4_TR (aynı olmalı).
+ */
+export const PRE_CONTRACT_4_TRIAL: readonly [string, string] = [
+  'Aylık Premium planında 3 günlük, 6 Aylık ve Yıllık Premium planlarında 7 günlük ücretsiz deneme, daha önce bu uygulamada abonelik edinmemiş kullanıcılara sunulur. Uygunluğu mağaza belirler; hesabınızda deneme yoksa ekranda belirtilir ve onayla birlikte ücret alınır.',
+  'Onayınız, ücretsiz denemeyi başlattığınız anda hüküm doğurur; ücret, seçtiğiniz planın deneme süresinin sonunda alınır. Ücretli döneme geçişte ayrıca onay istenmez.',
+];
+const PRE_CONTRACT_4_TRIAL_V7: readonly [string, string] = [
+  'Üç planda da daha önce bu uygulamada abonelik edinmemiş kullanıcılara 7 günlük ücretsiz deneme sunulur. Uygunluğu mağaza belirler; hesabınızda deneme yoksa ekranda belirtilir ve onayla birlikte ücret alınır.',
+  'Onayınız, ücretsiz denemeyi başlattığınız anda hüküm doğurur; ücret 7 günlük deneme süresinin sonunda alınır. Ücretli döneme geçişte ayrıca onay istenmez.',
+];
+
 /** Paketler (mağaza ürünleri; backend/src/billing/store-types.ts). Satın alma e-postasındaki paket satırı için. */
 export const PLAN_LABELS: Readonly<Record<string, { readonly title: string; readonly period: string; readonly every: string }>> = {
   'premium-aylik': { title: 'Aylık Premium', period: '1 ay', every: 'her ay' },
@@ -77,6 +99,8 @@ export function preContractSections(contact: LegalContact, version: string = PRE
   const eski = version === PRE_CONTRACT_PREVIOUS;
   // taslak-4 ve taslak-6: 5.2, 6, 7 ve 9. maddelerin 15.12.2026 metni (eski uygulamalarda onaylanan sürümün e-posta kopyası için).
   const v6 = version === PRE_CONTRACT_V6 || eski;
+  // taslak-7 ve öncesi: 4. maddede üç planda 7 gün deneme.
+  const [trialOffer, trialCharge] = v6 || version === PRE_CONTRACT_V7 ? PRE_CONTRACT_4_TRIAL_V7 : PRE_CONTRACT_4_TRIAL;
   return [
     {
       heading: '1. Satıcı / hizmet sağlayıcı',
@@ -140,9 +164,9 @@ export function preContractSections(contact: LegalContact, version: string = PRE
       blocks: [
         {
           ul: [
-            'Üç planda da daha önce bu uygulamada abonelik edinmemiş kullanıcılara 7 günlük ücretsiz deneme sunulur. Uygunluğu mağaza belirler; hesabınızda deneme yoksa ekranda belirtilir ve onayla birlikte ücret alınır.',
+            trialOffer,
             'Deneme bitmeden iptal etmezseniz deneme sonunda seçtiğiniz planın ücreti alınır ve abonelik kendiliğinden yenilenir. Denemenin süresi, deneme sonunda alınacak ücret, ücretli aboneliğe otomatik geçiş ve iptal yöntemi satın almadan önce gösterilir ve ayrıca onaylatılır.',
-            'Onayınız, ücretsiz denemeyi başlattığınız anda hüküm doğurur; ücret 7 günlük deneme süresinin sonunda alınır. Ücretli döneme geçişte ayrıca onay istenmez.',
+            trialCharge,
             '**iOS:** Yenilenmesini istemiyorsanız deneme bitiminden en az 24 saat önce iPhone Ayarlar > [Apple hesabınız] > Abonelikler bölümünden iptal etmelisiniz.',
             '**Android:** Deneme bitmeden Google Play > Profil > Ödemeler ve abonelikler > Abonelikler bölümünden iptal etmelisiniz.',
           ],

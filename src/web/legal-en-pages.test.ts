@@ -83,6 +83,10 @@ describe('İngilizce yasal sayfalar (H20, LEGAL_EN_PUBLISHED)', () => {
       assert.match(terms.body, /<h1>Poseidon Astro · Terms of Use and Subscription Agreement<\/h1>/);
       assert.ok(terms.body.includes('Amounts to be refunded are refunded within the periods required by applicable law.'));
       assert.doesNotMatch(terms.body, /\b15[- ]days?\b|fifteen/i);
+      // v5 (26.12.2026): aylık plan 3 gün, 6 aylık ve yıllık 7 gün deneme.
+      assert.ok(terms.body.includes('Where offered, eligible Users may take advantage of a 3-day free trial for Monthly Premium and a 7-day free trial for 6 Months and Yearly Premium.'));
+      assert.ok(terms.body.includes('The fee is charged at the end of the trial period of the selected plan.'));
+      assert.doesNotMatch(terms.body, /Monthly, 6 Months, and Yearly Premium, eligible Users may take advantage of a 7-day/);
       assert.ok(terms.body.includes('Where required by applicable law, Poseidon Astro will assist with or fulfill statutory requests.'));
 
       const privacy = await app.inject({ method: 'GET', url: '/gizlilik?lang=en' });

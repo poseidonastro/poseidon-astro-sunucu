@@ -24,7 +24,7 @@ import { escapeHtml } from './terms-page.ts';
  * HTML'e kaçışlanır, yalnız https:// adresleri bağlantıya çevrilir. Sayfada betik yoktur.
  */
 
-export const EN_TERMS_SOURCE = new URL('../../content/hukuk/en/kullanim-kosullari-2026-12-22-v4.en.md', import.meta.url);
+export const EN_TERMS_SOURCE = new URL('../../content/hukuk/en/kullanim-kosullari-2026-12-26-v5.en.md', import.meta.url);
 export const EN_PRIVACY_SOURCE = new URL('../../content/hukuk/en/gizlilik-politikasi.en.md', import.meta.url);
 
 const TERMS_TITLE_EN = 'Terms of Use and Subscription Agreement';

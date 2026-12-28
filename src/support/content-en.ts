@@ -20,7 +20,7 @@ export const FAQ_GROUPS_EN: readonly FaqGroup[] = [
         'If you opened your account with Apple or Google, sign in the same way. For security, if many codes are requested in a short time or a wrong code is entered many times, email sign-in is temporarily blocked; you can try again when that time has passed.',
       ] },
       { id: 'ayni-hesap', q: 'Can I use the same account on the website and in the mobile app?', a: [
-        'Yes. The website and the apps use the same account and the same saved people. You sign in to the website with a code sent to your account’s email address. If **Remember me** is not selected on the sign-in screen, your session on the web ends when you close the browser tab; if it is selected, the session stays open for at most 90 days and no new code is requested during that time; at the end of 90 days, you sign in again with a code. Do not check this box on shared computers.',
+        'Yes. The website and the apps use the same account and the same saved people. You sign in to the website with a code sent to your account’s email address. If **Remember me** is not selected on the sign-in screen, your session on the web ends when you close the browser tab; if it is selected, the session stays open until you sign out and no new code is requested. In the app, the session always stays open until you sign out. Do not check this box on shared computers.',
         'To sign out on all devices, you can use **Profile › Account and data › Sign out everywhere**.',
         'If you used the “Hide My Email” option when signing in with Apple, your account is linked to the relay address created by Apple; you also need to use this address on the website.',
       ] },

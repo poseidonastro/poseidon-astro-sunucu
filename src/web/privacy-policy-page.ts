@@ -29,6 +29,7 @@ import { versionLabel } from '../privacy/version-label.ts';
  * ilişkin cümle, §5'e arkadaş satırı, §7'ye arkadaşlık/davet saklama satırı, §11'e arkadaşlık yaş cümlesi eklendi. Kaynak:
  * docs/ozellikler/arkadaslar/kvkk-taslak.md (§3, §4.2, §8, §10). Başka değişiklik yok.
  *
+ * taslak-9 eki (28.12.2026, kullanıcı kararı "oturum sürekli açık kalsın"): §7 "Oturumlar" satırı — oturum çıkışa kadar açık.
  * taslak-9 (24.12.2026, gelir planı adım 1 "satın alma hunisi", denetçi şartı): yalnız §2 "Kullanım kayıtları" satırı genişledi —
  * Premium ekranının görüntülenmesi, satın alma adımları, ekranın açıldığı yer ve platform; amaçta "satın alma akışının iyileştirilmesi".
  * Fiyat ve mağaza işlem numarası kaydedilmez (migrations/0051). Hukuki dayanak (m.5/2-f) ve saklama süresi (12 ay) aynı.
@@ -148,7 +149,7 @@ export function privacyPolicySections(contact: LegalContact): LegalSection[] {
               ['Hesap, giriş yöntemleri, doğum profilleri, ayarlar, onay ve gösterim kayıtları, abonelik ve iade kayıtları', "Hesabınız açık olduğu sürece; profili siz silince profil, hesabı silince hepsi silinir. Silme işlemi gerçekleştirildiğinde ilgili bilgiler aktif sistemlerden kaldırılır. Yedekleme sistemlerinde bulunabilecek kopyalar, Gizlilik Politikası'nda belirtilen saklama ve imha süreleri içerisinde silinir. Hesabınızda 2 yıl boyunca hiçbir işlem yapılmazsa kayıtlı e-posta adresinize bildirim gönderilir ve hesabınız silinir."],
               ['E-posta giriş kodu', '10 dakika geçerli, ardından günlük temizlikte silinir'],
               ['Giriş denemesi sayaçları', '24 saat'],
-              ['Oturumlar', 'Oturum anahtarı cihazınızda (uygulamada cihazın güvenli deposunda, web sitesinde tarayıcıda) saklanır. Oturum son kullanımdan itibaren en çok 30 gün geçerlidir; giriş ekranında "Beni hatırla" seçilirse en çok 90 gün açık kalır, sonra yeniden kod istenir. Hiçbir oturum açılıştan itibaren 90 günü aşmaz; bitiş veya çıkıştan 30 gün sonra silinir'],
+              ['Oturumlar', 'Oturum anahtarı cihazınızda (uygulamada cihazın güvenli deposunda, web sitesinde tarayıcıda) saklanır. Oturum, siz çıkış yapana veya hesabınızı silene kadar açık kalır; bu sürede yeniden kod istenmez. Web sitesinde "Beni hatırla" seçilmezse anahtar tarayıcı sekmesi kapanınca silinir. Oturum kaydı çıkıştan 30 gün sonra silinir'],
               ['Kullanım kayıtları', '12 ay; hesabınız silindiğinde derhal silinir'],
               [ARK_SAKLAMA_VERI, ARK_SAKLAMA_SURE],
               ['Sunucu günlükleri (IP, istek yolu)', "Her hizmet için 50 MB'lık sınır dolunca en eski kayıtlar silinir (süre trafiğe bağlıdır)"],

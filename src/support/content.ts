@@ -52,7 +52,7 @@ export const FAQ_GROUPS: readonly FaqGroup[] = [
       ] },
       { id: 'ayni-hesap', q: 'Web sitesi ve mobil uygulamada aynı hesabı kullanabilir miyim?', keys: 'web site senkron eşitleme', a: [
         // users.ts; web oturumu: "Beni hatırla" seçiliyse localStorage, değilse sessionStorage (mobile/src/auth/token-store.ts); süre sessions.ts, routes.ts openSession
-        'Evet. Web sitesi ve uygulamalar aynı hesabı ve aynı kayıtlı kişileri kullanır. Web sitesine, hesabınızın e-posta adresine gelen kodla giriş yaparsınız. Giriş ekranında **Beni hatırla** seçilmezse web\'deki oturum tarayıcı sekmesini kapatınca sona erer; seçilirse oturum en çok 90 gün açık kalır ve bu sürede yeniden kod istenmez; 90 günün sonunda yeniden kodla giriş yaparsınız. Ortak kullanılan bilgisayarlarda bu kutuyu işaretlemeyin.',
+        'Evet. Web sitesi ve uygulamalar aynı hesabı ve aynı kayıtlı kişileri kullanır. Web sitesine, hesabınızın e-posta adresine gelen kodla giriş yaparsınız. Giriş ekranında **Beni hatırla** seçilmezse web\'deki oturum tarayıcı sekmesini kapatınca sona erer; seçilirse oturum siz çıkış yapana kadar açık kalır ve yeniden kod istenmez. Uygulamada oturum her zaman çıkış yapana kadar açık kalır. Ortak kullanılan bilgisayarlarda bu kutuyu işaretlemeyin.',
         'Oturumunuzu bütün cihazlarda kapatmak için **Profil › Hesap ve veriler › Tüm cihazlardan çıkış** adımını kullanabilirsiniz.',
         'Apple ile girişte "E-postamı gizle" seçeneğini kullandıysanız hesabınız Apple\'ın oluşturduğu aktarma adresine bağlıdır; web sitesinde de bu adresi kullanmanız gerekir.',
       ] },

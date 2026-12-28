@@ -15,11 +15,12 @@ const EnvSchema = z.object({
   DATABASE_URL: z.string().url().optional(),
   /** E-posta kodlarının HMAC anahtarı. En az 32 karakter, rastgele. Giriş için zorunlu. */
   AUTH_SECRET: z.string().min(32, 'AUTH_SECRET en az 32 karakter olmalı').optional(),
-  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** 28.12.2026 kullanıcı kararı: oturum süresiz (çıkış yapılana kadar açık). 36500 gün = pratikte süre yok. */
+  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(36500).default(36500),
   /** "Beni hatırla" seçili oturumun kayan süresi (gün; son kullanımdan itibaren). Gizlilik politikası §7'deki süreyle aynı olmalı. */
-  SESSION_REMEMBER_DAYS: z.coerce.number().int().min(1).max(365).default(90),
+  SESSION_REMEMBER_DAYS: z.coerce.number().int().min(1).max(36500).default(36500),
   /** Oturumun açılıştan itibaren mutlak üst ömrü (gün); kayan uzatma aşamaz (kullanıcı kararı 06.12.2026: 3 ayda bir yeniden kod). */
-  SESSION_MAX_DAYS: z.coerce.number().int().min(1).max(365).default(90),
+  SESSION_MAX_DAYS: z.coerce.number().int().min(1).max(36500).default(36500),
   /** K104: toplam doğum profili sınırları (1 kişisel + ek profiller). Kodda sabit değil; sunucu yapılandırmasıyla değişir. */
   PROFILE_LIMIT_FREE: z.coerce.number().int().min(1).max(100).default(5),
   PROFILE_LIMIT_PREMIUM: z.coerce.number().int().min(1).max(500).default(20),

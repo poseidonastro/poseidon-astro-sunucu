@@ -119,18 +119,11 @@ export async function requireUser(deps: AuthDeps, request: FastifyRequest, reply
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
   const isWebAppRequest = isWebAppRequestFor(deps.webOrigins ?? []);
-  /**
-   * Giriş oturumunun süresi ("Beni hatırla", docs/talimatlar/beni-hatirla.md):
-   * - remember=true → rememberTtlDays (90) gün, kayan (kullanıldıkça uzar; en çok günde bir yazma).
-   * - Her durumda açılıştan itibaren en çok sessionMaxDays (90) gün; sonra yeniden kod istenir (kullanıcı kararı 06.12.2026).
-   * - remember=false → sessionTtlDays (30) gün, sabit (bugünkü davranış).
-   * - alan yok (eski istemciler) → sessionTtlDays (30) gün; ilk süre bugünküyle aynıdır, kullanıldıkça uzar. Talimatın "Yayın"
-   *   bölümü: kayan uzatma tek başına mevcut telefon uygulamasında da yeniden kod isteğini azaltır.
-   */
-  const openSession = (userId: string, now: Date, remember: boolean | undefined) =>
-    remember === true
-      ? createSession(deps.db, userId, now, deps.rememberTtlDays ?? 90, { sliding: true, ...(deps.sessionMaxDays ? { maxDays: deps.sessionMaxDays } : {}) })
-      : createSession(deps.db, userId, now, deps.sessionTtlDays, { sliding: remember === undefined, ...(deps.sessionMaxDays ? { maxDays: deps.sessionMaxDays } : {}) });
+  // 28.12.2026 kullanıcı kararı ("giren kişilerde oturum sürekli açık kalsın, süre tanımlaması yapma"): her giriş, kullanıcı
+  // çıkış yapana (ya da hesabı silinene) kadar açık kalan oturum açar; "Beni hatırla" yalnız web'de anahtarın tarayıcıda
+  // kalıp kalmayacağını seçer (token-store.ts), sunucu süresini değiştirmez.
+  const openSession = (userId: string, now: Date, _remember: boolean | undefined) =>
+    createSession(deps.db, userId, now, deps.sessionTtlDays, deps.sessionMaxDays ? { maxDays: deps.sessionMaxDays } : {});
   // E-posta ile giriş · 1. adım: kod iste. Hesabın var olup olmadığı yanıttan anlaşılmaz.
   app.post('/v1/auth/email/request', async (request, reply) => {
     const body = EmailBody.safeParse(request.body);
@@ -220,7 +213,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps): void {
     const match = await findExistingUserByEmail(deps.db, body.data.email);
     if (match === 'not_found') return reply.status(404).send({ error: 'ACCOUNT_NOT_FOUND', message: ACCOUNT_NOT_FOUND_MESSAGE });
     if (match === 'ambiguous') return reply.status(409).send({ error: 'ACCOUNT_AMBIGUOUS', message: ACCOUNT_AMBIGUOUS_MESSAGE });
-    const token = await createSession(deps.db, match.userId, now, deps.sessionTtlDays);
+    // Hesap silme sayfasının oturumu yalnız o işlem içindir: 1 gün (uygulama girişleri süresizdir, 28.12.2026).
+    const token = await createSession(deps.db, match.userId, now, 1);
     return reply.status(200).send(sessionResponse(token, match));
   });
 

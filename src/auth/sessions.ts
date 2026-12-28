@@ -8,7 +8,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Oturumun mutlak üst ömrü (gün, açılıştan itibaren). Kullanıcı kararı 06.12.2026: "beni hatırla 3 ay bir sıfırlansın".
  * Kayan uzatma bu sınırı aşmaz; sınır dolunca yeniden kod istenir. Yapılandırma: SESSION_MAX_DAYS.
  */
-export const DEFAULT_SESSION_MAX_DAYS = 90;
+// 28.12.2026 kullanıcı kararı: "oturum sürekli açık kalsın, süre tanımlaması yapma" → pratikte sınırsız (100 yıl).
+export const DEFAULT_SESSION_MAX_DAYS = 36500;
 
 /**
  * Yeni oturum açar; istemciye verilecek anahtarı döner (veritabanında yalnızca özeti tutulur).

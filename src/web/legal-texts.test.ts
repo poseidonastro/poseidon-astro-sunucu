@@ -134,6 +134,9 @@ describe('yasal metinler avukat onaylı kaynakla aynı (01.12.2026)', () => {
     body = replaceOnce(body, 'Abonelik kapsamının olağan dışı kullanımının tespiti ve hizmetin iyileştirilmesi', 'Abonelik kapsamının olağan dışı kullanımının tespiti, hizmetin ve satın alma akışının iyileştirilmesi');
     // taslak-9 eki (25.12.2026, yönetim paneli "Ülke ve para birimi"): §2 "Abonelik ve işlem" satırına mağaza ülkesi, para birimi ve ödenen tutar.
     body = replaceOnce(body, 'Mağaza işlem kimliği/belirteci, plan, dönem, deneme bilgisi, iptal/iade durumu', 'Mağaza işlem kimliği/belirteci, plan, dönem, deneme bilgisi, mağaza ülkesi, para birimi ve ödenen tutar, iptal/iade durumu');
+    // taslak-9 eki (28.12.2026, kullanıcı kararı "oturum sürekli açık kalsın, süre tanımlaması yapma"): yalnız §7 "Oturumlar"
+    // satırının süre hücresi değişti (taslak-6'daki 30/90 gün cümlesinin yerine; routes.ts openSession, config.ts SESSION_*).
+    body = replaceLastCell(body, 'Oturumlar', 'Oturum anahtarı cihazınızda (uygulamada cihazın güvenli deposunda, web sitesinde tarayıcıda) saklanır. Oturum, siz çıkış yapana veya hesabınızı silene kadar açık kalır; bu sürede yeniden kod istenmez. Web sitesinde "Beni hatırla" seçilmezse anahtar tarayıcı sekmesi kapanınca silinir. Oturum kaydı çıkıştan 30 gün sonra silinir');
 
     const served = servedPublic(privacyPolicyHtml(CONTACT));
     assert.equal(visibleText(served.h1), visibleText(approved.h1));

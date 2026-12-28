@@ -108,14 +108,8 @@ export function validateProfile(body: unknown, now: Date, timeZone: string): Val
       message: L('Doğum saati biliniyorsa saat girilmeli; bilinmiyorsa "unknown" seçilmeli.', 'If the birth time is known, enter it; if not, choose "unknown".'),
     });
   }
-  if (p.subject === 'other' && p.declarationVersion === null) {
-    errors.push({
-      field: 'declarationVersion',
-      code: 'DECLARATION_REQUIRED',
-      // Taslak — avukat onayı bekliyor.
-      message: L('Yakınınızın bilgilerini eklemek için bilgilendirme ve yetki beyanını onaylamalısınız.', 'To add a loved one’s details, you need to accept the information notice and authorization declaration.'), // EN: hukuki inceleme bekliyor
-    });
-  }
+  // 28.12.2026 (kullanıcı: "onay istenmeyecek hiç bir şekilde"): yakın profili için beyan zorunlu değil; eski istemcinin
+  // gönderdiği beyan sürümü kabul edilir ve saklanır.
   if (p.subject === 'self' && p.declarationVersion !== null) {
     errors.push({ field: 'declarationVersion', code: 'DECLARATION_NOT_ALLOWED', message: L('Kendi profiliniz için beyan gerekmez.', 'No declaration is needed for your own profile.') });
   }

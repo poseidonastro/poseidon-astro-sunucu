@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
-import { createTestDb } from '../db/testing.ts';
+import { createTestDb, markRelatedPending } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { initEphemeris } from '../ephemeris/swiss.ts';
 import { purgeExpired } from '../privacy/maintenance.ts';
@@ -20,6 +20,9 @@ describe('K121 · yakın profili için profil sahibinin açık rızası (avukat 
   let app: ReturnType<typeof buildApp>;
   let h: { authorization: string };
   let h2: { authorization: string };
+  let u: string;
+  /** Ücretsiz plan 5 profil sınırına takılmamak için hesabın profillerini temizler. */
+  const clearProfiles = () => db.query('delete from birth_profiles where user_id = $1', [u]);
 
   before(async () => {
     initEphemeris();
@@ -30,7 +33,7 @@ describe('K121 · yakın profili için profil sahibinin açık rızası (avukat 
       google: async () => { throw new Error('kullanılmıyor'); }, apple: async () => { throw new Error('kullanılmıyor'); },
     } });
     await app.ready();
-    const u = (await findOrCreateUser(db, { provider: 'email', subject: 'k121@x.co', email: 'k121@x.co', emailVerified: true })).userId;
+    u = (await findOrCreateUser(db, { provider: 'email', subject: 'k121@x.co', email: 'k121@x.co', emailVerified: true })).userId;
     h = { authorization: `Bearer ${await createSession(db, u, now, 30)}` };
     const u2 = (await findOrCreateUser(db, { provider: 'email', subject: 'k121b@x.co', email: 'k121b@x.co', emailVerified: true })).userId;
     h2 = { authorization: `Bearer ${await createSession(db, u2, now, 30)}` };
@@ -38,28 +41,43 @@ describe('K121 · yakın profili için profil sahibinin açık rızası (avukat 
   after(async () => { await app.close(); await db.close(); });
 
   const create = async (body: object = MOM) => (await app.inject({ method: 'POST', url: '/v1/profiles', headers: h, payload: body })).json() as { id: string; riza: { durum: string; silinmeTarihi: string | null } };
+  /** 28.12 öncesi kayıt: oluşturulur ve doğrudan veritabanında "onay bekliyor"a çekilir. */
+  const pending = async (body: object = MOM) => { const p = await create(body); await markRelatedPending(db, p.id, now); return p; };
   const link = async (id: string, headers = h) => app.inject({ method: 'POST', url: `/v1/profiles/${id}/onay-baglantisi`, headers });
   const pathOf = (url: string) => new URL(url).pathname;
   const form = (path: string, body: string) => app.inject({ method: 'POST', url: path, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: body });
 
-  it('yakın profili onay bekler ve hiçbir analizde kullanılmaz; kişisel profil onay gerektirmez', async () => {
+  it('28.12.2026: yakın profili onay beklemeden aktif oluşturulur, analizlerde ve sinastride kullanılır; onay bağlantısı verilmez', async () => {
     const p = await create();
-    assert.equal(p.riza.durum, 'bekliyor');
-    assert.equal(p.riza.silinmeTarihi, new Date(now.getTime() + CONSENT_PENDING_DAYS * DAY).toISOString());
-    for (const url of [`/v1/profiles/${p.id}/chart`, `/v1/profiles/${p.id}/numerology/life-path`]) {
-      const r = await app.inject({ method: 'GET', url, headers: h });
-      assert.equal(r.statusCode, 403, url);
-      assert.equal(r.json().error, 'PROFILE_CONSENT_PENDING');
-    }
+    assert.equal(p.riza.durum, 'gerekmez');
+    assert.equal(p.riza.silinmeTarihi, null);
+    assert.equal((await app.inject({ method: 'GET', url: `/v1/profiles/${p.id}/chart`, headers: h })).statusCode, 200);
+    // Numeroloji ücretsiz planda Premium ister; burada yalnız onay engeli olmadığı sınanır
+    assert.notEqual((await app.inject({ method: 'GET', url: `/v1/profiles/${p.id}/numerology/life-path`, headers: h })).json().error, 'PROFILE_CONSENT_PENDING');
     const self = await create({ ...MOM, subject: 'self', declarationVersion: null, label: 'Ben', birthDate: '17.05.1990' });
     assert.equal(self.riza.durum, 'gerekmez');
-    assert.equal((await app.inject({ method: 'GET', url: `/v1/profiles/${self.id}/chart`, headers: h })).statusCode, 200);
     const syn = await app.inject({ method: 'GET', url: `/v1/synastry?a=${self.id}&b=${p.id}`, headers: h });
-    assert.equal(syn.json().error, 'PROFILE_CONSENT_PENDING');
+    assert.equal(syn.statusCode, 200, syn.body);
+    const l = await link(p.id);
+    assert.equal(l.statusCode, 409);
+    assert.equal(l.json().error, 'CONSENT_NOT_PENDING');
+    // Hiçbir onay istenmez: hesap sahibinin beyanı da zorunlu değil (eski istemcinin gönderdiği beyan yukarıda saklandı)
+    const noDecl = await app.inject({ method: 'POST', url: '/v1/profiles', headers: h2, payload: { ...MOM, declarationVersion: null } });
+    assert.equal(noDecl.statusCode, 201, noDecl.body);
+    assert.equal(noDecl.json().thirdPartyDeclaration, null);
+    assert.equal((await app.inject({ method: 'GET', url: `/v1/profiles/${noDecl.json().id}/chart`, headers: h2 })).statusCode, 200);
   });
 
-  it('onay bağlantısı: sahibi alır; sayfa bilgileri ve aydınlatmayı gösterir (HTML kaçışlı); rıza kutusu zorunlu; onayla profil kullanılır', async () => {
+  it('eski kayıt: 28.12 öncesinden onay bekleyen profil analizde kullanılmaz (geçiş, migration 0054 ile kapanır)', async () => {
     const p = await create();
+    await markRelatedPending(db, p.id, now);
+    const r = await app.inject({ method: 'GET', url: `/v1/profiles/${p.id}/chart`, headers: h });
+    assert.equal(r.statusCode, 403);
+    assert.equal(r.json().error, 'PROFILE_CONSENT_PENDING');
+  });
+
+  it('eski kayıt · onay bağlantısı: sahibi alır; sayfa bilgileri ve aydınlatmayı gösterir (HTML kaçışlı); rıza kutusu zorunlu; onayla profil kullanılır', async () => {
+    const p = await pending();
     assert.equal((await link(p.id, h2)).statusCode, 404, 'başkasının profili');
     const l = await link(p.id);
     assert.equal(l.statusCode, 200);
@@ -93,8 +111,8 @@ describe('K121 · yakın profili için profil sahibinin açık rızası (avukat 
     assert.equal((await link(p.id)).statusCode, 409);
   });
 
-  it('ret: profil aktif sistemlerden hemen kaldırılır (avukat cevabı m.4 metni)', async () => {
-    const p = await create();
+  it('eski kayıt · ret: profil aktif sistemlerden hemen kaldırılır (avukat cevabı m.4 metni)', async () => {
+    const p = await pending();
     const path = pathOf((await link(p.id)).json().url);
     const r = await form(path, 'karar=ret');
     assert.equal(r.statusCode, 200);
@@ -103,8 +121,8 @@ describe('K121 · yakın profili için profil sahibinin açık rızası (avukat 
     assert.equal((await app.inject({ method: 'GET', url: `/v1/profiles/${p.id}`, headers: h })).statusCode, 404);
   });
 
-  it('yeni bağlantı eskisini geçersiz kılar; süresi dolan bağlantı çalışmaz; geçersiz anahtar 404', async () => {
-    const p = await create();
+  it('eski kayıt · yeni bağlantı eskisini geçersiz kılar; süresi dolan bağlantı çalışmaz; geçersiz anahtar 404', async () => {
+    const p = await pending();
     const first = pathOf((await link(p.id)).json().url);
     const second = pathOf((await link(p.id)).json().url);
     assert.equal((await app.inject({ method: 'GET', url: first })).statusCode, 404);
@@ -118,25 +136,34 @@ describe('K121 · yakın profili için profil sahibinin açık rızası (avukat 
     } finally { now = saved; }
   });
 
-  it('doğum bilgisi değişince yeniden onay gerekir; yalnız ad değişince onay korunur', async () => {
-    const p = await create();
+  it('güncelleme yeniden onay istemez: yalnız ad değişince eski onay korunur, doğum bilgisi değişince profil aktif kalır', async () => {
+    await clearProfiles();
+    const p = await pending();
     await form(pathOf((await link(p.id)).json().url), 'karar=onay&riza=evet');
     const put = (body: object) => app.inject({ method: 'PUT', url: `/v1/profiles/${p.id}`, headers: h, payload: body });
     assert.equal((await put({ ...MOM, label: 'Anneciğim' })).json().riza.durum, 'onaylandi');
-    assert.equal((await put({ ...MOM, label: 'Anneciğim', birthTime: '09:10' })).json().riza.durum, 'bekliyor');
+    assert.equal((await put({ ...MOM, label: 'Anneciğim', birthTime: '09:10' })).json().riza.durum, 'gerekmez');
+    assert.equal((await app.inject({ method: 'GET', url: `/v1/profiles/${p.id}/chart`, headers: h })).statusCode, 200);
+    // Eski bekleyen profil güncellenince de aktifleşir ve bağlantısı geçersizleşir
+    const q = (await app.inject({ method: 'POST', url: '/v1/profiles', headers: h2, payload: MOM })).json() as { id: string };
+    await markRelatedPending(db, q.id, now);
+    const old = pathOf((await link(q.id, h2)).json().url);
+    const r = await app.inject({ method: 'PUT', url: `/v1/profiles/${q.id}`, headers: h2, payload: { ...MOM, label: 'Teyzem' } });
+    assert.equal(r.json().riza.durum, 'gerekmez');
+    assert.equal((await app.inject({ method: 'GET', url: old })).statusCode, 404);
   });
 
-  it('bakım: 14 gün içinde onaylanmayan yakın profili silinir, onaylı ve kişisel profil kalır', async () => {
-    const pending = await create({ ...MOM, label: 'Bekleyen' });
+  it('bakım: onaysız eklenen yakın profili 14 gün sonra da silinmez', async () => {
+    await clearProfiles();
+    const p = await create({ ...MOM, label: 'Onaysız' });
     const saved = now;
     now = new Date(saved.getTime() + CONSENT_PENDING_DAYS * DAY + 1000);
     try {
-      const r = await purgeExpired(db, now);
-      assert.ok(r.pendingProfiles >= 1);
-      assert.equal((await app.inject({ method: 'GET', url: `/v1/profiles/${pending.id}`, headers: h })).statusCode, 404);
-      const left = (await app.inject({ method: 'GET', url: '/v1/profiles', headers: h })).json().profiles as Array<{ riza: { durum: string } }>;
-      assert.ok(left.length > 0);
-      assert.ok(left.every((x) => x.riza.durum !== 'bekliyor'));
+      await purgeExpired(db, now); // yalnız 28.12 öncesinden kalan "bekliyor" kayıtları siler (0054 sonrası yok)
+      const got = await app.inject({ method: 'GET', url: `/v1/profiles/${p.id}`, headers: h });
+      assert.equal(got.statusCode, 200);
+      assert.equal(got.json().riza.durum, 'gerekmez');
     } finally { now = saved; }
   });
+
 });

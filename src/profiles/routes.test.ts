@@ -111,8 +111,11 @@ describe('profil uç noktaları', () => {
     assert.equal(r1.json().label, 'Ben (düzeltildi)');
     assert.equal(r1.json().birthTime, '14:40');
     assert.equal(r1.json().subject, 'self');
-    // Yakına geçiş beyansız kabul edilmez (oluşturmadaki kural)
-    assert.equal((await req('PUT', `/v1/profiles/${id}`, alice, { ...VALID_PROFILE, subject: 'other' })).statusCode, 422);
+    // 28.12.2026: yakına geçiş beyansız da kabul edilir (onay istenmez); kendime geri dönülür
+    const toOther = await req('PUT', `/v1/profiles/${id}`, alice, { ...VALID_PROFILE, subject: 'other' });
+    assert.equal(toOther.statusCode, 200, toOther.body);
+    assert.equal(toOther.json().thirdPartyDeclaration, null);
+    assert.equal((await req('PUT', `/v1/profiles/${id}`, alice, { ...VALID_PROFILE, subject: 'self' })).statusCode, 200);
     assert.equal((await req('GET', '/v1/profiles', alice)).json().profiles.length, 1, 'yeni profil açılmadı');
     // Yer değişir (Kirkovo, Bulgaristan)
     const r2 = await req('PUT', `/v1/profiles/${id}`, alice, {
@@ -169,7 +172,7 @@ describe('profil uç noktaları', () => {
     await createProfile(alice, { ...OTHER, label: 'Annem', birthDate: '03.02.1965' });
   });
 
-  it('kendi profili bir tane olabilir; yakın profili beyan ister ve beyan kaydı döner', async () => {
+  it('kendi profili bir tane olabilir; yakın profili beyansız da oluşur (28.12.2026), gönderilen beyan kaydı döner', async () => {
     const selfId = await createProfile(alice);
     const self = (await req('GET', `/v1/profiles/${selfId}`, alice)).json();
     assert.equal(self.subject, 'self');
@@ -179,9 +182,12 @@ describe('profil uç noktaları', () => {
     assert.equal(second.statusCode, 409);
     assert.equal(second.json().error, 'SELF_PROFILE_EXISTS');
 
+    // 28.12.2026: yeni istemci beyan göndermez; profil beyansız oluşur ve hemen kullanılabilir
     const noDecl = await req('POST', '/v1/profiles', alice, { subject: 'other', label: 'Annem', birthDate: '03.02.1965' });
-    assert.equal(noDecl.statusCode, 422);
-    assert.ok(noDecl.json().errors.some((e: { code: string }) => e.code === 'DECLARATION_REQUIRED'));
+    assert.equal(noDecl.statusCode, 201, noDecl.body);
+    assert.equal(noDecl.json().thirdPartyDeclaration, null);
+    assert.equal(noDecl.json().riza.durum, 'gerekmez');
+    assert.equal((await req('GET', `/v1/profiles/${noDecl.json().id}/chart`, alice)).statusCode, 200);
 
     const selfWithDecl = await req('POST', '/v1/profiles', bob, { ...VALID_PROFILE, declarationVersion: 'v1' });
     assert.ok(selfWithDecl.json().errors.some((e: { code: string }) => e.code === 'DECLARATION_NOT_ALLOWED'));
@@ -224,10 +230,10 @@ describe('profil uç noktaları', () => {
     const renew = await req('PUT', `/v1/profiles/${old.json().id}`, alice, { ...VALID_PROFILE, subject: 'other', declarationVersion: 'taslak-3', label: 'Babam' });
     assert.equal(renew.statusCode, 200, renew.body);
     assert.deepEqual(renew.json().thirdPartyDeclaration, { version: 'taslak-3', declaredAt: NOW.toISOString() });
-    // Yakın profilinde beyan boş gönderilemez
+    // 28.12.2026: beyan zorunlu değil; açıkça boş gönderilirse beyansız kayıt olur
     const cleared = await req('PUT', `/v1/profiles/${legacy}`, alice, { ...VALID_PROFILE, subject: 'other', declarationVersion: null });
-    assert.equal(cleared.statusCode, 422);
-    assert.ok(cleared.json().errors.some((e: { code: string }) => e.code === 'DECLARATION_REQUIRED'));
+    assert.equal(cleared.statusCode, 200, cleared.body);
+    assert.equal(cleared.json().thirdPartyDeclaration, null);
   });
 
   it('§7 veri minimizasyonu: yakın profilinde etiket serbest (takma ad, tek harf); saat ve yer zorunlu değil', async () => {
@@ -367,9 +373,8 @@ describe('profil uç noktaları', () => {
     // Pasif profil görüntülenir, güncellenir; yeni profil eklenemez (7 > 5)
     assert.equal((await req('GET', `/v1/profiles/${passive}`, alice)).json().aktif, false);
     assert.equal((await req('PUT', `/v1/profiles/${passive}`, alice, { ...VALID_PROFILE, ...OTHER, label: 'Pasif düzenlendi' })).statusCode, 200);
-    // K121: doğum bilgisi değişen yakın profili yeniden onay bekler; profil sahibi yeniden onaylar
-    assert.equal((await req('GET', `/v1/profiles/${passive}`, alice)).json().riza.durum, 'bekliyor');
-    await approveRelatedProfiles(db);
+    // 28.12.2026: güncellenen yakın profili yeniden onay beklemez
+    assert.equal((await req('GET', `/v1/profiles/${passive}`, alice)).json().riza.durum, 'gerekmez');
     assert.equal((await addOther(alice, 'Yeni')).statusCode, 409);
     // Seçim: kişisel profil gövdede olmasa da aktif kalır; 5'i aşan seçim 422
     assert.equal((await req('PUT', '/v1/profiles/aktif-secim', alice, { ids: [ids[0], ids[1], ids[2], ids[3], ids[4]] })).statusCode, 422);

@@ -99,11 +99,13 @@ describe('veritabanı şeması (PostgreSQL 18 · PGlite)', () => {
       await db.query("insert into birth_profiles (user_id, subject, label, birth_date) values ($1, 'self', 'Saati bilinmiyor', '1990-01-01')", [u.id]);
     });
 
-    it('kendi profili tektir; yakın profili beyan sürümü ve zamanı olmadan kaydedilemez', async () => {
+    it('kendi profili tektir; yakın profilinde beyan isteğe bağlı (0055), sürüm ve zaman birlikte; kendimde beyan olamaz', async () => {
       const u = await newUser();
       await newProfile(u.id);
       await rejects(db, "insert into birth_profiles (user_id, subject, label, birth_date) values ($1, 'self', 'İkinci ben', '1990-01-01')", [u.id], /birth_profiles_one_self_per_user/);
-      await rejects(db, "insert into birth_profiles (user_id, subject, label, birth_date) values ($1, 'other', 'Annem', '1965-01-01')", [u.id], /birth_profiles_declaration/);
+      await db.query("insert into birth_profiles (user_id, subject, label, birth_date) values ($1, 'other', 'Annem', '1965-01-01')", [u.id]);
+      await rejects(db, "insert into birth_profiles (user_id, subject, declaration_version, label, birth_date) values ($1, 'other', 'v1', 'Annem', '1965-01-01')", [u.id], /birth_profiles_declaration/);
+      await rejects(db, "insert into birth_profiles (user_id, subject, declaration_version, declared_at, label, birth_date) values ($1, 'self', 'v1', now(), 'Ben', '1990-01-01')", [u.id], /birth_profiles_declaration|birth_profiles_one_self_per_user/);
       await rejects(db, "insert into birth_profiles (user_id, label, birth_date) values ($1, 'Kim?', '1965-01-01')", [u.id], /subject/);
       await db.query("insert into birth_profiles (user_id, subject, declaration_version, declared_at, label, birth_date) values ($1, 'other', 'v1', now(), 'Annem', '1965-01-01')", [u.id]);
     });

@@ -38,3 +38,12 @@ export async function approveRelatedProfiles(db: Db): Promise<void> {
   await db.query(`update birth_profiles set consent_status = 'onaylandi', consent_version = 'test', consent_at = now(), consent_pending_since = null
                    where consent_status = 'bekliyor'`);
 }
+
+/**
+ * 28.12.2026'dan önceki onay akışını (eski kayıtlar) sınamak için: yakın profilini doğrudan veritabanında "onay bekliyor"a çeker.
+ * Yeni yakın profilleri artık onay beklemez (migration 0054); /onay sayfası yalnız bu eski durumdaki kayıtlar için çalışır.
+ */
+export async function markRelatedPending(db: Db, publicId: string, since: Date): Promise<void> {
+  await db.query(`update birth_profiles set consent_status = 'bekliyor', consent_pending_since = $2, consent_at = null
+                   where public_id = $1 and subject = 'other'`, [publicId, since]);
+}

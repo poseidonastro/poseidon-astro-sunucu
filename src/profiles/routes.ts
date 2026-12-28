@@ -173,7 +173,8 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
         const self = await tx.query('select 1 from birth_profiles where user_id = $1 and subject = $2', [user.userId, 'self']);
         if (self.rows.length) return 'SELF_EXISTS' as const;
       }
-      const declaredAt = p.subject === 'other' ? deps.now() : null;
+      // 28.12.2026: beyan artık istenmez; eski istemci (0.1.17) gönderirse saklanır.
+      const declaredAt = p.subject === 'other' && p.declarationVersion !== null ? deps.now() : null;
       const { rows } = await tx.query<ProfileRow>(
         `insert into birth_profiles
            (user_id, subject, declaration_version, declared_at, label, birth_date, birth_time, birth_time_accuracy,
@@ -182,8 +183,8 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
          returning ${PROFILE_COLUMNS}`,
         [user.userId, p.subject, p.declarationVersion, declaredAt, p.label, p.birthDate, p.birthTime, p.birthTimeAccuracy,
          p.birthPlaceName, p.latitude, p.longitude, p.timeZone,
-         // K121: yakın profili profil sahibinin onayını bekler
-         p.subject === 'other' ? 'bekliyor' : 'gerekmez', p.subject === 'other' ? deps.now() : null],
+         // 28.12.2026: yakın profili artık profil sahibinin onayını beklemez (K121 onay akışı kaldırıldı; migration 0054)
+         'gerekmez', null],
       );
       await usage.record(tx, user.userId, 'profil_olustur', { subject: p.subject });
       return rows[0]!;
@@ -244,16 +245,13 @@ export function registerProfileRoutes(app: FastifyInstance, deps: AuthDeps, appT
       // Beyan zamanı: kendime geçişte yok; beyan korunuyorsa (tür aynı, gövdede sürüm yok) mevcut sürüm ve zaman; yakına yeni
       // geçişte ya da yakın profilinde beyan yeniden verildiğinde (ör. taslak-2 → taslak-3) şimdi. Böylece sürüm ile beyan zamanı
       // hep aynı beyana aittir.
-      const declaredAt = p.subject === 'self' ? null : keepDeclaration ? cur.declared_at : deps.now();
-      // K121: kendim → yakın geçişinde ya da yakın profilinin doğum bilgisi değişince yeniden onay gerekir (rıza, profil
-      // sahibinin gördüğü bilgilere verilmiştir; eski bağlantı geçersiz olur). Ad değişikliği onayı etkilemez.
+      const declaredAt = p.subject === 'self' || p.declarationVersion === null ? null : keepDeclaration ? cur.declared_at : deps.now();
+      // 28.12.2026: yakın profili artık onay beklemez (K121 onay akışı kaldırıldı). Daha önce verilmiş bir onay, doğum bilgisi
+      // değişmedikçe kayıtta kalır; doğum bilgisi değişir ya da kendim → yakın geçilirse durum 'gerekmez' olur.
       const birthChanged = placeOrDateChanged || timeChanged;
-      const consent = p.subject === 'self' ? { status: 'gerekmez', since: null, at: null }
-        : cur.subject === 'self' || birthChanged ? { status: 'bekliyor', since: deps.now(), at: null }
-          : { status: cur.consent_status, since: cur.consent_pending_since, at: cur.consent_at };
-      if (consent.status === 'gerekmez' || (consent.status === 'bekliyor' && (cur.subject === 'self' || birthChanged))) {
-        await tx.query('delete from profile_consent_links where profile_id = $1', [id]);
-      }
+      const keepConsent = p.subject === 'other' && cur.subject === 'other' && !birthChanged && cur.consent_status === 'onaylandi';
+      const consent = keepConsent ? { status: cur.consent_status, since: null, at: cur.consent_at } : { status: 'gerekmez', since: null, at: null };
+      await tx.query('delete from profile_consent_links where profile_id = $1', [id]);
       const { rows } = await tx.query<ProfileRow>(
         `update birth_profiles set label = $2, birth_date = $3, birth_time = $4, birth_time_accuracy = $5,
                 birth_place_name = $6, latitude = $7, longitude = $8, time_zone = $9,

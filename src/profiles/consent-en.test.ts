@@ -8,7 +8,7 @@ import { buildApp } from '../app.ts';
 import { createSession } from '../auth/sessions.ts';
 import { findOrCreateUser } from '../auth/users.ts';
 import { loadMigrations, migrate } from '../db/migrate.ts';
-import { createTestDb } from '../db/testing.ts';
+import { createTestDb, markRelatedPending } from '../db/testing.ts';
 import type { Db } from '../db/types.ts';
 import { initEphemeris } from '../ephemeris/swiss.ts';
 import { versionLocale } from '../privacy/consents.ts';
@@ -71,6 +71,8 @@ describe('K7 · yakın profili onay sayfası İngilizce', () => {
     const h = { authorization: `Bearer ${await createSession(db, u, now, 30)}` };
     const headers = lang === 'en' ? { ...h, 'x-poseidon-lang': 'en' } : h;
     const id = (await app.inject({ method: 'POST', url: '/v1/profiles', headers, payload: MOM })).json().id as string;
+    // 28.12.2026'dan beri yeni yakın profili onay beklemez; sayfa yalnız eski bekleyen kayıtlar için var (migration 0054 öncesi).
+    await markRelatedPending(db, id, now);
     const l = await app.inject({ method: 'POST', url: `/v1/profiles/${id}/onay-baglantisi`, headers });
     assert.equal(l.statusCode, 200);
     return { id, h, path: new URL(l.json().url as string).pathname };
@@ -189,7 +191,7 @@ describe('K7 · yakın profili onay sayfası İngilizce', () => {
     assert.equal((await app.inject({ method: 'GET', url: `/v1/profiles/${b.id}`, headers: b.h })).statusCode, 404);
   });
 
-  it('migration 0049: var olan bağlantılar Türkçe; dil kısıtı', async () => {
+  it('migration 0049: var olan bağlantılar Türkçe; dil kısıtı · migration 0054: bekleyen profil aktifleşir, silinmez', async () => {
     const all = await loadMigrations();
     const idx = all.findIndex((m) => m.version === '0049');
     assert.ok(idx > 0);
@@ -207,9 +209,17 @@ describe('K7 · yakın profili onay sayfası İngilizce', () => {
         `insert into birth_profiles (user_id, subject, label, birth_date, birth_time_accuracy, consent_status, consent_pending_since, declaration_version, declared_at)
          values ($1, 'other', 'Annem', '1965-02-03', 'unknown', 'bekliyor', now(), 'taslak-3', now()) returning id::text as id`, [u])).rows[0]!.id;
       await mdb.query("insert into profile_consent_links (profile_id, token_hash, expires_at) values ($1, '\\x01', now() + interval '7 days')", [p]);
-      await migrate(mdb, all);
+      const i54 = all.findIndex((m) => m.version === '0054');
+      assert.ok(i54 > idx);
+      await migrate(mdb, all.slice(0, i54));
       assert.deepEqual((await mdb.query<{ dil: string }>('select dil from profile_consent_links')).rows.map((r) => r.dil), ['tr']);
       await assert.rejects(mdb.query("update profile_consent_links set dil = 'de'"), /profile_consent_links_dil/);
+      // 0054 (28.12.2026): bekleyen yakın profili silinmez, aktifleşir; artık işe yaramayan onay bağlantıları kaldırılır.
+      await migrate(mdb, all);
+      const row = (await mdb.query<{ consent_status: string; consent_pending_since: string | null; label: string }>(
+        'select consent_status, consent_pending_since, label from birth_profiles where id = $1', [p])).rows[0]!;
+      assert.deepEqual({ ...row }, { consent_status: 'gerekmez', consent_pending_since: null, label: 'Annem' });
+      assert.equal((await mdb.query('select 1 from profile_consent_links')).rows.length, 0);
     } finally {
       await mdb.close();
     }
